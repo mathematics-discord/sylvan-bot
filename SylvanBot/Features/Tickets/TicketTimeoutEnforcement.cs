@@ -1,12 +1,11 @@
-﻿using Discord.Rest;
-using static System.Net.HttpStatusCode;
-
-namespace SylvanBot.Features.Tickets;
-
-using Discord.Net;
+﻿using Discord.Net;
+using Discord.Rest;
 using Microsoft.EntityFrameworkCore;
 using SylvanBot.Application.Features.Tickets;
 using SylvanBot.Application.Infrastructure.Data;
+using static System.Net.HttpStatusCode;
+
+namespace SylvanBot.Features.Tickets;
 
 public sealed class TicketTimeoutEnforcement(DiscordSocketClient client, TicketBoundary boundary, ILogger logger)
 {
@@ -17,7 +16,7 @@ public sealed class TicketTimeoutEnforcement(DiscordSocketClient client, TicketB
         TicketDetails details,
         CancellationToken cancellationToken)
     {
-        if (ticket.Status != TicketStatus.Active)
+        if (!ticket.IsActiveTimeout)
         {
             ticket.SetDuration(
                 details.DurationSeconds,
@@ -86,7 +85,7 @@ public sealed class TicketTimeoutEnforcement(DiscordSocketClient client, TicketB
         if (!auditCurrent)
             return;
 
-        var enforcementStopped = ticket.Status != TicketStatus.Active
+        var enforcementStopped = !ticket.IsActiveTimeout
                                  || (ticket.ExpirySuspended && ticket.Pending?.RequestedBy is null);
 
         if (enforcementStopped)
@@ -108,7 +107,7 @@ public sealed class TicketTimeoutEnforcement(DiscordSocketClient client, TicketB
             if (ticket.ExpiresAtUtc <= now && (liveExpiry is null || liveExpiry <= now))
                 ticket.End(TicketStatus.Expired);
 
-            if (member is not null && ticket.Status == TicketStatus.Active)
+            if (member is not null && ticket.IsActiveTimeout)
             {
                 // An unexplained live change must be captured before we overwrite it.
                 var unexpected = liveExpiry > now && liveExpiry != ticket.AppliedTimeoutUntilUtc;
@@ -195,9 +194,12 @@ public sealed class TicketTimeoutEnforcement(DiscordSocketClient client, TicketB
                         return string.Empty;
                     }
 
-                    TicketAuditScan scan = await boundary.ReadAuditAsync(ticket.GuildId, from.AddMinutes(-10), cancellationToken);
+                    ImmutableArray<ModerationAuditChange> observations = await boundary.ReadAuditAsync(
+                        ticket.GuildId,
+                        from.AddMinutes(-10),
+                        cancellationToken);
 
-                    var newer = scan.Observations
+                    var newer = observations
                         .Any(value => value.Action == TicketAction.Timeout
                                       && value.SubjectUserId == ticket.SubjectUserId
                                       && value.AuditId > ticket.LastAuditId

@@ -1,10 +1,10 @@
-﻿namespace SylvanBot.Features.Tickets;
-
+﻿using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
-using System.Collections.Concurrent;
 using SylvanBot.Application.Features.Tickets;
-using SylvanBot.Gateway;
 using SylvanBot.Application.Infrastructure.Data;
+using SylvanBot.Gateway;
+
+namespace SylvanBot.Features.Tickets;
 
 public sealed class TicketWorker(
     DiscordSocketClient client,
@@ -76,22 +76,17 @@ public sealed class TicketWorker(
 
                 try
                 {
+                    await using AsyncServiceScope scope = scopes.CreateAsyncScope();
+                    TicketCoordinator coordinator = scope.ServiceProvider.GetRequiredService<TicketCoordinator>();
+
                     foreach ((ulong Guild, ulong User) check in _timeoutChecks.Keys)
                     {
-                        await using AsyncServiceScope scope = scopes.CreateAsyncScope();
-                        TicketCoordinator coordinator = scope.ServiceProvider.GetRequiredService<TicketCoordinator>();
                         await coordinator.ScheduleTimeoutChecksAsync(check.Guild, check.User, stoppingToken);
                         _timeoutChecks.TryRemove(check, out _);
                     }
 
-                    await using (AsyncServiceScope scope = scopes.CreateAsyncScope())
-                    {
-                        TicketCoordinator coordinator = scope.ServiceProvider.GetRequiredService<TicketCoordinator>();
-                        await coordinator.RecoverAutomodBansAsync(stoppingToken);
-                    }
-
-                    await ProcessGuildsAsync(stoppingToken);
-                    delivery.Wake();
+                    await coordinator.RecoverAutomodBansAsync(stoppingToken);
+                    await ProcessGuildsAsync(coordinator, stoppingToken);
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
                 {
@@ -142,7 +137,7 @@ public sealed class TicketWorker(
         return Task.CompletedTask;
     }
 
-    private async Task ProcessGuildsAsync(CancellationToken token)
+    private async Task ProcessGuildsAsync(TicketCoordinator coordinator, CancellationToken token)
     {
         ulong cursor = 0;
 
@@ -172,17 +167,17 @@ public sealed class TicketWorker(
 
                 try
                 {
-                    await using AsyncServiceScope scope = scopes.CreateAsyncScope();
-                    TicketCoordinator coordinator = scope.ServiceProvider.GetRequiredService<TicketCoordinator>();
                     DateTimeOffset started = DateTimeOffset.UtcNow;
                     DateTimeOffset from = config.LastAuditScanAtUtc ?? config.CaptureFromUtc!.Value;
 
                     if (from < started.AddDays(-45))
                         await coordinator.SuspendRestrictionsAsync(config.GuildId, token);
 
-                    TicketAuditScan scan = await boundary.ReadAuditAsync(config.GuildId, from.AddMinutes(-10), token);
-                    await coordinator.AcceptScanAsync(config, scan, started, token);
-                    auditCurrent = true;
+                    ImmutableArray<ModerationAuditChange> observations = await boundary.ReadAuditAsync(config.GuildId, from.AddMinutes(-10), token);
+                    auditCurrent = await coordinator.AcceptScanAsync(config, observations, started, token);
+
+                    if (!observations.IsEmpty)
+                        delivery.Wake();
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested)
                 {
@@ -207,15 +202,14 @@ public sealed class TicketWorker(
                         .Where(ticket => ticket.GuildId == config.GuildId
                                          && ticket.Id > after
                                          && (ticket.Pending != null
-                                             || (ticket.Status == TicketStatus.Active
-                                                 && ticket.Action != TicketAction.VoiceMute
-                                                 && ticket.Action != TicketAction.VoiceDeafen
-                                                 && !ticket.ExpirySuspended
-                                                 && ticket.ExpiresAtUtc <= now)
-                                             || (ticket.Action == TicketAction.Timeout
-                                                 && ticket.Status == TicketStatus.Active
-                                                 && !ticket.ExpirySuspended
-                                                 && (ticket.TimeoutCheckAtUtc == null || ticket.TimeoutCheckAtUtc <= now))))
+                                             || (!ticket.ExpirySuspended
+                                                 && ((ticket.Status == TicketStatus.Active
+                                                      && ticket.Action != TicketAction.VoiceMute
+                                                      && ticket.Action != TicketAction.VoiceDeafen
+                                                      && ticket.ExpiresAtUtc <= now)
+                                                     || (ticket.Action == TicketAction.Timeout
+                                                         && ticket.Status == TicketStatus.Active
+                                                         && (ticket.TimeoutCheckAtUtc == null || ticket.TimeoutCheckAtUtc <= now))))))
                         .OrderBy(ticket => ticket.Id)
                         .Select(ticket => ticket.Id)
                         .Take(100)
@@ -228,8 +222,6 @@ public sealed class TicketWorker(
 
                         try
                         {
-                            await using AsyncServiceScope scope = scopes.CreateAsyncScope();
-                            TicketCoordinator coordinator = scope.ServiceProvider.GetRequiredService<TicketCoordinator>();
                             await coordinator.RecoverAsync(config.GuildId, id, auditCurrent, token);
                         }
                         catch (OperationCanceledException) when (token.IsCancellationRequested)

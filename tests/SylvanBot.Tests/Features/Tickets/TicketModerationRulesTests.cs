@@ -46,51 +46,6 @@ public sealed class TicketModerationRulesTests
         ticket.ModeratorUserId.ShouldBe(2UL);
     }
 
-    [TestCase(120, 180, false, true)]
-    [TestCase(120, 60, false, true)]
-    [TestCase(0, 180, false, false)]
-    [TestCase(-60, 180, false, false)]
-    [TestCase(120, 180, true, false)]
-    public void ContinuesTimeout_LogicalRestriction_KeepsIdentityUntilEnded(int remaining, int newRemaining, bool reverted, bool expected)
-    {
-        // Arrange
-        DateTimeOffset now = DateTimeOffset.UtcNow;
-
-        Ticket ticket = new Ticket
-        {
-            GuildId = 1,
-            SubjectUserId = 2,
-            ModeratorUserId = 3,
-            Action = TicketAction.Timeout,
-            CreatedAtUtc = now.AddDays(-1),
-        };
-
-        ticket.Initialise("reason", 86400 + remaining);
-
-        if (reverted)
-            ticket.End(TicketStatus.Reverted);
-
-        TicketObservation observation = new TicketObservation
-        {
-            GuildId = 1,
-            AuditId = 1,
-            Action = TicketAction.Timeout,
-            SubjectUserId = 2,
-            ModeratorUserId = 3,
-            ModeratorIsBot = false,
-            Reason = "",
-            CreatedAtUtc = now,
-            Timeout = now.AddSeconds(newRemaining),
-        };
-
-        // Act
-        var continues = observation.ContinuesTimeout(ticket);
-
-        // Assert
-        continues.ShouldBe(expected);
-        observation.CreatesTicket.ShouldBeTrue();
-    }
-
     [Test]
     public void ClearDelivery_CompletedQueue_CleansBindingOnceAndRetainsChannel()
     {

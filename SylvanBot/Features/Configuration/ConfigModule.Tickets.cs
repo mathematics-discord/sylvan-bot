@@ -1,6 +1,6 @@
-namespace SylvanBot.Features.Configuration;
-
 using SylvanBot.Application.Features.Tickets;
+
+namespace SylvanBot.Features.Configuration;
 
 public sealed partial class ConfigModule
 {
@@ -19,9 +19,6 @@ public sealed partial class ConfigModule
     {
         await DeferAsync(ephemeral: true);
 
-        if (Context.User is not IGuildUser { GuildPermissions.Administrator: true } moderator || Context.Guild is null)
-            throw new BotCommandException("Only administrators can configure tickets.");
-
         var trackedAddRoleNotExists = trackedAdd is not null && trackedAdd.Guild.Id != Context.Guild.Id;
         var trackedRemoveRoleNotExists = trackedRemove is not null && trackedRemove.Guild.Id != Context.Guild.Id;
 
@@ -31,18 +28,27 @@ public sealed partial class ConfigModule
         if (trackedAdd is not null && (trackedAdd.Id == trackedRemove?.Id || trackedAdd.Id == Context.Guild.Id || trackedAdd.IsManaged))
             throw new BotCommandException("Choose distinct ordinary roles to track and untrack.");
 
-        TicketActor actor = new TicketActor(Context.Guild.Id, moderator.Id, true, moderator.GuildPermissions.ModerateMembers);
+        TicketConfiguration configuration;
+        var viewOnly = enabled is null && channel is null && reminderMinutes is null && trackedAdd is null && trackedRemove is null;
 
-        TicketConfiguration configuration = await ticketCoordinator.ConfigureAsync(
-            actor,
-            enabled,
-            channel?.Id,
-            reminderMinutes * 60,
-            lifetime.ApplicationStopping,
-            trackedAdd?.Id,
-            trackedRemove?.Id);
+        if (viewOnly)
+        {
+            configuration = await ticketCoordinator.GetConfigurationAsync(Context.Guild.Id, lifetime.ApplicationStopping);
+        }
+        else
+        {
+            configuration = await ticketCoordinator.ConfigureAsync(
+                Context.Guild.Id,
+                enabled,
+                channel?.Id,
+                reminderMinutes * 60,
+                lifetime.ApplicationStopping,
+                trackedAdd?.Id,
+                trackedRemove?.Id);
 
-        ticketWorker.Wake();
+            ticketWorker.Wake();
+        }
+
         var destination = configuration.DestinationChannelId is null ? "unset" : $"<#{configuration.DestinationChannelId}>";
 
         IEnumerable<string> trackedRoles = configuration.TrackedRoleIds.Select(id => $"<@&{id}>");

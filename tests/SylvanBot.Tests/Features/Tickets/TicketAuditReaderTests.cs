@@ -30,7 +30,7 @@ public sealed class TicketAuditReaderTests
                 }));
 
         // Act
-        TicketObservation observation = TicketAuditReader.Read(guildId: 1, document.RootElement, new HashSet<ulong> { 456 }, ownBotId: 999)
+        ModerationAuditChange observation = TicketAuditReader.Read(guildId: 1, document.RootElement, new HashSet<ulong> { 456 }, ownBotId: 999)
             .Single();
 
         // Assert
@@ -47,7 +47,7 @@ public sealed class TicketAuditReaderTests
             """);
 
         // Act
-        ImmutableArray<TicketObservation> result = TicketAuditReader.Read(guildId: 1, document.RootElement, new HashSet<ulong>(), ownBotId: 999);
+        ImmutableArray<ModerationAuditChange> result = TicketAuditReader.Read(guildId: 1, document.RootElement, new HashSet<ulong>(), ownBotId: 999);
 
         // Assert
         result.Length.ShouldBe(1);
@@ -90,7 +90,7 @@ public sealed class TicketAuditReaderTests
             """);
 
         // Act
-        ImmutableArray<TicketObservation> result = TicketAuditReader.Read(guildId: 1, document.RootElement, new HashSet<ulong>(), ownBotId: 999);
+        ImmutableArray<ModerationAuditChange> result = TicketAuditReader.Read(guildId: 1, document.RootElement, new HashSet<ulong>(), ownBotId: 999);
 
         // Assert
         result[0].Removed.ShouldBeTrue();
@@ -111,7 +111,7 @@ public sealed class TicketAuditReaderTests
             """);
 
         // Act
-        ImmutableArray<TicketObservation> result = TicketAuditReader.Read(guildId: 1, document.RootElement, new HashSet<ulong>(), ownBotId: 999);
+        ImmutableArray<ModerationAuditChange> result = TicketAuditReader.Read(guildId: 1, document.RootElement, new HashSet<ulong>(), ownBotId: 999);
 
         // Assert
         result.Length.ShouldBe(2);
@@ -133,7 +133,7 @@ public sealed class TicketAuditReaderTests
             """);
 
         // Act
-        ImmutableArray<TicketObservation> result = TicketAuditReader.Read(guildId: 1, document.RootElement, new HashSet<ulong>(), ownBotId: 999);
+        ImmutableArray<ModerationAuditChange> result = TicketAuditReader.Read(guildId: 1, document.RootElement, new HashSet<ulong>(), ownBotId: 999);
 
         // Assert
         result.Length.ShouldBe(3);
@@ -157,7 +157,7 @@ public sealed class TicketAuditReaderTests
               """);
 
         // Act
-        ImmutableArray<TicketObservation> result = TicketAuditReader.Read(guildId: 1, document.RootElement, new HashSet<ulong>(), ownBotId: 999);
+        ImmutableArray<ModerationAuditChange> result = TicketAuditReader.Read(guildId: 1, document.RootElement, new HashSet<ulong>(), ownBotId: 999);
 
         // Assert
         result[0].RestoredTicketNumber.ShouldBe(expected);
@@ -174,7 +174,7 @@ public sealed class TicketAuditReaderTests
             """);
 
         // Act
-        ImmutableArray<TicketObservation> result = TicketAuditReader.Read(guildId: 1, document.RootElement, new HashSet<ulong>(), ownBotId: 999);
+        ImmutableArray<ModerationAuditChange> result = TicketAuditReader.Read(guildId: 1, document.RootElement, new HashSet<ulong>(), ownBotId: 999);
 
         // Assert
         result.ShouldBeEmpty();

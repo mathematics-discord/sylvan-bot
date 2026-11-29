@@ -1,47 +1,24 @@
-﻿namespace SylvanBot.Features.Tickets;
-
-using DotNext;
-using System.Globalization;
-using SylvanBot.Application.Common;
+﻿using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using SylvanBot.Application.Features.Tickets;
+using SylvanBot.Gateway;
+
+namespace SylvanBot.Features.Tickets;
 
 public sealed class TicketBoundary(
     DiscordSocketClient socketClient,
     HttpClient httpClient,
-    Microsoft.Extensions.Options.IOptions<SylvanBot.Gateway.DiscordOptions> discordOptions,
-    ILogger logger) : IDisposable
+    IOptions<DiscordOptions> discordOptions,
+    ILogger logger)
 {
-    private readonly SemaphoreSlim _auditReadLock = new SemaphoreSlim(1, 1);
-
-    public async Task<TicketAuditScan> ReadAuditAsync(
+    public async Task<ImmutableArray<ModerationAuditChange>> ReadAuditAsync(
         ulong guildId,
         DateTimeOffset boundary,
         CancellationToken cancellationToken)
     {
-        using OperationTiming timing = new OperationTiming(logger.ForContext("GuildId", guildId), "ticket.audit_scan", "gate");
-        await _auditReadLock.WaitAsync(cancellationToken);
-        timing.Next("audit_pages");
-
-        try
-        {
-            return await ReadAuditPagesAsync(guildId, boundary, cancellationToken);
-        }
-        finally
-        {
-            _auditReadLock.Release();
-        }
-    }
-
-    private async Task<TicketAuditScan> ReadAuditPagesAsync(
-        ulong guildId,
-        DateTimeOffset boundary,
-        CancellationToken cancellationToken)
-    {
-        List<TicketObservation> observations = [];
-        Optional<ulong> lastAuditId = Optional<ulong>.None;
+        List<ModerationAuditChange> observations = [];
         var cursor = string.Empty;
 
         while (true)
@@ -71,7 +48,6 @@ public sealed class TicketBoundary(
                         continue;
                     }
 
-                    lastAuditId = lastAuditId.TryGet(out var previous) ? Math.Max(previous, auditId) : auditId;
                     observations.AddRange(TicketAuditReader.Read(guildId, entry, botIds, socketClient.CurrentUser.Id));
                 }
                 catch (Exception exception) when (exception is InvalidDataException or FormatException or JsonException)
@@ -80,11 +56,11 @@ public sealed class TicketBoundary(
                     var action = entry.TryGetProperty("action_type", out JsonElement type) ? type.ToString() : "missing";
 
                     logger.Error(
-                        "Rejected audit entry {AuditId} in guild {GuildId}, action {Action}: {Failure}",
+                        exception,
+                        "Rejected audit entry {AuditId} in guild {GuildId}, action {Action}:",
                         audit,
                         guildId,
-                        action,
-                        exception.Message);
+                        action);
                 }
 
 
@@ -102,24 +78,89 @@ public sealed class TicketBoundary(
             cursor = nextCursor;
         }
 
-        ImmutableArray<TicketObservation> ordered = observations
+        return observations
             .OrderBy(observation => observation.AuditId)
             .ToImmutableArray();
+    }
 
-        return new TicketAuditScan(lastAuditId, ordered);
+    public async Task<bool> CanReviewAsync(ulong guildId, ulong userId, CancellationToken token)
+    {
+        try
+        {
+            IGuildUser? member = await GetMemberAsync(guildId, userId, token);
+            return member is not null && (member.GuildPermissions.Administrator || member.GuildPermissions.ViewAuditLog);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            logger.Warning(exception, "Could not resolve ticket review permission for {UserId} in {GuildId}", userId, guildId);
+            return false;
+        }
+    }
+
+    public async Task<TicketActor> GetActorAsync(ulong guildId, ulong userId, CancellationToken cancellationToken)
+    {
+        using OperationTiming timing = new OperationTiming(
+            logger.ForContext("GuildId", guildId).ForContext("UserId", userId),
+            "ticket.actor",
+            "guild");
+
+        IGuildUser? member = await GetMemberAsync(guildId, userId, cancellationToken);
+
+        if (member?.IsBot != false)
+            throw new BotCommandException("The responsible moderator is not an available human member of this server.");
+
+        return Actor(member);
+    }
+
+    public async Task CheckCaptureAsync(ulong guildId, CancellationToken cancellationToken)
+    {
+        IGuildUser bot = await GetMemberAsync(guildId, socketClient.CurrentUser.Id, cancellationToken)
+                         ?? throw new BotCommandException("Sylvan is not available in this server.");
+
+        if (!bot.GuildPermissions.ViewAuditLog)
+            throw new BotCommandException("Sylvan needs View Audit Log to capture and reconcile moderation actions.");
+    }
+
+    internal static TicketActor Actor(IGuildUser member)
+    {
+        GuildPermissions permissions = member.GuildPermissions;
+
+        return new TicketActor(
+            member.GuildId,
+            member.Id,
+            permissions.Administrator,
+            permissions.ModerateMembers,
+            permissions.BanMembers,
+            permissions.KickMembers,
+            permissions.MuteMembers,
+            permissions.DeafenMembers,
+            permissions.ManageRoles,
+            permissions.ViewAuditLog);
+    }
+
+    internal static RequestOptions Options(CancellationToken token)
+        => new RequestOptions { CancelToken = token, RetryMode = RetryMode.RetryRatelimit };
+
+    internal async Task<IGuildUser?> GetMemberAsync(ulong guildId, ulong userId, CancellationToken token)
+    {
+        SocketGuild guild = socketClient.GetGuild(guildId);
+
+        if (guild is not { IsConnected: true, IsSynced: true })
+            throw new BotCommandException("Server data is not ready. Try again shortly.");
+
+        return await ((IGuild)guild).GetUserAsync(userId, options: Options(token));
     }
 
     private static HashSet<ulong> ReadBotIds(JsonElement root)
     {
         HashSet<ulong> botIds = [];
 
-        if (root.TryGetProperty("users", out JsonElement users))
+        if (!root.TryGetProperty("users", out JsonElement users))
+            return botIds;
 
-            foreach (JsonElement user in users.EnumerateArray())
-
-                if (user.TryGetProperty("bot", out JsonElement bot) && bot.GetBoolean())
-                    botIds.Add(TicketAuditReader.RequiredId(user, "id"));
-
+        foreach (JsonElement user in users.EnumerateArray())
+            if (user.TryGetProperty("bot", out JsonElement bot) && bot.GetBoolean())
+                botIds.Add(TicketAuditReader.RequiredId(user, "id"));
 
         return botIds;
     }
@@ -155,73 +196,4 @@ public sealed class TicketBoundary(
             return await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
         }
     }
-
-    public async Task<bool> CanReviewAsync(ulong guildId, ulong userId, CancellationToken token)
-    {
-        try
-        {
-            IGuildUser? member = await GetMemberAsync(guildId, userId, token);
-            return member is not null && (member.GuildPermissions.Administrator || member.GuildPermissions.ViewAuditLog);
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            logger.Warning(exception, "Could not resolve ticket review permission for {UserId} in {GuildId}", userId, guildId);
-            return false;
-        }
-    }
-
-    public async Task<TicketActor> GetActorAsync(ulong guildId, ulong userId, CancellationToken cancellationToken)
-    {
-        using OperationTiming timing = new OperationTiming(
-            logger.ForContext("GuildId", guildId).ForContext("UserId", userId),
-            "ticket.actor",
-            "guild");
-
-        IGuildUser? member = await GetMemberAsync(guildId, userId, cancellationToken);
-
-        if (member?.IsBot != false)
-            throw new BotCommandException("The responsible moderator is not an available human member of this server.");
-
-        return Actor(member);
-    }
-
-    internal async Task<IGuildUser?> GetMemberAsync(ulong guildId, ulong userId, CancellationToken token)
-    {
-        SocketGuild guild = socketClient.GetGuild(guildId);
-
-        if (guild is not { IsConnected: true, IsSynced: true })
-            throw new BotCommandException("Server data is not ready. Try again shortly.");
-
-        return await ((IGuild)guild).GetUserAsync(userId, options: Options(token));
-    }
-
-    internal static TicketActor Actor(IGuildUser member)
-    {
-        GuildPermissions permissions = member.GuildPermissions;
-
-        return new TicketActor(
-            member.GuildId,
-            member.Id,
-            permissions.Administrator,
-            permissions.ModerateMembers,
-            permissions.BanMembers,
-            permissions.KickMembers,
-            permissions.MuteMembers,
-            permissions.DeafenMembers,
-            permissions.ManageRoles,
-            permissions.ViewAuditLog);
-    }
-
-    public async Task CheckCaptureAsync(ulong guildId, CancellationToken cancellationToken)
-    {
-        IGuildUser bot = await GetMemberAsync(guildId, socketClient.CurrentUser.Id, cancellationToken)
-                         ?? throw new BotCommandException("Sylvan is not available in this server.");
-
-        if (!bot.GuildPermissions.ViewAuditLog)
-            throw new BotCommandException("Sylvan needs View Audit Log to capture and reconcile moderation actions.");
-    }
-
-    internal static RequestOptions Options(CancellationToken token) => new RequestOptions { CancelToken = token, RetryMode = RetryMode.AlwaysFail };
-
-    public void Dispose() => _auditReadLock.Dispose();
 }

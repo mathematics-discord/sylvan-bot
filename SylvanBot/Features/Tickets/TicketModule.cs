@@ -1,19 +1,19 @@
-﻿namespace SylvanBot.Features.Tickets;
-
-using static System.Globalization.CultureInfo;
+﻿using System.Globalization;
 using System.Text;
-using Microsoft.EntityFrameworkCore;
-using SylvanBot.Application.Infrastructure.Data;
-using SylvanBot.Application.Common;
 using SylvanBot.Application.Features.Tickets;
+
+namespace SylvanBot.Features.Tickets;
+
+using static CultureInfo;
 
 [Group("ticket", "Moderator tickets.")]
 [DefaultMemberPermissions(GuildPermission.ModerateMembers)]
 [RequireContext(ContextType.Guild)]
 public sealed class TicketModule(
     TicketCoordinator coordinator,
-    IDbContextFactory<BotDbContext> contexts,
+    TicketEditors editors,
     TicketDeliveryWorker worker,
+    TicketReminders reminders,
     IHostApplicationLifetime lifetime,
     ILogger logger) : InteractionModuleBase<IInteractionContext>
 {
@@ -37,7 +37,7 @@ public sealed class TicketModule(
     public Task ManageAsync(IMessage message) => ExecuteAsync(async (actor, token) =>
         await DisplayAsync(
             actor,
-            await ShowMessageAsync(
+            await coordinator.ShowAsync(
                 actor,
                 new TicketMessage(message.Channel.Id, message.Id),
                 hidden: false,
@@ -48,40 +48,20 @@ public sealed class TicketModule(
     [RequireUserPermission(GuildPermission.ViewAuditLog)]
     [CommandContextType(InteractionContextType.Guild)]
     public Task ApproveMessageAsync(IMessage message) => ExecuteAsync(async (actor, token) =>
-    {
-        Ticket? ticket = await ShowMessageAsync(
-            actor,
-            new TicketMessage(message.Channel.Id, message.Id),
-            hidden: false,
-            token);
-
-        if (ticket is null)
-            throw new BotCommandException("No matching ticket in this view of this server.");
-
-        await ChangedAsync(await coordinator.ApproveAsync(actor, ticket.Number, ticket.Version, token));
-    });
+        await ChangedAsync(await coordinator.ApproveMessageAsync(actor, new TicketMessage(message.Channel.Id, message.Id), token)));
 
     [MessageCommand("Revert Ticket")]
     [DefaultMemberPermissions(GuildPermission.UseApplicationCommands)]
     [CommandContextType(InteractionContextType.Guild)]
     public Task RevertMessageAsync(IMessage message) => ExecuteAsync(async (actor, token) =>
     {
-        Ticket? ticket = await ShowMessageAsync(
-            actor,
-            new TicketMessage(message.Channel.Id, message.Id),
-            hidden: false,
-            token);
-
-        if (ticket is null)
-            throw new BotCommandException("No matching ticket in this view of this server.");
-
         try
         {
-            await ChangedAsync(await coordinator.RevertAsync(actor, ticket.Number, ticket.Version, token));
+            await ReplyAsync(await coordinator.RevertAsync(actor, new TicketMessage(message.Channel.Id, message.Id), token));
         }
         finally
         {
-            worker.Wake(Context.Guild!.Id);
+            worker.Wake(actor.GuildId);
         }
     });
 
@@ -89,25 +69,8 @@ public sealed class TicketModule(
     [DefaultMemberPermissions(GuildPermission.UseApplicationCommands)]
     [CommandContextType(InteractionContextType.Guild)]
     public Task HideMessageAsync(IMessage message) => ExecuteAsync(async (actor, token) =>
-    {
-        Ticket? ticket = await ShowMessageAsync(
-            actor,
-            new TicketMessage(message.Channel.Id, message.Id),
-            hidden: false,
-            token);
-
-        if (ticket is null)
-            throw new BotCommandException("No matching ticket in this view of this server.");
-
         await ChangedAsync(
-            await coordinator.EditAsync(
-                actor,
-                ticket.Number,
-                ticket.Version,
-                TicketDetails.ParseFields(duration: null, comment: null),
-                hidden: true,
-                token));
-    });
+            await coordinator.SetVisibilityAsync(actor, new TicketMessage(message.Channel.Id, message.Id), null, hidden: true, token)));
 
     [SlashCommand("note", "Save a moderator note and publish it to the staff tickets channel.")]
     public Task NoteAsync(
@@ -153,18 +116,6 @@ public sealed class TicketModule(
     public Task ShowHiddenAsync(string? user = null, [MinValue(1)] long? id = null, string? message = null, int page = 1)
         => ExecuteAsync((actor, token) => ShowAsync(actor, user, id, message, page, hidden: true, token), ephemeral: false);
 
-    [SlashCommand("repair", "Inspect or repair a ticket publication after checking the channel.")]
-    [RequireUserPermission(GuildPermission.Administrator)]
-    public Task RepairAsync(
-        [MinValue(1)]
-        long id,
-        [Summary("message", "Adopt this existing Sylvan ticket message link.")]
-        string? message = null,
-        [Summary("resend", "Retry publication after checking that no unrecorded copy exists.")]
-        bool resend = false)
-        => ExecuteAsync(async (actor, token) =>
-            await ChangedAsync(await coordinator.RepairAsync(actor, id, message, resend, token)));
-
     [SlashCommand("set", "Replace supplied ticket fields.")]
     public Task SetAsync(
         [MinValue(1)]
@@ -174,53 +125,46 @@ public sealed class TicketModule(
         string? comment = null,
         [Summary("hidden", "Hide the record and lift its restriction, or restore the record without reapplying it.")]
         bool? hidden = null)
-        => ExecuteAsync(async (actor, token)
-            => await ChangedAsync(
-                await coordinator.EditAsync(actor, id, version: null, TicketDetails.ParseFields(duration, comment), hidden, token)));
+        => ExecuteAsync(async (actor, token) =>
+        {
+            if (hidden is { } visibility && duration is null && comment is null)
+            {
+                await ChangedAsync(await coordinator.SetVisibilityAsync(actor, id, version: null, visibility, token));
+                return;
+            }
+
+            TicketDetails details = TicketDetails.ParseFields(duration, comment);
+
+            (Ticket Ticket, string Response) edit = await coordinator.EditAsync(actor, id, version: null, details, token, hidden);
+            await ChangedAsync(edit.Response);
+        });
 
     [SlashCommand("append", "Append text to a ticket, preserving the existing comment.")]
     public Task AppendAsync([MinValue(1)] long id, [MaxLength(Ticket.CommentLimit)] string comment)
         => ExecuteAsync(async (actor, token) => await ChangedAsync(
-            await coordinator.EditAsync(
-                actor,
-                id,
-                version: null,
-                new TicketDetails(new TicketDurationEdit.Keep(), new TicketCommentEdit.Append(comment)),
-                hidden: null,
-                token)));
+            await coordinator.AppendAsync(actor, id, comment, token)));
 
     [SlashCommand("revert", "Lift the ticket's active restriction and keep its record.")]
     public Task RevertAsync([MinValue(1)] long id) => ExecuteAsync(async (actor, token) => await ChangedAsync(
-        await coordinator.RevertAsync(actor, id, version: null, token)));
+        await coordinator.RevertAsync(actor, id, token)));
 
     [SlashCommand("hide", "Lift the ticket's restriction, hide its record and remove its Sylvan-authored publications.")]
     public Task HideAsync([MinValue(1)] long id) => ExecuteAsync(async (actor, token) => await ChangedAsync(
-        await coordinator.EditAsync(
-            actor,
-            id,
-            version: null,
-            TicketDetails.ParseFields(duration: null, comment: null),
-            hidden: true,
-            token)));
+        await coordinator.SetVisibilityAsync(actor, id, version: null, hidden: true, token)));
 
     [ComponentInteraction("ticket:hide:*", true)]
     public Task HideButtonAsync(long id) => HideAsync(id);
 
     [ComponentInteraction("ticket:moderation-hide:*:*", true)]
     public Task HideModerationAsync(long number, int version) => ExecuteAsync(async (actor, token) => await ChangedAsync(
-        await coordinator.EditAsync(
-            actor,
-            number,
-            version,
-            TicketDetails.ParseFields(duration: null, comment: null),
-            hidden: true,
-            token)));
+        await coordinator.SetVisibilityAsync(actor, number, version, hidden: true, token)));
 
     [SlashCommand("top", "Request DM redelivery of the newest ticket in your moderator stack.")]
     public Task TopAsync() => ExecuteAsync(async (actor, token) =>
     {
-        await coordinator.RedeliverAsync(actor, token);
-        await ReplyAsync("Redelivery attempted. The ticket stays queued if your DMs are unavailable.");
+        TicketCoordinator.RequireStaff(actor, hidden: false);
+        var sent = await reminders.RemindAsync(actor.UserId, token, (IGuildUser)Context.User);
+        await ReplyAsync(sent ? "Sent your ticket by DM." : "Your ticket queue is empty. No DM was sent.");
     });
 
     [SlashCommand("edit", "Open a ticket's existing details in an editor.")]
@@ -228,6 +172,115 @@ public sealed class TicketModule(
 
     [ComponentInteraction("ticket:edit:*", true)]
     public Task EditButtonAsync(long id) => OpenEditorAsync(id);
+
+    [ModalInteraction("ticket-kick-edit:*:*:*:*", true)]
+    public Task SaveKickAsync(ulong guild, ulong interaction, long number, int version, TicketCommentModal modal) =>
+        SaveCommentAsync(guild, interaction, number, version, modal.Comment);
+
+    [ModalInteraction("ticket-edit:*:*:*:*", true)]
+    public Task SaveNoteEditAsync(ulong guild, ulong interaction, long number, int version, TicketEditModal modal) =>
+        SaveCommentAsync(guild, interaction, number, version, modal.Comment, modal.Hidden);
+
+    [ModalInteraction("ticket-moderation-edit:*:*:*:*", true)]
+    public Task SaveModerationAsync(ulong guild, ulong interaction, long number, int version, TicketModerationEditModal modal) =>
+        SaveDetailsAsync(guild, interaction, number, version, modal, review: false);
+
+    [ComponentInteraction("ticket:approve:*:*", true)]
+    public Task ApproveAsync(long number, int version) => ExecuteAsync(async (actor, token) =>
+    {
+        (Ticket Ticket, string Response) approval = await coordinator.ApproveAsync(actor, number, version, token);
+        worker.Wake(Context.Guild!.Id);
+        await DisplayAsync(actor, approval.Ticket, approval.Response);
+    });
+
+    [SlashCommand("review", "Work through tickets awaiting approval.")]
+    public Task ReviewAsync() => ExecuteAsync((actor, token) => QueueAsync(actor, 0, token));
+
+    [ComponentInteraction(TicketReviewSummary.ReviewButtonId, true)]
+    public Task OpenReviewAsync() => ReviewAsync();
+
+    [ComponentInteraction("ticket:review-page:*:*", true)]
+    public Task ReviewPageAsync(ulong owner, long after) => ExecuteAsync((actor, token) =>
+    {
+        RequireReviewOwner(actor, owner);
+        return QueueAsync(actor, after, token);
+    });
+
+    // Previously posted buttons also carried the navigation verb.
+    [ComponentInteraction("ticket:review:*:*:*", true)]
+    public Task ReviewButtonAsync(ulong owner, long after, string action) => action switch
+    {
+        "skip" or "refresh" or "start" => ReviewPageAsync(owner, after),
+        _ => throw new BotCommandException("Unknown review action."),
+    };
+
+    [ComponentInteraction("ticket:review-approve:*:*:*", true)]
+    public Task ReviewApproveAsync(ulong owner, long number, int version) => ExecuteAsync(async (actor, token) =>
+    {
+        RequireReviewOwner(actor, owner);
+
+        try
+        {
+            (Ticket Ticket, string Response) approval = await coordinator.ApproveAsync(actor, number, version, token);
+            await QueueAsync(actor, number, token, approval.Response);
+        }
+        catch (BotCommandException exception)
+        {
+            await QueueAsync(actor, number - 1, token, exception.Message);
+        }
+
+        worker.Wake(Context.Guild!.Id);
+    });
+
+    [ComponentInteraction("ticket:review-open:*:*", true)]
+    public Task ReviewEditAsync(ulong owner, long number) => OpenEditorAsync(number, owner);
+
+    [ModalInteraction("ticket-review-edit:*:*:*:*", true)]
+    public Task SaveReviewAsync(ulong guild, ulong interaction, long number, int version, TicketModerationEditModal modal) =>
+        SaveDetailsAsync(guild, interaction, number, version, modal, review: true);
+
+    private static void RequireReviewOwner(TicketActor actor, ulong owner)
+    {
+        if (actor.UserId != owner)
+            throw new BotCommandException("This review belongs to another moderator.");
+    }
+
+    private static void RequireOwner(TicketActor actor, ulong guild, ulong owner)
+    {
+        if (actor.GuildId != guild || actor.UserId != owner)
+            throw new BotCommandException("Reopen this editor in the correct server and account.");
+    }
+
+    private Task SaveCommentAsync(ulong guild, ulong interaction, long number, int version, string comment, bool? hidden = null) =>
+        SubmitAsync(
+            guild,
+            number,
+            interaction,
+            async (actor, token) =>
+            {
+                TicketDetails details = TicketDetails.ParseFields(null, comment);
+                (Ticket Ticket, string Response) edit = await coordinator.EditAsync(actor, number, version, details, token, hidden);
+                await ChangedAsync(edit.Response);
+            });
+
+    private Task SaveDetailsAsync(ulong guild, ulong interaction, long number, int version, TicketModerationEditModal modal, bool review) =>
+        SubmitAsync(
+            guild,
+            number,
+            interaction,
+            async (actor, token) =>
+            {
+                if (review && actor is { IsAdministrator: false, CanViewAuditLog: false })
+                    throw new BotCommandException("Review requires Administrator or View Audit Log.");
+
+                (Ticket Ticket, string Response) edit = await coordinator.EditAsync(actor, number, version, modal.ReadDetails(), token);
+                worker.Wake(guild);
+
+                if (review)
+                    await QueueAsync(actor, number - 1, token, edit.Response);
+                else
+                    await DisplayAsync(actor, edit.Ticket.Hidden ? null : edit.Ticket, edit.Response);
+            });
 
     private Task OpenEditorAsync(long number, ulong? reviewOwner = null) => ExecuteAsync(
         async (actor, token) =>
@@ -243,142 +296,17 @@ public sealed class TicketModule(
                     $"This historical comment exceeds the editor limit. Use /ticket set id:{number} comment: to replace it.");
 
 
-            if (ticket.Action == TicketAction.Kick)
-
-                await RespondWithModalAsync(
-                    $"ticket-kick-edit:{actor.GuildId}:{actor.UserId}:{number}:{ticket.Version}",
-                    new TicketCommentModal { Title = $"Edit Ticket #{number}", Comment = ticket.Comment });
-
-            else if (ticket.Action == TicketAction.Note)
-
-                await RespondWithModalAsync(
-                    $"ticket-edit:{actor.GuildId}:{actor.UserId}:{number}:{ticket.Version}",
-                    new TicketEditModal { Title = $"Edit Ticket #{number}", Comment = ticket.Comment, Hidden = ticket.Hidden });
-
-            else
-
-                await RespondWithModalAsync(
-                    $"{
-                        (reviewOwner is null ? "ticket-moderation-edit" : "ticket-review-edit")
-                    }:{
-                        actor.GuildId
-                    }:{
-                        actor.UserId
-                    }:{
-                        number
-                    }:{
-                        ticket.Version
-                    }",
-                    new TicketModerationEditModal
-                    {
-                        Title = $"Edit Ticket #{number}",
-                        Comment = ticket.Comment,
-                        Duration = ticket.Action is not (TicketAction.Note or TicketAction.Kick)
-                            ? ticket.DurationSeconds is { } seconds ? $"{seconds} seconds" : "permanent"
-                            : string.Empty,
-                    });
+            await TicketModals.OpenAsync(editors, Context, ticket, reviewOwner.HasValue);
         },
         defer: false);
 
-    [ModalInteraction("ticket-kick-edit:*:*:*:*", true)]
-    public Task SaveKickAsync(ulong guild, ulong owner, long number, int version, TicketCommentModal modal) => ExecuteAsync(async (actor, token) =>
+    private Task SubmitAsync(ulong guild, long number, ulong interaction, Func<TicketActor, CancellationToken, Task> save)
     {
-        RequireOwner(actor, guild, owner);
-        await ChangedAsync(await coordinator.EditAsync(actor, number, version, TicketDetails.ParseFields(null, modal.Comment), null, token));
-    });
+        if (Context.Guild?.Id != guild)
+            throw new BotCommandException("This editor belongs to another server.");
 
-    [ModalInteraction("ticket-edit:*:*:*:*", true)]
-    public Task SaveNoteEditAsync(ulong guild, ulong owner, long number, int version, TicketEditModal modal) => ExecuteAsync(async (actor, token) =>
-    {
-        RequireOwner(actor, guild, owner);
-        TicketDetails details = TicketDetails.ParseFields(duration: null, modal.Comment);
-        await ChangedAsync(await coordinator.EditAsync(actor, number, version, details, modal.Hidden, token));
-    });
-
-    [ModalInteraction("ticket-moderation-edit:*:*:*:*", true)]
-    public Task SaveModerationAsync(ulong guild, ulong owner, long number, int version, TicketModerationEditModal modal)
-        => ExecuteAsync(async (actor, token) =>
-        {
-            RequireOwner(actor, guild, owner);
-
-            var result = await coordinator.EditAsync(
-                actor,
-                number,
-                version,
-                TicketDetails.ParseFields(string.IsNullOrWhiteSpace(modal.Duration) ? null : modal.Duration, modal.Comment),
-                hidden: null,
-                token);
-
-            worker.Wake(Context.Guild!.Id);
-            await DisplayAsync(actor, await coordinator.ShowAsync(actor, number, hidden: false, token), result);
-        });
-
-    [ComponentInteraction("ticket:approve:*:*", true)]
-    public Task ApproveAsync(long number, int version) => ExecuteAsync(async (actor, token) =>
-    {
-        var result = await coordinator.ApproveAsync(actor, number, version, token);
-        worker.Wake(Context.Guild!.Id);
-        await DisplayAsync(actor, await coordinator.ShowAsync(actor, number, hidden: false, token), result);
-    });
-
-    [SlashCommand("review", "Work through tickets awaiting approval.")]
-    public Task ReviewAsync() => ExecuteAsync((actor, token) => QueueAsync(actor, 0, token));
-
-    [ComponentInteraction(TicketReviewSummary.ReviewButtonId, true)]
-    public Task OpenReviewAsync() => ReviewAsync();
-
-    [ComponentInteraction("ticket:review:*:*:*", true)]
-    public Task ReviewButtonAsync(ulong owner, long after, string action) => ExecuteAsync(async (actor, token) =>
-    {
-        RequireOwner(actor, actor.GuildId, owner);
-
-        if (action is not ("skip" or "refresh" or "start"))
-            throw new BotCommandException("Unknown review action.");
-
-        await QueueAsync(actor, after, token);
-    });
-
-    [ComponentInteraction("ticket:review-approve:*:*:*", true)]
-    public Task ReviewApproveAsync(ulong owner, long number, int version) => ExecuteAsync(async (actor, token) =>
-    {
-        RequireOwner(actor, actor.GuildId, owner);
-
-        try
-        {
-            var result = await coordinator.ApproveAsync(actor, number, version, token);
-            await QueueAsync(actor, number, token, result);
-        }
-        catch (BotCommandException exception)
-        {
-            await QueueAsync(actor, number - 1, token, exception.Message);
-        }
-
-        worker.Wake(Context.Guild!.Id);
-    });
-
-    [ComponentInteraction("ticket:review-open:*:*", true)]
-    public Task ReviewEditAsync(ulong owner, long number) => OpenEditorAsync(number, owner);
-
-    [ModalInteraction("ticket-review-edit:*:*:*:*", true)]
-    public Task SaveReviewAsync(ulong guild, ulong owner, long number, int version, TicketModerationEditModal modal)
-        => ExecuteAsync(async (actor, token) =>
-        {
-            RequireOwner(actor, guild, owner);
-
-            if (actor is { IsAdministrator: false, CanViewAuditLog: false })
-                throw new BotCommandException("Review requires Administrator or View Audit Log.");
-
-            var result = await coordinator.EditAsync(
-                actor,
-                number,
-                version,
-                TicketDetails.ParseFields(string.IsNullOrWhiteSpace(modal.Duration) ? null : modal.Duration, modal.Comment),
-                hidden: null,
-                token);
-
-            worker.Wake(Context.Guild!.Id);
-            await QueueAsync(actor, number - 1, token, result);
-        });
+        return editors.SubmitAsync(guild, number, Context.User.Id, interaction, () => ExecuteAsync(save));
+    }
 
     private async Task QueueAsync(TicketActor actor, long after, CancellationToken token, string? outcome = null)
     {
@@ -390,14 +318,14 @@ public sealed class TicketModule(
         {
             buttons.WithButton("Approve & next", $"ticket:review-approve:{actor.UserId}:{ticket.Number}:{ticket.Version}", ButtonStyle.Success);
             buttons.WithButton("Edit", $"ticket:review-open:{actor.UserId}:{ticket.Number}");
-            buttons.WithButton("Skip", $"ticket:review:{actor.UserId}:{ticket.Number}:skip");
-            buttons.WithButton("Refresh", $"ticket:review:{actor.UserId}:{ticket.Number - 1}:refresh");
+            buttons.WithButton("Skip", $"ticket:review-page:{actor.UserId}:{ticket.Number}");
+            buttons.WithButton("Refresh", $"ticket:review-page:{actor.UserId}:{ticket.Number - 1}");
         }
         else
         {
             content += "\nEnd of this pass. Skipped tickets still await review.";
-            buttons.WithButton("Start again", $"ticket:review:{actor.UserId}:0:start");
-            buttons.WithButton("Refresh", $"ticket:review:{actor.UserId}:{after}:refresh");
+            buttons.WithButton("Start again", $"ticket:review-page:{actor.UserId}:0");
+            buttons.WithButton("Refresh", $"ticket:review-page:{actor.UserId}:{after}");
         }
 
         await ModifyOriginalResponseAsync(properties =>
@@ -416,17 +344,14 @@ public sealed class TicketModule(
 
         if (user is null)
         {
-            Ticket? ticket = number is { } id
-                ? await coordinator.ShowAsync(actor, id, hidden, token)
-                : await ShowMessageAsync(actor, TicketReference.ParseMessageLink(message!, actor.GuildId), hidden, token);
-
+            TicketReference reference = number is { } id ? id : TicketReference.ParseMessageLink(message!, actor.GuildId);
+            Ticket? ticket = await coordinator.ShowAsync(actor, reference, hidden, token);
             await DisplayAsync(actor, ticket, ephemeral: false);
-
             return;
         }
 
         var subject = TicketReference.ParseUser(user);
-        TicketPage result = await ListAsync(actor, subject, page, hidden, token);
+        (List<Ticket> Items, bool HasMore) result = await coordinator.ListAsync(actor, subject, page, hidden, token);
         StringBuilder text = new StringBuilder();
 
         foreach (Ticket ticket in result.Items)
@@ -437,7 +362,7 @@ public sealed class TicketModule(
 
             else
             {
-                TicketMessage? publication = TicketPublisher.FindMessage(actor, ticket);
+                TicketMessage? publication = TicketPublisher.FindMessage(ticket);
 
                 text.Append(InvariantCulture, $"**#{ticket.Number}** | {TicketPresentation.ActionName(ticket.Action)} | <@{ticket.ModeratorUserId}> ")
                     .AppendLine(
@@ -447,7 +372,7 @@ public sealed class TicketModule(
             }
 
 
-        if (result.Items.IsEmpty)
+        if (result.Items.Count == 0)
             text.AppendLine("No matching tickets.");
 
         text.Append(result.HasMore ? $"Next: /ticket {(hidden ? "showhidden" : "show")} user:{subject} page:{page + 1}" : "End of results.");
@@ -469,11 +394,10 @@ public sealed class TicketModule(
         if (ticket is null)
         {
             await ReplyAsync("No matching ticket in this view of this server.");
-
             return;
         }
 
-        TicketMessage? publication = TicketPublisher.FindMessage(actor, ticket);
+        TicketMessage? publication = TicketPublisher.FindMessage(ticket);
 
         await ModifyOriginalResponseAsync(properties =>
         {
@@ -502,33 +426,24 @@ public sealed class TicketModule(
         using OperationTiming timing = new OperationTiming(logger, "ticket.interaction", "acknowledge");
 
         if (defer)
-
-            if (Context.Interaction is IComponentInteraction component)
-
-                if (component.Message.Flags?.HasFlag(MessageFlags.Ephemeral) == true)
-
+            switch (Context.Interaction)
+            {
+                case IComponentInteraction component when (component.Message.Flags?.HasFlag(MessageFlags.Ephemeral) == true):
                     await component.DeferAsync();
-
-                else
-
+                    break;
+                case IComponentInteraction component:
                     await component.DeferLoadingAsync(ephemeral: ephemeral);
-
-
-            else if (Context.Interaction is IModalInteraction modal)
-
-                if (modal.Message?.Flags?.HasFlag(MessageFlags.Ephemeral) == true)
-
+                    break;
+                case IModalInteraction modal when (modal.Message?.Flags?.HasFlag(MessageFlags.Ephemeral) == true):
                     await modal.DeferAsync();
-
-                else
-
+                    break;
+                case IModalInteraction modal:
                     await modal.DeferLoadingAsync(ephemeral: ephemeral);
-
-
-            else
-
-                await DeferAsync(ephemeral: ephemeral);
-
+                    break;
+                default:
+                    await DeferAsync(ephemeral: ephemeral);
+                    break;
+            }
 
         timing.Next("execute");
 
@@ -558,58 +473,4 @@ public sealed class TicketModule(
         properties.Components = new ComponentBuilder().Build();
         properties.AllowedMentions = AllowedMentions.None;
     });
-
-    private static void RequireOwner(TicketActor actor, ulong guild, ulong owner)
-    {
-        if (actor.GuildId != guild || actor.UserId != owner)
-            throw new BotCommandException("This editor belongs to another moderator or server.");
-    }
-
-    private async Task<Ticket?> ShowMessageAsync(TicketActor actor, TicketMessage message, bool hidden, CancellationToken ct)
-    {
-        TicketCoordinator.RequireStaff(actor, hidden);
-        await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
-        await TicketCoordinator.EnabledAsync(db, actor.GuildId, ct);
-
-        Ticket? ticket = await db.Tickets
-            .AsNoTracking()
-            .Where(value => value.GuildId == actor.GuildId
-                            && value.Hidden == hidden
-                            && value.Publications.Any(reference
-                                => reference.ChannelId == message.ChannelId && reference.MessageId == message.MessageId))
-            .SingleOrDefaultAsync(ct);
-
-        return ticket;
-    }
-
-    private async Task<TicketPage> ListAsync(TicketActor actor, ulong subject, int page, bool hidden, CancellationToken ct)
-    {
-        if (subject == 0 || page is < 1 or > 1_000_000)
-            throw new BotCommandException("Supply a valid user and a page between 1 and 1,000,000.");
-
-        await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
-        await TicketCoordinator.EnabledAsync(db, actor.GuildId, ct);
-        TicketCoordinator.RequireStaff(actor, hidden);
-        var senior = actor.IsAdministrator || actor.CanViewAuditLog;
-
-        List<Ticket> tickets = await db.Tickets
-            .AsNoTracking()
-            .Where(ticket => ticket.GuildId == actor.GuildId
-                             && ticket.SubjectUserId == subject
-                             && (!hidden || ticket.Hidden)
-                             && (senior || !ticket.Hidden))
-            .OrderByDescending(ticket => ticket.CreatedAtUtc)
-            .ThenByDescending(ticket => ticket.Id)
-            .Skip((page - 1) * 10)
-            .Take(11)
-            .ToListAsync(ct);
-
-        ImmutableArray<Ticket> items = tickets
-            .Take(10)
-            .ToImmutableArray();
-
-        return new TicketPage(items, page, tickets.Count > 10);
-    }
-
-    private sealed record TicketPage(ImmutableArray<Ticket> Items, int Page, bool HasMore);
 }

@@ -28,18 +28,14 @@ public sealed class TicketPersistence : IEntityTypeConfiguration<Ticket>,
                     "\"SourceAuditId\" IS NULL OR (\"SourceAuditId\" > 0 AND \"LastAuditId\" IS NOT NULL AND \"LastAuditId\" >= \"SourceAuditId\")");
 
                 table.HasCheckConstraint("CK_tickets_role", "\"Action\" <> 'Role' OR (\"RoleId\" IS NOT NULL AND \"RoleId\" > 0)");
-
-                table.HasCheckConstraint(
-                    "CK_tickets_supersession",
-                    "\"Status\" <> 'Superseded' OR (\"SupersededByNumber\" IS NOT NULL AND \"SupersededByNumber\" > 0 AND \"SupersededByNumber\" <> \"Number\")");
             });
 
         builder.HasKey(ticket => ticket.Id);
 
-        builder.Property(ticket => ticket.Action)
-            .HasConversion<string>();
+        builder.Property(ticket => ticket.Number)
+            .UseSequence("ticket_numbers");
 
-        builder.Property(ticket => ticket.Status)
+        builder.Property(ticket => ticket.Action)
             .HasConversion<string>();
 
         builder.Property(ticket => ticket.Version)
@@ -112,23 +108,13 @@ public sealed class TicketPersistence : IEntityTypeConfiguration<Ticket>,
                 history.Property(entry => entry.Sequence)
                     .ValueGeneratedNever();
 
-                history.Property(entry => entry.Action)
-                    .HasConversion<string>();
+                history.Property(entry => entry.Action);
 
-                history.Property<string>("HistoricalText");
-                history.Property<string>("Description");
-
-                history.Property<DateTimeOffset?>("_timestamp")
-                    .HasColumnName("Timestamp");
-
-                history.Property<ulong?>("_moderatorId")
-                    .HasColumnName("ModeratorId");
-
-                history.Property<string>("_initiatorKind")
-                    .HasColumnName("InitiatorKind");
-
-                history.Property<long?>("_durationSeconds")
-                    .HasColumnName("DurationSeconds");
+                history.Property(entry => entry.ModeratorId);
+                history.Property(entry => entry.Timestamp);
+                history.Property(entry => entry.DurationSeconds);
+                history.Property(entry => entry.HistoricalText);
+                history.Property(entry => entry.Description);
             });
     }
 
@@ -143,6 +129,8 @@ public sealed class TicketPersistence : IEntityTypeConfiguration<Ticket>,
             });
 
         builder.HasKey(configuration => configuration.GuildId);
+
+        builder.Property<ulong?>("LastAuditId");
 
         builder.Property(configuration => configuration.GuildId)
             .ValueGeneratedNever();

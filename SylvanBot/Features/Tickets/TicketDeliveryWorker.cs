@@ -1,8 +1,8 @@
-﻿namespace SylvanBot.Features.Tickets;
-
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 using SylvanBot.Application.Infrastructure.Data;
 using SylvanBot.Gateway;
+
+namespace SylvanBot.Features.Tickets;
 
 public sealed class TicketDeliveryWorker(
     DiscordSocketClient client,
@@ -19,16 +19,12 @@ public sealed class TicketDeliveryWorker(
     public Task InitializeAsync(CancellationToken ct)
     {
         client.Ready += OnReadyAsync;
-        client.MessageReceived += OnMessageAsync;
-        client.MessageDeleted += OnMessageDeletedAsync;
         return Task.CompletedTask;
     }
 
     public void Unsubscribe()
     {
         client.Ready -= OnReadyAsync;
-        client.MessageReceived -= OnMessageAsync;
-        client.MessageDeleted -= OnMessageDeletedAsync;
     }
 
     public void Wake(ulong guildId = 0)
@@ -38,18 +34,6 @@ public sealed class TicketDeliveryWorker(
 
         Signal(_publications);
         Signal(_prompts);
-    }
-
-    private static void Signal(SemaphoreSlim semaphore)
-    {
-        try
-        {
-            semaphore.Release();
-        }
-        catch (SemaphoreFullException)
-        {
-            // Durable work is already scheduled.
-        }
     }
 
     public override async Task StopAsync(CancellationToken token)
@@ -68,6 +52,18 @@ public sealed class TicketDeliveryWorker(
     protected override Task ExecuteAsync(CancellationToken token) => Task.WhenAll(
         RunAsync(_publications, PublishAsync, token),
         RunAsync(_prompts, ProcessModeratorsAsync, token));
+
+    private static void Signal(SemaphoreSlim semaphore)
+    {
+        try
+        {
+            semaphore.Release();
+        }
+        catch (SemaphoreFullException)
+        {
+            // Durable work is already scheduled.
+        }
+    }
 
     private async Task RunAsync(SemaphoreSlim wake, Func<CancellationToken, Task> process, CancellationToken token)
     {
@@ -109,25 +105,12 @@ public sealed class TicketDeliveryWorker(
         return Task.CompletedTask;
     }
 
-    private Task OnMessageAsync(SocketMessage message)
-    {
-        if (reviewSummary.MarkChannelDirty(message.Channel.Id))
-            Signal(_publications);
-
-        return Task.CompletedTask;
-    }
-
-    private Task OnMessageDeletedAsync(Cacheable<IMessage, ulong> message, Cacheable<IMessageChannel, ulong> channel)
-    {
-        if (reviewSummary.MarkChannelDirty(channel.Id))
-            Signal(_publications);
-
-        return Task.CompletedTask;
-    }
-
     private async Task PublishAsync(CancellationToken token)
     {
         long after = 0;
+
+        await using AsyncServiceScope scope = scopes.CreateAsyncScope();
+        TicketPublisher publisher = scope.ServiceProvider.GetRequiredService<TicketPublisher>();
 
         while (true)
         {
@@ -136,12 +119,12 @@ public sealed class TicketDeliveryWorker(
             var pending = await db.Tickets
                 .AsNoTracking()
                 .Where(ticket => ticket.Id > after
-                                 && db.TicketConfigurations.Any(config
-                                     => config.GuildId == ticket.GuildId && config.Enabled && config.DestinationChannelId != null)
+                                 && db.TicketConfigurations.Any(config => config.GuildId == ticket.GuildId
+                                                                          && (ticket.Hidden
+                                                                              || (config.Enabled && config.DestinationChannelId != null)))
                                  && ((!ticket.Hidden
                                       && !ticket.SendUncertain
-                                      && !ticket.Publications.Any(reference
-                                          => reference.Current && !reference.Removed && reference.Revision == ticket.Version))
+                                      && !ticket.Publications.Any(reference => reference.Current && !reference.Removed))
                                      || ticket.Publications.Any(reference => !reference.Removed
                                                                              && (reference.ApprovalReactionCleanupPending
                                                                                  || ticket.Hidden
@@ -157,15 +140,8 @@ public sealed class TicketDeliveryWorker(
 
             foreach (var ticket in pending)
             {
-                await using AsyncServiceScope scope = scopes.CreateAsyncScope();
-                TicketPublisher publisher = scope.ServiceProvider.GetRequiredService<TicketPublisher>();
-                TicketPublicationResult result = await publisher.SynchronizeAsync(ticket.GuildId, ticket.Id, token);
-
-                if (result.Changed)
+                if (await publisher.SynchronizeAsync(ticket.GuildId, ticket.Id, token))
                     reviewSummary.MarkDirty(ticket.GuildId);
-
-                if (result.Outcome == TicketPublicationOutcome.Pending)
-                    Signal(_publications);
             }
 
             after = pending[^1].Id;
@@ -177,6 +153,9 @@ public sealed class TicketDeliveryWorker(
     private async Task ProcessModeratorsAsync(CancellationToken token)
     {
         ulong after = 0;
+
+        await using AsyncServiceScope scope = scopes.CreateAsyncScope();
+        TicketReminders reminders = scope.ServiceProvider.GetRequiredService<TicketReminders>();
 
         while (true)
         {
@@ -209,9 +188,7 @@ public sealed class TicketDeliveryWorker(
 
                 try
                 {
-                    await using AsyncServiceScope scope = scopes.CreateAsyncScope();
-                    TicketReminders reminders = scope.ServiceProvider.GetRequiredService<TicketReminders>();
-                    await reminders.RemindAsync(user, force: false, token);
+                    await reminders.RemindAsync(user, token);
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested)
                 {

@@ -1,6 +1,52 @@
-﻿namespace SylvanBot.Features.Tickets;
+﻿using SylvanBot.Application.Features.Tickets;
 
-using SylvanBot.Application.Features.Tickets;
+#pragma warning disable MA0048
+namespace SylvanBot.Features.Tickets;
+
+internal static class TicketModals
+{
+    internal static Task OpenAsync(TicketEditors editors, IInteractionContext context, Ticket ticket, bool review = false)
+    {
+        IDiscordInteraction interaction = context.Interaction;
+        var suffix = $"{ticket.GuildId}:{interaction.Id}:{ticket.Number}:{ticket.Version}";
+        var title = $"Edit Ticket #{ticket.Number}";
+        var dm = context.Guild is null;
+
+        return editors.OpenAsync(ticket.GuildId, ticket.Number, context.User.Id, interaction.Id, Show);
+
+        Task Show()
+        {
+            switch (ticket.Action)
+            {
+                case TicketAction.Note when !dm:
+                    return interaction.RespondWithModalAsync(
+                        $"ticket-edit:{suffix}",
+                        new TicketEditModal { Title = title, Comment = ticket.Comment, Hidden = ticket.Hidden });
+                case TicketAction.Note or TicketAction.Kick:
+                {
+                    var prefix = dm ? "ticket-dm-kick-save" : "ticket-kick-edit";
+
+                    return interaction.RespondWithModalAsync(
+                        $"{prefix}:{suffix}",
+                        new TicketCommentModal { Title = title, Comment = ticket.Comment });
+                }
+                default:
+                {
+                    var action = dm ? "ticket-dm-save" : review ? "ticket-review-edit" : "ticket-moderation-edit";
+
+                    return interaction.RespondWithModalAsync(
+                        $"{action}:{suffix}",
+                        new TicketModerationEditModal
+                        {
+                            Title = title,
+                            Comment = ticket.Comment,
+                            Duration = ticket.DurationSeconds is { } seconds ? $"{seconds} seconds" : "permanent",
+                        });
+                }
+            }
+        }
+    }
+}
 
 public sealed class TicketCommentModal : IModal
 {
@@ -36,4 +82,6 @@ public sealed class TicketModerationEditModal : IModal
     [ModalTextInput("duration", maxLength: 100)]
     [RequiredInput(false)]
     public string Duration { get; set; } = string.Empty;
+
+    internal TicketDetails ReadDetails() => TicketDetails.ParseFields(string.IsNullOrWhiteSpace(Duration) ? null : Duration, Comment);
 }

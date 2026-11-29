@@ -1,26 +1,22 @@
 ﻿using Discord.Rest;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using SylvanBot.Application.Features.RolePersistence;
+using SylvanBot.Application.Features.Tickets;
+using SylvanBot.Application.Infrastructure.Data;
+using SylvanBot.Features.Automod;
 
 namespace SylvanBot.Features.Tickets;
 
-using Microsoft.EntityFrameworkCore;
-using SylvanBot.Application.Common;
-using SylvanBot.Application.Features.Tickets;
-using SylvanBot.Application.Infrastructure.Data;
-using SylvanBot.Features.RolePersistence;
-
+// ReSharper disable once ClassNeverInstantiated.Global
 public sealed partial class TicketCoordinator(
     IDbContextFactory<BotDbContext> contexts,
     DiscordSocketClient client,
     TicketExpiry expiry,
     TicketTimeoutEnforcement timeouts,
-    RolePersistenceWorker persistence,
     TicketBoundary boundary,
-    TicketPublisher publisher,
-    TicketReminders reminders,
     TicketReviewSummary reviewSummary,
-    TicketLocks locks,
-    SylvanBot.Features.Automod.AutomodRuntime automod,
+    AutomodRuntime automod,
     ILogger logger)
 {
     public async Task<string> CreateAsync(TicketActor actor, ulong subject, string comment, CancellationToken token)
@@ -29,14 +25,9 @@ public sealed partial class TicketCoordinator(
         await PrepareNoteAsync(db, actor, subject, token);
         Ticket.ValidateComment(comment);
 
-        var number = await db.Database
-            .SqlQuery<long>($"SELECT nextval('ticket_numbers') AS \"Value\"")
-            .SingleAsync(token);
-
         Ticket ticket = new Ticket
         {
             GuildId = actor.GuildId,
-            Number = number,
             SubjectUserId = subject,
             ModeratorUserId = actor.UserId,
             Action = TicketAction.Note,
@@ -45,19 +36,9 @@ public sealed partial class TicketCoordinator(
 
         ticket.Initialise(comment, null);
         db.Tickets.Add(ticket);
+        await SaveAsync(db, token, "Saving the note could not be confirmed. Check the user's tickets before creating another note.");
 
-        try
-        {
-            await db.SaveChangesAsync(token);
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            throw new BotCommandException(
-                $"Saving ticket #{number} could not be confirmed. Read the record before creating another note.",
-                exception);
-        }
-
-        return Queued($"Saved ticket #{number}.", changed: true);
+        return Queued($"Saved ticket #{ticket.Number}.", changed: true);
     }
 
     public async Task PrepareNoteAsync(TicketActor actor, ulong subject, CancellationToken token)
@@ -66,164 +47,521 @@ public sealed partial class TicketCoordinator(
         await PrepareNoteAsync(db, actor, subject, token);
     }
 
-    public async Task<string> EditAsync(
+    public async Task<(Ticket Ticket, string Response)> EditAsync(
         TicketActor actor,
         long number,
         int? version,
         TicketDetails details,
-        bool? hidden,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool? hidden = null)
     {
-        using OperationTiming timing = new OperationTiming(logger.ForContext("TicketNumber", number), "ticket.edit", "gate");
-        IDisposable gate = await LockTicketAsync(actor.GuildId, number, ct);
+        await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
+        Ticket ticket = await FindAsync(db, actor, number, ct);
 
-        try
+        if (hidden.HasValue && ticket.Action != TicketAction.Note)
+            throw new BotCommandException("Change visibility separately from ticket details.");
+
+        var originalVersion = ticket.Version;
+        ticket.RequireEdit(actor, version ?? originalVersion);
+        var comment = ticket.ValidateEdit(details);
+        var outcome = string.Empty;
+
+        // Editors also submit the prefilled duration when only the comment changed.
+        if (details.ChangesStoredDuration(ticket.DurationSeconds))
         {
-            await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
-
-            Ticket ticket = await FindAsync(db, actor, number, ct);
-            timing.Next("edit");
-            var originalVersion = ticket.Version;
-            var outcome = string.Empty;
-            var hasDetails = details.HasDuration || details.Comment.Value is not TicketCommentEdit.Keep;
-
-            if (hidden is not null && hasDetails && ticket.Action != TicketAction.Note)
-                throw new BotCommandException("Change visibility separately from ticket details.");
-
-            if (hasDetails)
-            {
-                ticket.RequireEdit(actor, version ?? ticket.Version);
-                ticket.ValidateEdit(details);
-            }
-
-            if (hidden is { } visibility)
-            {
-                ticket.RequireVisibilityChange(actor, version ?? ticket.Version);
-
-                if (visibility && ticket.Status == TicketStatus.Active)
-                {
-                    await RevertAsync(db, actor, ticket, ticket.Version, ct);
-                    outcome = "The restriction was reverted and the ticket is hidden.";
-                }
-                else if (visibility && ticket.Action is not (TicketAction.Note or TicketAction.Kick))
-
-                    outcome = "The historical ticket is hidden. No live restriction was changed.";
-
-
-                ticket.SetHidden(actor, ticket.Version, visibility);
-            }
-
-            if (hidden is null || hasDetails)
-            {
-                if (hidden is null)
-                    ticket.RequireEdit(actor, version ?? ticket.Version);
-
-                var comment = ticket.ValidateEdit(details);
-
-                // Editors submit their pre-filled duration even when only the comment changed.
-                if (details.ChangesDuration(ticket.DurationSeconds))
-
-                    if (ticket.Action == TicketAction.Timeout)
-
-                        outcome = await timeouts.EditAsync(db, ticket, actor, details, ct);
-
-                    else
-
-                        ticket.SetDuration(
-                            details.DurationSeconds == long.MaxValue ? null : details.DurationSeconds,
-                            actor.UserId,
-                            canReview: actor.IsAdministrator || actor.CanViewAuditLog);
-
-
-                if (details.Comment.Value is not TicketCommentEdit.Keep)
-                    ticket.SetComment(comment, actor.UserId, details.Comment.Value is TicketCommentEdit.Append);
-            }
-
-            timing.Next("save");
-            await SaveAsync(db, ct);
-
-            var changed = ticket.Version != originalVersion;
-
-            var text = !changed ? $"Ticket #{number}: nothing changed." : $"Saved ticket #{number}.";
-
-            return Queued(text + (outcome.Length > 0 ? "\n" + outcome : string.Empty), changed);
+            if (ticket.Action == TicketAction.Timeout)
+                outcome = await timeouts.EditAsync(db, ticket, actor, details, ct);
+            else
+                ticket.SetDuration(details.DurationSeconds, actor.UserId, canReview: actor.IsAdministrator || actor.CanViewAuditLog);
         }
-        finally
-        {
-            gate.Dispose();
-        }
+
+        if (hidden is { } noteVisibility)
+            ticket.SetHidden(actor, originalVersion, noteVisibility);
+
+        if (details.Comment is not null || hidden.HasValue)
+            ticket.SetComment(comment, actor.UserId);
+
+        await SaveAsync(db, ct);
+        return (ticket, EditResponse(ticket, originalVersion, outcome));
     }
 
-    public async Task<string> RevertAsync(TicketActor actor, long number, int? version, CancellationToken ct)
+    public async Task<string> AppendAsync(TicketActor actor, long number, string comment, CancellationToken ct)
     {
-        IDisposable gate = await LockTicketAsync(actor.GuildId, number, ct);
-
-        try
-        {
-            await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
-            Ticket ticket = await FindAsync(db, actor, number, ct);
-            await RevertAsync(db, actor, ticket, version ?? ticket.Version, ct);
-
-            return Queued($"Reverted ticket #{number}. The record is retained.", changed: true);
-        }
-        finally
-        {
-            gate.Dispose();
-        }
+        await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
+        Ticket ticket = await FindAsync(db, actor, number, ct);
+        ticket.RequireEdit(actor, ticket.Version);
+        ticket.AppendComment(comment, actor.UserId);
+        await SaveAsync(db, ct);
+        return Queued($"Saved ticket #{number}.", changed: true);
     }
 
-    private async Task RevertAsync(BotDbContext db, TicketActor actor, Ticket ticket, int version, CancellationToken ct)
+    public async Task<string> SetVisibilityAsync(TicketActor actor, TicketReference reference, int? version, bool hidden, CancellationToken ct)
+    {
+        await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
+        Ticket ticket = await FindAsync(db, actor, reference, ct);
+        var originalVersion = ticket.Version;
+        var expectedVersion = version ?? originalVersion;
+
+        if (hidden && ticket.Status == TicketStatus.Active)
+        {
+            ticket.RequireVisibilityChange(actor, expectedVersion);
+            await RevertAsync(db, actor, ticket, expectedVersion, ct);
+            ticket.SetHidden(actor, ticket.Version, true);
+
+            await SaveAsync(db, ct, $"Ticket #{ticket.Number} was reverted. Hiding it could not be confirmed. Check its visibility.");
+            return Queued($"Reverted the restriction and hid ticket #{ticket.Number}.", changed: true);
+        }
+
+        ticket.SetHidden(actor, expectedVersion, hidden);
+        await SaveAsync(db, ct);
+        return EditResponse(ticket, originalVersion);
+    }
+
+    public async Task<string> RevertAsync(TicketActor actor, TicketReference reference, CancellationToken ct)
+    {
+        await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
+        Ticket ticket = await FindAsync(db, actor, reference, ct);
+        return await RevertAsync(db, actor, ticket, ticket.Version, ct);
+    }
+
+    public async Task<string> ApproveMessageAsync(TicketActor actor, TicketMessage message, CancellationToken ct)
+    {
+        await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
+        Ticket ticket = await FindAsync(db, actor, message, ct);
+
+        TicketPublication copy = ticket.Publications
+            .Single(copy => copy.ChannelId == message.ChannelId && copy.MessageId == message.MessageId);
+
+        if (!copy.Current || copy.Removed)
+            throw new BotCommandException("Open the current ticket message before approving.");
+
+        return await ApproveAsync(db, ticket, actor, copy.Revision, ct);
+    }
+
+    public async Task<(Ticket Ticket, string Response)> ApproveAsync(TicketActor actor, long number, int version, CancellationToken ct)
+    {
+        await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
+        Ticket ticket = await FindAsync(db, actor, number, ct);
+        return (ticket, await ApproveAsync(db, ticket, actor, version, ct));
+    }
+
+    public async Task<Ticket?> ShowAsync(TicketActor actor, TicketReference reference, bool hidden, CancellationToken ct)
+    {
+        RequireStaff(actor, hidden);
+        await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
+        await EnabledAsync(db, actor.GuildId, ct);
+
+        return await reference.InGuild(db, actor.GuildId)
+            .AsNoTracking()
+            .SingleOrDefaultAsync(ticket => ticket.Hidden == hidden, ct);
+    }
+
+    public async Task<Ticket> PrepareEditAsync(TicketActor actor, long number, CancellationToken ct)
+    {
+        await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
+        Ticket ticket = await FindAsync(db, actor, number, ct);
+        ticket.RequireEdit(actor, ticket.Version);
+
+        return ticket;
+    }
+
+    public async Task<(Ticket? Ticket, int Ready, int Waiting)> ReviewQueueAsync(TicketActor actor, long after, CancellationToken ct)
+    {
+        RequireStaff(actor, hidden: true);
+        using OperationTiming timing = new OperationTiming(logger.ForContext("GuildId", actor.GuildId), "ticket.review_queue", "configuration");
+        await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
+        await EnabledAsync(db, actor.GuildId, ct);
+
+        IQueryable<Ticket> pending = AwaitingApproval(db.Tickets, actor.GuildId);
+
+        // Match Complete's Unicode whitespace semantics; the provider's
+        // IsNullOrWhiteSpace translation recognises only a subset of these characters.
+        const string whitespace =
+            "\t\n\v\f\r\u0020\u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000";
+
+        var eligibility = pending
+            .Select(ticket => new
+            {
+                Ticket = ticket,
+                Ready = ticket.Comment != null
+                        && ticket.Comment.Trim(whitespace.ToCharArray()) != string.Empty
+                        && (ticket.Action != TicketAction.Timeout
+                            || (ticket.DurationSeconds > 0 && ticket.ExpiresAtUtc != null))
+                        && ticket.Pending == null,
+            });
+
+        timing.Next("counting");
+
+        Dictionary<bool, int> counts = await eligibility
+            .GroupBy(ticket => ticket.Ready)
+            .Select(group => new { Ready = group.Key, Count = group.Count() })
+            .ToDictionaryAsync(group => group.Ready, group => group.Count, ct);
+
+        var ready = counts.GetValueOrDefault(true);
+        var waiting = counts.GetValueOrDefault(false);
+
+        timing.Next("next_ticket");
+
+        Ticket? next = await eligibility
+            .Where(ticket => ticket.Ready && ticket.Ticket.Number > after)
+            .Select(ticket => ticket.Ticket)
+            .AsNoTracking()
+            .OrderBy(ticket => ticket.Number)
+            .FirstOrDefaultAsync(ct);
+
+        logger.Debug("Ticket review queue in guild {GuildId}: {ReadyCount} ready, {WaitingCount} waiting", actor.GuildId, ready, waiting);
+
+        return (next, ready, waiting);
+    }
+
+    public async Task<TicketConfiguration> GetConfigurationAsync(ulong guildId, CancellationToken ct)
+    {
+        await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
+
+        return await db.TicketConfigurations
+                   .AsNoTracking()
+                   .SingleOrDefaultAsync(config => config.GuildId == guildId, ct)
+               ?? new TicketConfiguration { GuildId = guildId };
+    }
+
+    public async Task<TicketConfiguration> ConfigureAsync(
+        ulong guildId,
+        bool? enabled,
+        ulong? channelId,
+        int? reminderIntervalSeconds,
+        CancellationToken ct,
+        ulong? trackedRoleAdd = null,
+        ulong? trackedRoleRemove = null)
+    {
+        await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
+
+        TicketConfiguration? config = await db.TicketConfigurations
+            .SingleOrDefaultAsync(value => value.GuildId == guildId, ct);
+
+        if (config is null)
+        {
+            config = new TicketConfiguration { GuildId = guildId };
+            db.TicketConfigurations.Add(config);
+        }
+
+        var destination = channelId ?? config.DestinationChannelId;
+
+        if (reminderIntervalSeconds < 60 || ((enabled ?? config.Enabled) && destination is null))
+            throw new BotCommandException("Choose a tickets channel and a reminder interval of at least one minute.");
+
+        if (enabled == true)
+            await boundary.CheckCaptureAsync(guildId, ct);
+
+        if (enabled == true && (!config.Enabled || config.CaptureFromUtc is null))
+            config.CaptureFromUtc = DateTimeOffset.UtcNow;
+
+        var resetReminders = enabled is { } active && active != config.Enabled;
+
+        config.Enabled = enabled ?? config.Enabled;
+        config.DestinationChannelId = destination;
+        config.ReminderIntervalSeconds = reminderIntervalSeconds ?? config.ReminderIntervalSeconds;
+
+        if (trackedRoleAdd is { } added && !config.TrackedRoleIds.Contains(checked((long)added)))
+            config.TrackedRoleIds.Add(checked((long)added));
+
+        if (trackedRoleRemove is { } removed)
+            config.TrackedRoleIds.Remove(checked((long)removed));
+
+        if (enabled is not null)
+            automod.CloseGuild(guildId);
+
+        await SaveAsync(db, ct);
+        reviewSummary.MarkDirty(guildId);
+
+        if (enabled is null)
+            return config;
+
+        if (!await automod.RefreshAsync(guildId, ct))
+
+            throw new BotCommandException(
+                "Settings saved, but the shared ticket/Automod gate remains closed. Retry /config tickets enabled with the intended state.");
+
+
+        automod.OpenGuild(guildId);
+
+        if (!resetReminders)
+            return config;
+
+        IQueryable<Ticket> dbTickets = db.Tickets;
+
+        await db.TicketModerators
+            .Where(moderator => dbTickets.Any(ticket => ticket.GuildId == guildId && ticket.Id == moderator.ActiveTicketId))
+            .ExecuteUpdateAsync(
+                update => update
+                    .SetProperty(moderator => moderator.NextDeliveryUtc, (DateTimeOffset?)null)
+                    .SetProperty(moderator => moderator.Version, moderator => moderator.Version + 1),
+                ct);
+
+        return config;
+    }
+
+    internal static IQueryable<Ticket> AwaitingApproval(IQueryable<Ticket> tickets, ulong guildId) =>
+        tickets.Where(ticket => ticket.GuildId == guildId
+                                && !ticket.Hidden
+                                && ticket.ApprovedAtUtc == null
+                                && ticket.Status != TicketStatus.Reverted
+                                && ticket.Action != TicketAction.Note);
+
+    internal static async Task<TicketConfiguration> EnabledAsync(BotDbContext db, ulong guildId, CancellationToken token)
+    {
+        TicketConfiguration? config = await db.TicketConfigurations.SingleOrDefaultAsync(value => value.GuildId == guildId, token);
+
+        return config is { Enabled: true, DestinationChannelId: not null }
+            ? config
+            : throw new BotCommandException("Tickets are not enabled in this server.");
+    }
+
+    internal static void RequireStaff(TicketActor actor, bool hidden)
+    {
+        var staff = actor.IsAdministrator
+                    || actor.CanViewAuditLog
+                    || actor.CanTimeoutMembers
+                    || actor.CanBanMembers
+                    || actor.CanKickMembers
+                    || actor.CanMuteMembers
+                    || actor.CanDeafenMembers
+                    || actor.CanManageRoles;
+
+        if (actor.UserId == 0 || actor.GuildId == 0 || !staff || (hidden && actor is { IsAdministrator: false, CanViewAuditLog: false }))
+            throw new BotCommandException("Staff access is required; hidden tickets require View Audit Log or Administrator.");
+    }
+
+    internal async Task<(List<Ticket> Items, bool HasMore)> ListAsync(TicketActor actor, ulong subject, int page, bool hidden, CancellationToken ct)
+    {
+        if (subject == 0 || page is < 1 or > 1_000_000)
+            throw new BotCommandException("Supply a valid user and a page between 1 and 1,000,000.");
+
+        await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
+        await EnabledAsync(db, actor.GuildId, ct);
+        RequireStaff(actor, hidden);
+        var senior = actor.IsAdministrator || actor.CanViewAuditLog;
+
+        List<Ticket> tickets = await db.Tickets
+            .AsNoTracking()
+            .Where(ticket => ticket.GuildId == actor.GuildId
+                             && ticket.SubjectUserId == subject
+                             && (!hidden || ticket.Hidden)
+                             && (senior || !ticket.Hidden))
+            .OrderByDescending(ticket => ticket.CreatedAtUtc)
+            .ThenByDescending(ticket => ticket.Id)
+            .Skip((page - 1) * 10)
+            .Take(11)
+            .ToListAsync(ct);
+
+        var hasMore = tickets.Count > 10;
+
+        if (hasMore)
+            tickets.RemoveAt(10);
+
+        return (tickets, hasMore);
+    }
+
+    internal async Task<bool> AcceptScanAsync(
+        TicketConfiguration scannedConfig,
+        ImmutableArray<ModerationAuditChange> observations,
+        DateTimeOffset started,
+        CancellationToken token)
+    {
+        await using BotDbContext db = await contexts.CreateDbContextAsync(token);
+        TicketConfiguration config = await db.TicketConfigurations.SingleAsync(value => value.GuildId == scannedConfig.GuildId, token);
+
+        if (config.CaptureFromUtc != scannedConfig.CaptureFromUtc)
+            return false;
+
+        Dictionary<ulong, bool> reviewPermissions = [];
+
+        async Task<bool> ResolveReviewPermissionAsync(ulong userId)
+        {
+            if (reviewPermissions.TryGetValue(userId, out var cached))
+                return cached;
+
+            var allowed = await boundary.CanReviewAsync(config.GuildId, userId, token);
+            reviewPermissions.Add(userId, allowed);
+            return allowed;
+        }
+
+        Dictionary<Guid, ulong> correlations = [];
+
+        foreach (ModerationAuditChange value in observations)
+
+            if (value.OperationId.TryGet(out Guid correlation))
+                correlations[correlation] = Math.Max(correlations.GetValueOrDefault(correlation), value.AuditId);
+
+
+        IEnumerable<IGrouping<ulong, ModerationAuditChange>> groups = observations
+            .GroupBy(observation => observation.AuditId);
+
+        foreach (IGrouping<ulong, ModerationAuditChange> group in groups)
+        {
+            await using (IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token))
+            {
+                foreach (ModerationAuditChange observation in group)
+                    await RecordAuditAsync(
+                        db,
+                        config,
+                        observation,
+                        correlations,
+                        automod.IsEnabled(config.GuildId),
+                        ResolveReviewPermissionAsync,
+                        token);
+
+                await transaction.CommitAsync(token);
+            }
+
+            db.ChangeTracker.Clear();
+            db.Attach(config);
+        }
+
+        config.LastAuditScanAtUtc = started;
+        await db.SaveChangesAsync(token);
+        return true;
+    }
+
+    internal async Task RecoverAsync(ulong guildId, long id, bool auditCurrent, CancellationToken token)
+    {
+        await using BotDbContext db = await contexts.CreateDbContextAsync(token);
+        TicketConfiguration config = await db.TicketConfigurations.SingleAsync(value => value.GuildId == guildId, token);
+        auditCurrent = auditCurrent && config.LastAuditScanAtUtc >= config.CaptureFromUtc;
+
+        Ticket ticket = await db.Tickets
+            .SingleAsync(value => value.GuildId == guildId && value.Id == id, token);
+
+        DateTimeOffset? lastScan = auditCurrent ? config.LastAuditScanAtUtc : null;
+
+        if (ticket.Action == TicketAction.Timeout)
+            await timeouts.ReconcileAsync(db, ticket, auditCurrent, token);
+        else if (ticket.Action is TicketAction.Ban or TicketAction.Role)
+            await expiry.ReconcileAsync(db, ticket, lastScan, token);
+
+        await db.SaveChangesAsync(token);
+    }
+
+    internal async Task ScheduleTimeoutChecksAsync(ulong guildId, ulong userId, CancellationToken token)
+    {
+        await using BotDbContext db = await contexts.CreateDbContextAsync(token);
+
+        IQueryable<Ticket> tickets = db.Tickets
+            .Where(ticket => ticket.GuildId == guildId
+                             && (userId == 0 || ticket.SubjectUserId == userId)
+                             && ticket.Action == TicketAction.Timeout
+                             && ticket.Status == TicketStatus.Active);
+
+        await tickets
+            .ExecuteUpdateAsync(update => update.SetProperty(ticket => ticket.TimeoutCheckAtUtc, DateTimeOffset.UtcNow), token);
+    }
+
+    internal async Task SuspendRestrictionsAsync(ulong guildId, CancellationToken token)
+    {
+        await using BotDbContext db = await contexts.CreateDbContextAsync(token);
+
+        IQueryable<Ticket> tickets = db.Tickets
+            .Where(ticket => ticket.GuildId == guildId
+                             && !ticket.ExpirySuspended
+                             && ticket.Status == TicketStatus.Active
+                             && (ticket.Action == TicketAction.Ban || ticket.Action == TicketAction.Timeout || ticket.Action == TicketAction.Role));
+
+        await tickets
+            .ExecuteUpdateAsync(
+                update => update
+                    .SetProperty(ticket => ticket.ExpirySuspended, true)
+                    .SetProperty(ticket => ticket.Version, ticket => ticket.Action == TicketAction.Timeout ? ticket.Version + 1 : ticket.Version),
+                token);
+    }
+
+    private static string EditResponse(Ticket ticket, int originalVersion, string outcome = "")
+    {
+        var changed = ticket.Version != originalVersion;
+        var message = changed ? $"Saved ticket #{ticket.Number}." : $"Ticket #{ticket.Number}: nothing changed.";
+        return Queued(outcome.Length == 0 ? message : message + "\n" + outcome, changed);
+    }
+
+    private static string Queued(string response, bool changed) => changed
+        ? response + "\nChannel updates are queued."
+        : response;
+
+    private static async Task PrepareNoteAsync(BotDbContext db, TicketActor actor, ulong subject, CancellationToken token)
+    {
+        if (subject == 0 || actor.UserId == 0 || actor is { IsAdministrator: false, CanViewAuditLog: false, CanTimeoutMembers: false })
+            throw new BotCommandException("Creating notes requires Moderate Members or Administrator and a valid subject.");
+
+        await EnabledAsync(db, actor.GuildId, token);
+    }
+
+    private static async Task<Ticket> FindAsync(BotDbContext db, TicketActor actor, TicketReference reference, CancellationToken token)
+    {
+        if (reference.Value is long and <= 0)
+            throw new BotCommandException("Supply a positive ticket number.");
+
+        IQueryable<Ticket> tickets = reference.InGuild(db, actor.GuildId);
+
+        if (reference.Value is TicketMessage)
+            tickets = tickets.Where(ticket => !ticket.Hidden);
+
+        Ticket ticket = await tickets.SingleOrDefaultAsync(token)
+                        ?? throw new BotCommandException("No matching ticket in this server.");
+
+        RequireStaff(actor, ticket.Hidden);
+        await EnabledAsync(db, actor.GuildId, token);
+
+        return ticket;
+    }
+
+    private async Task<string> ApproveAsync(BotDbContext db, Ticket ticket, TicketActor actor, int version, CancellationToken ct)
+    {
+        ticket.Approve(actor, version);
+
+        if (ticket.Version == version)
+            return $"Ticket #{ticket.Number} is already approved.";
+
+        await SaveAsync(db, ct);
+        return Queued($"Approved ticket #{ticket.Number}.", changed: true);
+    }
+
+    private async Task<string> RevertAsync(BotDbContext db, TicketActor actor, Ticket ticket, int version, CancellationToken ct)
     {
         ticket.RequireEdit(actor, version);
 
-        switch (ticket.Action)
-        {
-            case TicketAction.Note or TicketAction.Kick:
-                throw new BotCommandException("Notes and kicks have no active restriction to revert.");
-        }
+        if (ticket.Action is TicketAction.Note or TicketAction.Kick)
+            throw new BotCommandException("Notes and kicks have no active restriction to revert.");
 
         if (ticket.Status != TicketStatus.Active)
             throw new BotCommandException("This ticket no longer has an active restriction.");
 
-        var permitted = actor.IsAdministrator
-                        || ticket.Action switch
-                        {
-                            TicketAction.Ban => actor.CanBanMembers,
-                            TicketAction.Timeout => actor.CanTimeoutMembers,
-                            TicketAction.Role => actor.CanManageRoles,
-                            TicketAction.VoiceMute => actor.CanMuteMembers,
-                            TicketAction.VoiceDeafen => actor.CanDeafenMembers,
-                            _ => false,
-                        };
-
-        if (!permitted)
+        if (!actor.CanApply(ticket.Action))
             throw new BotCommandException("You need the Discord permission for this restriction to revert it.");
 
-        SemaphoreSlim? roleGate = ticket.Action == TicketAction.Role ? persistence.Gate(actor.GuildId) : null;
-
-        if (roleGate is not null)
-            await roleGate.WaitAsync(ct);
+        await RevertRestrictionAsync(db, actor, ticket, ct);
+        ticket.CompleteStaffReversal(actor.UserId, DateTimeOffset.UtcNow);
 
         try
         {
-            await RevertRestrictionAsync(db, actor, ticket, ct);
-            ticket.CompleteStaffReversal(actor.UserId, DateTimeOffset.UtcNow);
-
             if (ticket.Action == TicketAction.Role)
+            {
+                PendingRole? savedRole = await db.PendingRoles.SingleOrDefaultAsync(
+                    value => value.GuildId == actor.GuildId
+                             && value.UserId == ticket.SubjectUserId
+                             && value.RoleId == ticket.RoleId,
+                    ct);
 
-                await db.PendingRoles
-                    .Where(value => value.GuildId == actor.GuildId
-                                    && value.UserId == ticket.SubjectUserId
-                                    && value.RoleId == ticket.RoleId)
-                    .ExecuteDeleteAsync(ct);
+                if (savedRole is not null)
+                    db.PendingRoles.Remove(savedRole);
+            }
 
-
-            await SaveAsync(db, ct);
+            await db.SaveChangesAsync(ct);
         }
-        finally
+        catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            roleGate?.Release();
+            throw new BotCommandException(
+                $"The reversal record for ticket #{ticket.Number} could not be confirmed. Check the live restriction and the ticket before retrying.",
+                exception);
         }
+
+        return Queued($"Reverted ticket #{ticket.Number}. The record is retained.", changed: true);
     }
 
     private async Task RevertRestrictionAsync(BotDbContext db, TicketActor actor, Ticket ticket, CancellationToken ct)
@@ -256,20 +594,14 @@ public sealed partial class TicketCoordinator(
             IGuildUser bot = (IGuildUser?)client.GetGuild(actor.GuildId)?.CurrentUser
                              ?? await guild.GetCurrentUserAsync(options);
 
-            var moderatorPosition = moderator.RoleIds
+            int HighestRole(IGuildUser user) => user.RoleIds
                 .Select(id => guild.GetRole(id)?.Position ?? 0)
                 .DefaultIfEmpty(0)
                 .Max();
 
-            var botPosition = bot.RoleIds
-                .Select(id => guild.GetRole(id)?.Position ?? 0)
-                .DefaultIfEmpty(0)
-                .Max();
-
-            var targetPosition = member.RoleIds
-                .Select(id => guild.GetRole(id)?.Position ?? 0)
-                .DefaultIfEmpty(0)
-                .Max();
+            var moderatorPosition = HighestRole(moderator);
+            var botPosition = HighestRole(bot);
+            var targetPosition = HighestRole(member);
 
             var hierarchyBlocked = (actor.UserId != guild.OwnerId && moderatorPosition <= targetPosition)
                                    || botPosition <= targetPosition;
@@ -304,12 +636,6 @@ public sealed partial class TicketCoordinator(
             {
                 case TicketAction.Ban:
                     await guild.RemoveBanAsync(ticket.SubjectUserId, options);
-
-                    RestBan? remainingBan = await guild.GetBanAsync(ticket.SubjectUserId, options);
-
-                    if (remainingBan is not null)
-                        throw new BotCommandException("Discord still reports an active ban.");
-
                     break;
                 case TicketAction.Timeout:
                     await member!.RemoveTimeOutAsync(options);
@@ -323,24 +649,6 @@ public sealed partial class TicketCoordinator(
                 case TicketAction.VoiceDeafen:
                     await member!.ModifyAsync(properties => properties.Deaf = false, options);
                     break;
-            }
-
-            if (member is not null)
-            {
-                RestGuildUser? refreshedMember = await guild.GetUserAsync(ticket.SubjectUserId, options);
-
-                var restrictionRemains = refreshedMember is not null
-                                         && ticket.Action switch
-                                         {
-                                             TicketAction.Timeout => refreshedMember.TimedOutUntil > DateTimeOffset.UtcNow,
-                                             TicketAction.Role => refreshedMember.RoleIds.Contains(ticket.RoleId!.Value),
-                                             TicketAction.VoiceMute => refreshedMember.IsMuted,
-                                             TicketAction.VoiceDeafen => refreshedMember.IsDeafened,
-                                             _ => false,
-                                         };
-
-                if (restrictionRemains)
-                    throw new BotCommandException("Discord still reports an active restriction.");
             }
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
@@ -360,489 +668,42 @@ public sealed partial class TicketCoordinator(
 
     private async Task RequireCurrentRestrictionAsync(BotDbContext db, TicketActor actor, Ticket ticket, CancellationToken ct)
     {
-        TicketConfiguration config = await EnabledAsync(db, actor.GuildId, ct);
+        TicketConfiguration config = await db.TicketConfigurations.FindAsync([actor.GuildId], ct)
+                                     ?? throw new BotCommandException("Ticket configuration is unavailable.");
+
         DateTimeOffset? from = config.LastAuditScanAtUtc;
 
         if (ticket.SourceAuditId is null || from is null || from < DateTimeOffset.UtcNow.AddDays(-45))
             throw new BotCommandException("Refresh after audit reconciliation before reverting this restriction.");
 
-        TicketAuditScan scan = await boundary.ReadAuditAsync(actor.GuildId, from.Value.AddMinutes(-10), ct);
+        if (await TicketExpiry.HasNewerRestrictionAsync(db, ticket, ct))
+            throw new BotCommandException("A newer ticket records this restriction. Check the current ticket before reverting.");
 
-        var newer = scan.Observations.Any(value => value.Action == ticket.Action
-                                                   && value.SubjectUserId == ticket.SubjectUserId
-                                                   && value.RoleId == ticket.RoleId
-                                                   && value.AuditId > ticket.LastAuditId);
+        ImmutableArray<ModerationAuditChange> observations = await boundary.ReadAuditAsync(actor.GuildId, from.Value.AddMinutes(-10), ct);
+
+        var newer = observations.Any(value => value.Action == ticket.Action
+                                              && value.SubjectUserId == ticket.SubjectUserId
+                                              && value.RoleId == ticket.RoleId
+                                              && value.AuditId > ticket.LastAuditId);
 
         if (newer)
             throw new BotCommandException("A newer change awaits audit reconciliation. Refresh before reverting.");
     }
 
-    public async Task<string> ApproveAsync(TicketActor actor, long number, int version, CancellationToken ct)
-    {
-        RequireStaff(actor, hidden: true);
-        using OperationTiming timing = new OperationTiming(logger.ForContext("TicketNumber", number), "ticket.approve", "gate");
-        IDisposable gate = await LockTicketAsync(actor.GuildId, number, ct);
-
-        try
-        {
-            timing.Next("database");
-            await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
-            await EnabledAsync(db, actor.GuildId, ct);
-
-            Ticket ticket = await db.Tickets
-                                .SingleOrDefaultAsync(value => value.GuildId == actor.GuildId && value.Number == number, ct)
-                            ?? throw new BotCommandException("No matching ticket in this server.");
-
-            var previous = ticket.Version;
-            ticket.Approve(actor, version);
-
-            timing.Next("save");
-            return await PersistApprovalAsync(db, ticket, previous, ct);
-        }
-        finally
-        {
-            gate.Dispose();
-        }
-    }
-
-    public async Task<Ticket?> ShowAsync(TicketActor actor, long number, bool hidden, CancellationToken ct)
-    {
-        RequireStaff(actor, hidden);
-        await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
-        await EnabledAsync(db, actor.GuildId, ct);
-
-        return await db.Tickets
-            .AsNoTracking()
-            .SingleOrDefaultAsync(ticket => ticket.GuildId == actor.GuildId && ticket.Number == number && ticket.Hidden == hidden, ct);
-    }
-
-    public async Task<Ticket> PrepareEditAsync(TicketActor actor, long number, CancellationToken ct)
-    {
-        await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
-        Ticket ticket = await FindAsync(db, actor, number, ct);
-        ticket.RequireEdit(actor, ticket.Version);
-
-        return ticket;
-    }
-
-    internal static IQueryable<Ticket> AwaitingApproval(IQueryable<Ticket> tickets, ulong guildId) =>
-        tickets
-            .Where(ticket => ticket.GuildId == guildId
-                             && !ticket.Hidden
-                             && ticket.ApprovedAtUtc == null
-                             && ticket.Status != TicketStatus.Reverted
-                             && ticket.Action != TicketAction.Note);
-
-    public async Task<(Ticket? Ticket, int Ready, int Waiting)> ReviewQueueAsync(TicketActor actor, long after, CancellationToken ct)
-    {
-        RequireStaff(actor, hidden: true);
-        using OperationTiming timing = new OperationTiming(logger.ForContext("GuildId", actor.GuildId), "ticket.review_queue", "configuration");
-        await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
-        await EnabledAsync(db, actor.GuildId, ct);
-
-        IQueryable<Ticket> pending = AwaitingApproval(db.Tickets, actor.GuildId);
-
-        // Match Complete's Unicode whitespace semantics; the provider's
-        // IsNullOrWhiteSpace translation recognises only a subset of these characters.
-        const string whitespace =
-            "\u0009\u000a\u000b\u000c\u000d\u0020\u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000";
-
-        var eligibility = pending
-            .Select(ticket => new
-            {
-                Ticket = ticket,
-                Ready = ticket.Comment != null
-                        && ticket.Comment.Trim(whitespace.ToCharArray()) != string.Empty
-                        && (ticket.Action != TicketAction.Timeout
-                            || (ticket.DurationSeconds > 0 && ticket.ExpiresAtUtc != null))
-                        && ticket.Pending == null,
-            });
-
-        timing.Next("counting");
-
-        var counts = await eligibility
-            .GroupBy(ticket => ticket.Ready)
-            .Select(group => new { Ready = group.Key, Count = group.Count() })
-            .ToListAsync(ct);
-
-        var ready = counts
-            .Where(group => group.Ready)
-            .Sum(group => group.Count);
-
-        var waiting = counts
-            .Where(group => !group.Ready)
-            .Sum(group => group.Count);
-
-        timing.Next("next_ticket");
-
-        Ticket? next = await eligibility
-            .Where(ticket => ticket.Ready && ticket.Ticket.Number > after)
-            .Select(ticket => ticket.Ticket)
-            .AsNoTracking()
-            .OrderBy(ticket => ticket.Number)
-            .FirstOrDefaultAsync(ct);
-
-        logger.Debug("Ticket review queue in guild {GuildId}: {ReadyCount} ready, {WaitingCount} waiting", actor.GuildId, ready, waiting);
-
-        return (next, ready, waiting);
-    }
-
-    public async Task<TicketConfiguration> ConfigureAsync(
-        TicketActor actor,
-        bool? enabled,
-        ulong? channelId,
-        int? reminderIntervalSeconds,
-        CancellationToken ct,
-        ulong? trackedRoleAdd = null,
-        ulong? trackedRoleRemove = null)
-    {
-        if (actor.GuildId == 0 || actor.UserId == 0 || !actor.IsAdministrator)
-            throw new BotCommandException("Administrator permission is required to configure tickets.");
-
-        IDisposable gate = await locks.ConfigurationAsync(actor.GuildId, ct);
-
-        try
-        {
-            await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
-
-            TicketConfiguration? config = await db.TicketConfigurations
-                .SingleOrDefaultAsync(value => value.GuildId == actor.GuildId, ct);
-
-            if (config is null)
-            {
-                config = new TicketConfiguration { GuildId = actor.GuildId };
-                db.TicketConfigurations.Add(config);
-            }
-
-            var destination = channelId ?? config.DestinationChannelId;
-
-            if (reminderIntervalSeconds < 60 || ((enabled ?? config.Enabled) && destination is null))
-                throw new BotCommandException("Choose a tickets channel and a reminder interval of at least one minute.");
-
-            if (enabled == true)
-                await boundary.CheckCaptureAsync(actor.GuildId, ct);
-
-            if (enabled == true && (!config.Enabled || config.CaptureFromUtc is null))
-                config.CaptureFromUtc = DateTimeOffset.UtcNow;
-
-            var resetReminders = enabled is { } active && active != config.Enabled;
-
-            config.Enabled = enabled ?? config.Enabled;
-            config.DestinationChannelId = destination;
-            config.ReminderIntervalSeconds = reminderIntervalSeconds ?? config.ReminderIntervalSeconds;
-
-            if (trackedRoleAdd is { } added && !config.TrackedRoleIds.Contains(checked((long)added)))
-                config.TrackedRoleIds.Add(checked((long)added));
-
-            if (trackedRoleRemove is { } removed)
-                config.TrackedRoleIds.Remove(checked((long)removed));
-
-            if (enabled is not null)
-                automod.CloseGuild(actor.GuildId);
-
-            await SaveAsync(db, ct);
-            reviewSummary.MarkDirty(actor.GuildId);
-
-            if (!await automod.RefreshAsync(actor.GuildId, ct))
-
-                throw new BotCommandException(
-                    "Settings saved, but the shared ticket/Automod gate remains closed. Retry /config tickets enabled with the intended state.");
-
-
-            automod.OpenGuild(actor.GuildId);
-
-            if (!resetReminders)
-                return config;
-
-            IQueryable<Ticket> dbTickets = db.Tickets;
-
-            List<ulong> moderators = await db.TicketModerators
-                .Where(moderator => dbTickets.Any(ticket => ticket.GuildId == actor.GuildId && ticket.Id == moderator.ActiveTicketId))
-                .Select(moderator => moderator.UserId)
-                .ToListAsync(ct);
-
-            foreach (var userId in moderators)
-            {
-                using IDisposable reminderGate = await locks.ModeratorAsync(userId, ct);
-
-                await db.TicketModerators
-                    .Where(moderator => moderator.UserId == userId
-                                        && dbTickets.Any(ticket => ticket.GuildId == actor.GuildId && ticket.Id == moderator.ActiveTicketId))
-                    .ExecuteUpdateAsync(
-                        update => update
-                            .SetProperty(moderator => moderator.NextDeliveryUtc, (DateTimeOffset?)null)
-                            .SetProperty(moderator => moderator.Version, moderator => moderator.Version + 1),
-                        ct);
-            }
-
-            return config;
-        }
-        finally
-        {
-            gate.Dispose();
-        }
-    }
-
-    public async Task RedeliverAsync(TicketActor actor, CancellationToken token)
-    {
-        await using BotDbContext db = await contexts.CreateDbContextAsync(token);
-
-        await EnabledAsync(db, actor.GuildId, token);
-        RequireStaff(actor, hidden: false);
-
-        await reminders.RemindAsync(actor.UserId, force: true, token, actor.GuildId, actor);
-    }
-
-    internal static async Task<TicketConfiguration> EnabledAsync(BotDbContext db, ulong guildId, CancellationToken token)
-    {
-        TicketConfiguration? config = await db.TicketConfigurations.SingleOrDefaultAsync(value => value.GuildId == guildId, token);
-
-        return config is { Enabled: true, DestinationChannelId: not null }
-            ? config
-            : throw new BotCommandException("Tickets are not enabled in this server.");
-    }
-
-    internal async Task AcceptScanAsync(TicketConfiguration scannedConfig, TicketAuditScan scan, DateTimeOffset started, CancellationToken token)
-    {
-        using IDisposable configurationGate = await locks.ConfigurationAsync(scannedConfig.GuildId, token);
-        await using BotDbContext db = await contexts.CreateDbContextAsync(token);
-        TicketConfiguration config = await db.TicketConfigurations.SingleAsync(value => value.GuildId == scannedConfig.GuildId, token);
-
-        if (config.CaptureFromUtc != scannedConfig.CaptureFromUtc)
-            return;
-
-        Dictionary<ulong, bool> reviewPermissions = [];
-
-        async Task<bool> ResolveReviewPermissionAsync(ulong userId)
-        {
-            if (reviewPermissions.TryGetValue(userId, out var cached))
-                return cached;
-
-            var allowed = await boundary.CanReviewAsync(config.GuildId, userId, token);
-            reviewPermissions.Add(userId, allowed);
-            return allowed;
-        }
-
-        Dictionary<Guid, ulong> correlations = [];
-
-        foreach (TicketObservation value in scan.Observations)
-
-            if (value.OperationId.TryGet(out Guid correlation))
-                correlations[correlation] = Math.Max(correlations.GetValueOrDefault(correlation), value.AuditId);
-
-
-        IEnumerable<IGrouping<ulong, TicketObservation>> groups = scan.Observations
-            .GroupBy(observation => observation.AuditId);
-
-        foreach (IGrouping<ulong, TicketObservation> group in groups)
-        {
-            List<long> existing = [];
-
-            foreach (TicketObservation observation in group)
-                existing.AddRange(await ObservedTicketIdsAsync(db, observation, token));
-
-            using (await locks.TicketsAsync(existing, token))
-            await using (IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token))
-            {
-                foreach (TicketObservation observation in group)
-                    await RecordAuditAsync(db, observation, correlations, automod.IsEnabled(config.GuildId), ResolveReviewPermissionAsync, token);
-
-                config.LastAuditId = Math.Max(config.LastAuditId ?? 0, group.Key);
-                await db.SaveChangesAsync(token);
-                await transaction.CommitAsync(token);
-            }
-
-            db.ChangeTracker.Clear();
-            db.Attach(config);
-        }
-
-        config.LastAuditId = Math.Max(config.LastAuditId ?? 0, scan.LastAuditId.TryGet(out var last) ? last : 0);
-        config.LastAuditScanAtUtc = started;
-        await db.SaveChangesAsync(token);
-    }
-
-    private static async Task<List<long>> ObservedTicketIdsAsync(BotDbContext db, TicketObservation observation, CancellationToken token)
-    {
-        IQueryable<Ticket> matching = db.Tickets
-            .Where(ticket => ticket.GuildId == observation.GuildId
-                             && ticket.SubjectUserId == observation.SubjectUserId
-                             && ticket.Action == observation.Action
-                             && ticket.RoleId == observation.RoleId);
-
-        IQueryable<long> latest = matching
-            .Where(ticket => ticket.SourceAuditId != null)
-            .OrderByDescending(ticket => ticket.SourceAuditId)
-            .Select(ticket => ticket.Id)
-            .Take(1);
-
-        Guid? operationId = observation.OperationId.TryGet(out Guid operation) ? operation : (Guid?)null;
-
-        return await matching
-            .Where(ticket => latest.Contains(ticket.Id)
-                             || (operationId != null && ticket.Pending != null && ticket.Pending.Id == operationId)
-                             || (observation.RestoredTicketNumber != null && ticket.Number == observation.RestoredTicketNumber))
-            .Select(ticket => ticket.Id)
-            .ToListAsync(token);
-    }
-
-    internal async Task RecoverAsync(ulong guildId, long id, bool auditCurrent, CancellationToken token)
-    {
-        IDisposable gate = await locks.TicketAsync(id, token);
-
-        try
-        {
-            await using BotDbContext db = await contexts.CreateDbContextAsync(token);
-            TicketConfiguration config = await db.TicketConfigurations.SingleAsync(value => value.GuildId == guildId, token);
-            auditCurrent = auditCurrent && config.LastAuditScanAtUtc >= config.CaptureFromUtc;
-
-            Ticket ticket = await db.Tickets
-                .SingleAsync(value => value.GuildId == guildId && value.Id == id, token);
-
-            switch (ticket.Action)
-            {
-                case TicketAction.Ban:
-                    await expiry.ReconcileBanAsync(db, ticket, auditCurrent, token);
-                    break;
-                case TicketAction.Timeout:
-                    await timeouts.ReconcileAsync(db, ticket, auditCurrent, token);
-                    break;
-                case TicketAction.Role:
-                    await expiry.ReconcileRoleAsync(db, ticket, auditCurrent, token);
-                    break;
-            }
-
-            await db.SaveChangesAsync(token);
-        }
-        finally
-        {
-            gate.Dispose();
-        }
-    }
-
-    internal async Task ScheduleTimeoutChecksAsync(ulong guildId, ulong userId, CancellationToken token)
-    {
-        await using BotDbContext db = await contexts.CreateDbContextAsync(token);
-
-        IQueryable<Ticket> tickets = db.Tickets
-            .Where(ticket => ticket.GuildId == guildId
-                             && (userId == 0 || ticket.SubjectUserId == userId)
-                             && ticket.Action == TicketAction.Timeout
-                             && ticket.Status == TicketStatus.Active);
-
-        List<long> ids = await tickets
-            .Select(ticket => ticket.Id)
-            .ToListAsync(token);
-
-        foreach (var id in ids)
-        {
-            using IDisposable gate = await locks.TicketAsync(id, token);
-
-            await tickets
-                .Where(ticket => ticket.Id == id)
-                .ExecuteUpdateAsync(update => update.SetProperty(ticket => ticket.TimeoutCheckAtUtc, DateTimeOffset.UtcNow), token);
-        }
-    }
-
-    internal async Task SuspendRestrictionsAsync(ulong guildId, CancellationToken token)
-    {
-        await using BotDbContext db = await contexts.CreateDbContextAsync(token);
-
-        IQueryable<Ticket> tickets = db.Tickets
-            .Where(ticket => ticket.GuildId == guildId
-                             && (ticket.Action == TicketAction.Ban
-                                 || ticket.Action == TicketAction.Timeout
-                                 || ticket.Action == TicketAction.Role)
-                             && !ticket.ExpirySuspended
-                             && ticket.Status == TicketStatus.Active);
-
-        List<long> ids = await tickets
-            .Select(ticket => ticket.Id)
-            .ToListAsync(token);
-
-        foreach (var id in ids)
-        {
-            using IDisposable gate = await locks.TicketAsync(id, token);
-
-            await tickets
-                .Where(ticket => ticket.Id == id)
-                .ExecuteUpdateAsync(
-                    update => update
-                        .SetProperty(ticket => ticket.ExpirySuspended, true)
-                        .SetProperty(ticket => ticket.Version, ticket => ticket.Action == TicketAction.Timeout ? ticket.Version + 1 : ticket.Version),
-                    token);
-        }
-    }
-
-    internal static void RequireStaff(TicketActor actor, bool hidden)
-    {
-        var staff = actor.IsAdministrator
-                    || actor.CanViewAuditLog
-                    || actor.CanTimeoutMembers
-                    || actor.CanBanMembers
-                    || actor.CanKickMembers
-                    || actor.CanMuteMembers
-                    || actor.CanDeafenMembers
-                    || actor.CanManageRoles;
-
-        if (actor.UserId == 0 || actor.GuildId == 0 || !staff || (hidden && actor is { IsAdministrator: false, CanViewAuditLog: false }))
-            throw new BotCommandException("Staff access is required; hidden tickets require View Audit Log or Administrator.");
-    }
-
-    private async Task PrepareNoteAsync(BotDbContext db, TicketActor actor, ulong subject, CancellationToken token)
-    {
-        if (subject == 0 || actor.UserId == 0 || actor is { IsAdministrator: false, CanViewAuditLog: false, CanTimeoutMembers: false })
-            throw new BotCommandException("Creating notes requires Moderate Members or Administrator and a valid subject.");
-
-        await EnabledAsync(db, actor.GuildId, token);
-    }
-
-    private static string Queued(string response, bool changed) => changed
-        ? response + "\nChannel updates are queued."
-        : response;
-
-    private async Task<IDisposable> LockTicketAsync(
-        ulong guildId,
-        long number,
-        CancellationToken token,
-        [System.Runtime.CompilerServices.CallerMemberName]
-        string operation = "")
-    {
-        await using BotDbContext db = await contexts.CreateDbContextAsync(token);
-
-        var id = await db.Tickets
-                     .Where(ticket => ticket.GuildId == guildId && ticket.Number == number)
-                     .Select(ticket => (long?)ticket.Id)
-                     .SingleOrDefaultAsync(token)
-                 ?? throw new BotCommandException("No matching ticket in this server.");
-
-        return await locks.TicketAsync(id, token, operation);
-    }
-
-    private async Task<Ticket> FindAsync(BotDbContext db, TicketActor actor, long number, CancellationToken token)
-    {
-        if (number <= 0)
-            throw new BotCommandException("Supply a positive ticket number.");
-
-        Ticket ticket = await db.Tickets.SingleOrDefaultAsync(value => value.GuildId == actor.GuildId && value.Number == number, token)
-                        ?? throw new BotCommandException("No matching ticket in this server.");
-
-        RequireStaff(actor, ticket.Hidden);
-        await EnabledAsync(db, actor.GuildId, token);
-
-        return ticket;
-    }
-
-    private async Task SaveAsync(BotDbContext db, CancellationToken token)
+    private async Task SaveAsync(BotDbContext db, CancellationToken token, string? failure = null)
     {
         try
         {
             await db.SaveChangesAsync(token);
+        }
+        catch (DbUpdateConcurrencyException exception) when (failure is null)
+        {
+            throw new BotCommandException("This record changed. Reopen it before saving.", exception);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             logger.Error("Ticket save could not be confirmed ({FailureType})", exception.GetType().Name);
-
-            throw new BotCommandException("Saving could not be confirmed. Read the saved ticket before retrying.", exception);
+            throw new BotCommandException(failure ?? "Saving could not be confirmed. Read the saved ticket before retrying.", exception);
         }
     }
 }

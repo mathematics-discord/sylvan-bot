@@ -141,26 +141,6 @@ reverting, or hiding still changes the shared record.
 | Ticket message | <span id="revert-ticket"></span>**Revert Ticket** | Lifts the restriction and keeps the ticket visible. |
 | Ticket message | <span id="hide-ticket"></span>**Hide Ticket** | Hides the record, lifting an active restriction first. |
 
-## Repair a publication
-
-### `/ticket repair`
-
-Requires **Administrator** and a ticket `id`. With no other options, shows
-publication status and recorded message links privately. This command works
-while the system is disabled.
-
-After checking the channel, choose one repair option:
-
-- `message`: a link to an existing Sylvan message for this ticket in this
-  server. Sylvan adopts and updates it, removing other recorded copies.
-- `resend:True`: clear an uncertain send and retry publication. Existing
-  recorded copies are reconciled first. Check for an unrecorded copy before
-  retrying to avoid a duplicate.
-
-Hidden records cannot be adopted or resent. Repair retains the ticket's
-history and message references. Read the result for any remaining delivery
-failure.
-
 ## Administrator configuration
 
 See [`/config tickets`](../config-tickets/) for settings and defaults, or

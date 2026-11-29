@@ -16,8 +16,6 @@ public sealed class TicketConfiguration
 
     public DateTimeOffset? CaptureFromUtc { get; set; }
 
-    public ulong? LastAuditId { get; set; }
-
     public DateTimeOffset? LastAuditScanAtUtc { get; set; }
 
     public int ReminderIntervalSeconds { get; set; } = 86400;

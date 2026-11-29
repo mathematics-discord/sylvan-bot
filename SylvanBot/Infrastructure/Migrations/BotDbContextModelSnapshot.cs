@@ -13,7 +13,7 @@ namespace SylvanBot.Infrastructure.Migrations
     [DbContext(typeof(BotDbContext))]
     partial class BotDbContextModelSnapshot : ModelSnapshot
     {
-        public override string LastMigrationId => "20261128010550_AddAutomodRuleDisabledStatus";
+        public override string LastMigrationId => "20261129190157_GenerateTicketNumbersAndRecoverPosts";
 
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
@@ -725,7 +725,11 @@ namespace SylvanBot.Infrastructure.Migrations
                         .HasColumnType("bigint");
 
                     b.Property<long>("Number")
-                        .HasColumnType("bigint");
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValueSql("nextval('ticket_numbers')");
+
+                    NpgsqlPropertyBuilderExtensions.UseSequence(b.Property<long>("Number"), "ticket_numbers");
 
                     b.Property<bool>("ReminderExempt")
                         .HasColumnType("boolean");
@@ -744,9 +748,6 @@ namespace SylvanBot.Infrastructure.Migrations
                         .HasColumnType("text");
 
                     b.Property<long>("SubjectUserId")
-                        .HasColumnType("bigint");
-
-                    b.Property<long?>("SupersededByNumber")
                         .HasColumnType("bigint");
 
                     b.Property<DateTimeOffset?>("TimeoutCheckAtUtc")
@@ -791,7 +792,6 @@ namespace SylvanBot.Infrastructure.Migrations
 
                             t.HasCheckConstraint("CK_tickets_role", "\"Action\" <> 'Role' OR (\"RoleId\" IS NOT NULL AND \"RoleId\" > 0)");
 
-                            t.HasCheckConstraint("CK_tickets_supersession", "\"Status\" <> 'Superseded' OR (\"SupersededByNumber\" IS NOT NULL AND \"SupersededByNumber\" > 0 AND \"SupersededByNumber\" <> \"Number\")");
                         });
                 });
 
@@ -989,24 +989,17 @@ namespace SylvanBot.Infrastructure.Migrations
                             b1.Property<string>("Description")
                                 .HasColumnType("text");
 
+                            b1.Property<long?>("DurationSeconds")
+                                .HasColumnType("bigint");
+
                             b1.Property<string>("HistoricalText")
                                 .HasColumnType("text");
 
-                            b1.Property<long?>("_durationSeconds")
-                                .HasColumnType("bigint")
-                                .HasColumnName("DurationSeconds");
+                            b1.Property<long?>("ModeratorId")
+                                .HasColumnType("bigint");
 
-                            b1.Property<string>("_initiatorKind")
-                                .HasColumnType("text")
-                                .HasColumnName("InitiatorKind");
-
-                            b1.Property<long?>("_moderatorId")
-                                .HasColumnType("bigint")
-                                .HasColumnName("ModeratorId");
-
-                            b1.Property<DateTimeOffset?>("_timestamp")
-                                .HasColumnType("timestamp with time zone")
-                                .HasColumnName("Timestamp");
+                            b1.Property<DateTimeOffset?>("Timestamp")
+                                .HasColumnType("timestamp with time zone");
 
                             b1.HasKey("TicketId", "Sequence");
 

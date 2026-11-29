@@ -1,18 +1,18 @@
 ﻿using Microsoft.EntityFrameworkCore;
-using SylvanBot.Features.Activity;
-using SylvanBot.Features.Announcements;
 using SylvanBot.Application.Features.MessageCache;
 using SylvanBot.Application.Features.SylvanMail;
 using SylvanBot.Application.Infrastructure.Data;
-using SylvanBot.Features.EmojiYoink;
+using SylvanBot.Features.Activity;
+using SylvanBot.Features.Announcements;
 using SylvanBot.Features.Automod;
+using SylvanBot.Features.EmojiYoink;
 using SylvanBot.Features.Logging;
 using SylvanBot.Features.MessageCache;
 using SylvanBot.Features.Moderation;
-using SylvanBot.Features.SealHunts;
 using SylvanBot.Features.RoleColours;
 using SylvanBot.Features.RolePersistence;
 using SylvanBot.Features.RoleReactions;
+using SylvanBot.Features.SealHunts;
 using SylvanBot.Features.SylvanMail;
 using SylvanBot.Features.Tickets;
 using SylvanBot.Features.WorkingHours;
@@ -71,10 +71,9 @@ public static class DependencyInjection
             services.AddSingleton<TicketBoundary>();
             services.AddScoped<TicketExpiry>();
             services.AddScoped<TicketTimeoutEnforcement>();
-            services.AddSingleton<TicketLocks>();
+            services.AddSingleton<TicketEditors>();
             services.AddScoped<TicketPublisher>();
             services.AddScoped<TicketReminders>();
-            services.AddSingleton<TicketDeliveryBackoff>();
             services.AddScoped<TicketCoordinator>();
             services.AddSingleton<TicketReviewSummary>();
             services.AddSingleton<TicketDeliveryWorker>();
@@ -83,9 +82,7 @@ public static class DependencyInjection
             services.AddSingleton<TicketWorker>();
             services.AddSingleton<IDiscordGatewayHandler>(sp => sp.GetRequiredService<TicketWorker>());
             services.AddHostedService(sp => sp.GetRequiredService<TicketWorker>());
-            services.AddSingleton<TicketReactionGatewayHandler>();
-            services.AddSingleton<IDiscordGatewayHandler>(sp => sp.GetRequiredService<TicketReactionGatewayHandler>());
-            services.AddHostedService(sp => sp.GetRequiredService<TicketReactionGatewayHandler>());
+            services.AddSingleton<IDiscordGatewayHandler, TicketReactionGatewayHandler>();
 
             services.AddSingleton<ISylvanMailDiscord, SylvanMailDiscord>();
             services.AddSingleton<ISylvanMailDrafts, SylvanMailDrafts>();

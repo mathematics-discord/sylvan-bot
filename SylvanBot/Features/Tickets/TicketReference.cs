@@ -1,16 +1,29 @@
-﻿namespace SylvanBot.Features.Tickets;
-
-using System.Diagnostics.CodeAnalysis;
+﻿using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
-using SylvanBot.Application.Common;
 using SylvanBot.Application.Features.Tickets;
+using SylvanBot.Application.Infrastructure.Data;
 
-public static class TicketReference
+namespace SylvanBot.Features.Tickets;
+
+public union TicketReference(long, TicketMessage)
 {
     public static TicketMessage ParseMessageLink(string value, ulong guildId) =>
         TryParseMessageLink(value, guildId, out TicketMessage? message)
             ? message
             : throw new BotCommandException("Provide a Discord message link in this server.");
+
+    public static ulong ParseUser(string value)
+    {
+        var digits = value.Trim();
+
+        if (digits.StartsWith("<@", StringComparison.Ordinal) && digits.EndsWith('>'))
+            digits = digits[2..^1].TrimStart('!');
+
+        if (ulong.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && id != 0)
+            return id;
+
+        throw new BotCommandException("Provide a user mention or a nonzero Discord user ID.");
+    }
 
     internal static bool TryParseMessageLink(string value, ulong guildId, [NotNullWhen(true)] out TicketMessage? message)
     {
@@ -51,16 +64,17 @@ public static class TicketReference
         return false;
     }
 
-    public static ulong ParseUser(string value)
+    internal IQueryable<Ticket> InGuild(BotDbContext db, ulong guildId)
     {
-        var digits = value.Trim();
+        IQueryable<Ticket> tickets = db.Tickets
+            .Where(ticket => ticket.GuildId == guildId);
 
-        if (digits.StartsWith("<@", StringComparison.Ordinal) && digits.EndsWith('>'))
-            digits = digits[2..^1].TrimStart('!');
-
-        if (ulong.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && id != 0)
-            return id;
-
-        throw new BotCommandException("Provide a user mention or a nonzero Discord user ID.");
+        return Value switch
+        {
+            long number => tickets.Where(ticket => ticket.Number == number),
+            TicketMessage message => tickets.Where(ticket => ticket.Publications.Any(copy =>
+                copy.ChannelId == message.ChannelId && copy.MessageId == message.MessageId)),
+            _ => throw new ArgumentException("A ticket number or message is required."),
+        };
     }
 }

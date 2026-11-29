@@ -1,11 +1,9 @@
 using SylvanBot.Application.Features.Automod;
-using SylvanBot.Application.Features.Tickets;
 using SylvanBot.Features.Automod;
+using SylvanBot.Features.Tickets;
 using SylvanBot.Interactions;
 
 namespace SylvanBot.Features.Configuration;
-
-using DotNext;
 
 public sealed partial class ConfigModule
 {
@@ -16,7 +14,7 @@ public sealed partial class ConfigModule
     [RequireUserPermission(GuildPermission.Administrator)]
     public sealed class AutomodConfigModule(
         AutomodManagement automod,
-        SylvanBot.Features.Tickets.TicketCoordinator tickets,
+        TicketCoordinator tickets,
         AutomodRuntime runtime,
         IHostApplicationLifetime lifetime) : SlashCommandBase
     {
@@ -29,14 +27,13 @@ public sealed partial class ConfigModule
             RequireAdministrator();
             await DeferAsync(ephemeral: false);
 
-            Optional<AutomodAction> selectedAction = action is { } selected
-                ? new Optional<AutomodAction>(selected)
+            DotNext.Optional<AutomodAction> selectedAction = action is { } selected
+                ? new DotNext.Optional<AutomodAction>(selected)
                 : default;
 
             if (!selectedAction.HasValue)
             {
-                TicketActor actor = new SylvanBot.Application.Features.Tickets.TicketActor(Context.Guild.Id, Context.User.Id, true, false);
-                await tickets.ConfigureAsync(actor, enabled, null, null, lifetime.ApplicationStopping);
+                await tickets.ConfigureAsync(Context.Guild.Id, enabled, null, null, lifetime.ApplicationStopping);
 
                 await AutomodReply.SendAsync(
                     Context.Interaction,

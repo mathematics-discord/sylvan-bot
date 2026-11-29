@@ -19,13 +19,8 @@ can succeed in one place before Sylvan confirms it in the other.
   commands post their replies in the channel.
 - **The ticket was saved but publication is unconfirmed.** Look up the
   saved number and check the configured destination. Creating the same note
-  again can produce a duplicate. Sylvan retries updates to known posts.
-  If it cannot confirm the first post, it won’t automatically send another.
-  An administrator can use `/ticket repair id:1234` to inspect the saved
-  references. After checking the channel, use `message:` with an existing
-  Sylvan ticket message link to adopt it, or `resend:True` to retry sending.
-  Choose one option. Repair works while capture is disabled, but hidden
-  tickets cannot be adopted or resent.
+  again can produce a duplicate. If Discord did not confirm the first send, Sylvan leaves publication
+  unconfirmed. Check the channel before taking further action.
 - **Some channel copies could not be synchronised.** The saved record
   remains. Check which posts still show the old details. Sylvan retries
   their update or removal.

@@ -3,27 +3,6 @@ using static System.StringComparison;
 
 namespace SylvanBot.Application.Features.Tickets;
 
-public enum TicketAction
-{
-    Note,
-    Kick,
-    Ban,
-    VoiceMute,
-    VoiceDeafen,
-    Role,
-    Timeout,
-}
-
-public enum TicketStatus
-{
-    NotApplicable = -1,
-    Active = 0,
-    Expired = 1,
-    Reverted = 3,
-    Applied = 4,
-    Superseded = 5,
-}
-
 public sealed class Ticket
 {
     public const int CommentLimit = 3000;
@@ -52,7 +31,13 @@ public sealed class Ticket
 
     public DateTimeOffset? TimeoutCheckAtUtc { get; set; }
 
-    public TicketStatus Status { get; private set; }
+    public string Status { get; private set; } = TicketStatus.Active;
+
+    [NotMapped]
+    public bool IsActiveTimeout => Action == TicketAction.Timeout && Status == TicketStatus.Active;
+
+    [NotMapped]
+    public bool IsActiveBan => Action == TicketAction.Ban && Status == TicketStatus.Active;
 
     public bool Hidden { get; private set; }
 
@@ -72,8 +57,6 @@ public sealed class Ticket
     public string AuditReason { get; init; } = string.Empty;
 
     public ulong? RoleId { get; init; }
-
-    public long? SupersededByNumber { get; private set; }
 
     public bool ExpirySuspended { get; set; }
 
@@ -116,18 +99,7 @@ public sealed class Ticket
                                                  && actor.UserId != 0
                                                  && (actor.IsAdministrator
                                                      || actor.CanViewAuditLog
-                                                     || (actor.UserId == ModeratorUserId
-                                                         && Action switch
-                                                         {
-                                                             TicketAction.Note => actor.CanTimeoutMembers,
-                                                             TicketAction.Timeout => actor.CanTimeoutMembers,
-                                                             TicketAction.Ban => actor.CanBanMembers,
-                                                             TicketAction.VoiceMute => actor.CanMuteMembers,
-                                                             TicketAction.VoiceDeafen => actor.CanDeafenMembers,
-                                                             TicketAction.Kick => actor.CanKickMembers,
-                                                             TicketAction.Role => actor.CanManageRoles,
-                                                             _ => false,
-                                                         }));
+                                                     || (actor.UserId == ModeratorUserId && actor.CanApply(Action)));
 
     public void RequireEdit(TicketActor actor, int version)
     {
@@ -143,12 +115,12 @@ public sealed class Ticket
 
     public string ValidateEdit(TicketDetails details)
     {
-        if (details.Duration.Value is null || details.Comment.Value is null)
-            throw new BotCommandException("Duration and comment edit choices are required.");
+        if (details.Duration.Value is null)
+            throw new BotCommandException("A duration edit choice is required.");
 
-        var comment = details.Comment.Apply(Comment);
+        var comment = details.Comment ?? Comment;
 
-        if (details.Comment.Value is not TicketCommentEdit.Keep)
+        if (details.Comment is not null)
             ValidateComment(comment);
 
         if (!details.HasDuration)
@@ -164,7 +136,16 @@ public sealed class Ticket
         return comment;
     }
 
-    public void SetComment(string comment, ulong moderatorId, bool append = false)
+    public void AppendComment(string addition, ulong moderatorId)
+    {
+        ValidateComment(addition);
+        var comment = Comment.Length == 0 ? addition : Comment + "\n" + addition;
+        ValidateComment(comment);
+        Comment = comment;
+        AppendHistory(TicketHistoryAction.AppendedComment, moderatorId);
+    }
+
+    public void SetComment(string comment, ulong moderatorId)
     {
         ValidateComment(comment);
 
@@ -172,7 +153,7 @@ public sealed class Ticket
             return;
 
         Comment = comment;
-        Record(append ? TicketHistoryAction.AppendedComment : TicketHistoryAction.SetComment, moderatorId);
+        AppendHistory(TicketHistoryAction.SetComment, moderatorId);
     }
 
     public void SetDuration(
@@ -189,7 +170,7 @@ public sealed class Ticket
 
         var durationChanged = DurationSeconds != seconds || ExpiresAtUtc != expiry;
 
-        var needsReview = Status != TicketStatus.Reverted
+        var needsReview = !string.Equals(Status, TicketStatus.Reverted, Ordinal)
                           && durationChanged
                           && (requiresApproval || (moderatorId is not null && !canReview));
 
@@ -202,7 +183,11 @@ public sealed class Ticket
         DurationSeconds = seconds;
         ExpiresAtUtc = expiry;
         ExpirySuspended = false;
-        Record(TicketHistoryAction.SetDuration, moderatorId)?.SetDuration(seconds ?? long.MaxValue);
+
+        if (moderatorId is > 0)
+            AppendHistory(TicketHistoryAction.SetDuration, moderatorId.Value, durationSeconds: seconds ?? long.MaxValue);
+        else
+            AdvanceVersion();
     }
 
     public void RequireVisibilityChange(TicketActor actor, int version)
@@ -230,7 +215,8 @@ public sealed class Ticket
             return;
 
         Hidden = hidden;
-        Record(hidden ? TicketHistoryAction.Hidden : TicketHistoryAction.Unhidden, actor.UserId);
+
+        AppendHistory(hidden ? TicketHistoryAction.Hidden : TicketHistoryAction.Unhidden, actor.UserId);
     }
 
     public void AcceptCreation(bool canReview, bool requiresApproval = false)
@@ -270,7 +256,10 @@ public sealed class Ticket
 
         ApprovedByUserId = actor.UserId;
         ApprovedAtUtc = DateTimeOffset.UtcNow;
-        Record(TicketHistoryAction.Approved, actor.UserId);
+        AppendHistory(TicketHistoryAction.Approved, actor.UserId);
+
+        foreach (TicketPublication copy in Publications.Where(copy => copy.Current && !copy.Removed))
+            copy.ApprovalReactionCleanupPending = true;
     }
 
     public bool TryApproveReaction(TicketActor actor, ulong channelId, ulong messageId)
@@ -279,9 +268,10 @@ public sealed class Ticket
             return false;
 
         TicketPublication? publication = Publications
-            .SingleOrDefault(reference => reference.Current && !reference.Removed);
+            .FirstOrDefault(reference
+                => reference.Current && !reference.Removed && reference.ChannelId == channelId && reference.MessageId == messageId);
 
-        if (publication is null || publication.ChannelId != channelId || publication.MessageId != messageId)
+        if (publication is null)
             return false;
 
         Approve(actor, publication.Revision);
@@ -295,40 +285,21 @@ public sealed class Ticket
         if (Status != TicketStatus.Active)
             return;
 
-        End(TicketStatus.Reverted);
-        Record(TicketHistoryAction.StaffReverted, moderatorId, timestamp);
+        Status = TicketStatus.Reverted;
+        AppendHistory(TicketHistoryAction.StaffReverted, moderatorId, timestamp);
     }
 
-    public void End(TicketStatus status, ulong? moderatorId = null, long? successor = null)
+    public void End(string status)
     {
         if (Status == status)
             return;
 
         Status = status;
-        SupersededByNumber = successor;
 
-        Record(
-            status switch
-            {
-                TicketStatus.Expired => TicketHistoryAction.Expired,
-                TicketStatus.Superseded => TicketHistoryAction.Superseded,
-                _ => TicketHistoryAction.Reverted,
-            },
-            moderatorId);
+        AdvanceVersion();
     }
 
-    public TicketHistoryEntry? Record(TicketHistoryAction action, ulong? moderatorId = null, DateTimeOffset? timestamp = null)
-    {
-        Version++;
-        TicketHistoryEntry entry = new TicketHistoryEntry(ModificationHistory.Count + 1, action, moderatorId, timestamp ?? DateTimeOffset.UtcNow);
-
-        if (!entry.IsModeratorChange)
-            return null;
-
-        ModificationHistory.Add(entry);
-
-        return entry;
-    }
+    public void AdvanceVersion() => Version++;
 
     public void BeginTimeoutChange(TicketOperation operation)
     {
@@ -339,8 +310,7 @@ public sealed class Ticket
         Version++;
     }
 
-    public bool NeedsTimeoutRenewal(DateTimeOffset now) => Action == TicketAction.Timeout
-                                                           && Status == TicketStatus.Active
+    public bool NeedsTimeoutRenewal(DateTimeOffset now) => IsActiveTimeout
                                                            && !ExpirySuspended
                                                            && ExpiresAtUtc > now
                                                            && (AppliedTimeoutUntilUtc is null
@@ -369,7 +339,7 @@ public sealed class Ticket
         ObserveTimeoutWindow(pending.NativeExpiryUtc ?? pending.ExpiryUtc.Value, now);
 
         if (pending.ExpiryUtc.Value <= now)
-            End(TicketStatus.Expired, pending.RequestedBy);
+            End(TicketStatus.Expired);
 
         Pending = null;
     }
@@ -398,5 +368,18 @@ public sealed class Ticket
 
         if (Action == TicketAction.Timeout && ExpiresAtUtc is { } timeoutExpiry)
             ObserveTimeoutWindow(timeoutExpiry, CreatedAtUtc);
+    }
+
+    private void AppendHistory(string action, ulong moderatorId, DateTimeOffset? timestamp = null, long? durationSeconds = null)
+    {
+        AdvanceVersion();
+
+        ModificationHistory.Add(
+            new TicketHistoryEntry(
+                ModificationHistory.Count + 1,
+                action,
+                moderatorId,
+                timestamp ?? DateTimeOffset.UtcNow,
+                durationSeconds));
     }
 }

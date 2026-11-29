@@ -4,7 +4,7 @@ description: Approve, correct, or skip moderation tickets in your private review
 ---
 
 Choose **Review tickets** on the summary at the bottom of the tickets channel,
-or run `/ticket review`. The summary is a shared post. The queue that opens
+or run `/ticket review`. If a newer message appears, the next summary refresh moves the post back to the bottom. The queue that opens
 is visible only to you. Reviewing requires **View Audit Log** or **Administrator**.
 
 ## Work through the queue

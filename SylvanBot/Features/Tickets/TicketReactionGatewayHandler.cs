@@ -1,15 +1,15 @@
-﻿namespace SylvanBot.Features.Tickets;
+﻿using SylvanBot.Gateway;
 
-using System.Threading.Channels;
-using System.Diagnostics;
-using SylvanBot.Gateway;
+namespace SylvanBot.Features.Tickets;
 
-public sealed class TicketReactionGatewayHandler(DiscordSocketClient client, IServiceScopeFactory scopes, TicketDeliveryWorker worker, ILogger logger)
-    : BackgroundService, IDiscordGatewayHandler
+public sealed class TicketReactionGatewayHandler(
+    DiscordSocketClient client,
+    IServiceScopeFactory scopes,
+    TicketDeliveryWorker worker,
+    IHostApplicationLifetime lifetime,
+    ILogger logger)
+    : IDiscordGatewayHandler
 {
-    private readonly Channel<ApprovalReaction> _reactions = Channel.CreateBounded<ApprovalReaction>(
-        new BoundedChannelOptions(256) { SingleWriter = false, SingleReader = false, FullMode = BoundedChannelFullMode.Wait });
-
     public Task InitializeAsync(CancellationToken ct)
     {
         client.ReactionAdded += AddedAsync;
@@ -19,74 +19,6 @@ public sealed class TicketReactionGatewayHandler(DiscordSocketClient client, ISe
     public void Unsubscribe()
     {
         client.ReactionAdded -= AddedAsync;
-        _reactions.Writer.TryComplete();
-    }
-
-    public override async Task StopAsync(CancellationToken cancellationToken)
-    {
-        Unsubscribe();
-        await base.StopAsync(cancellationToken);
-    }
-
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        try
-        {
-            await Parallel.ForEachAsync(
-                _reactions.Reader.ReadAllAsync(stoppingToken),
-                new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = stoppingToken },
-                async (reaction, token) =>
-                {
-                    using OperationTiming timing = new OperationTiming(
-                        logger
-                            .ForContext("GuildId", reaction.GuildId)
-                            .ForContext("MessageId", reaction.MessageId)
-                            .ForContext("UserId", reaction.UserId)
-                            .ForContext("queue_wait_ms", Stopwatch.GetElapsedTime(reaction.QueuedAt).TotalMilliseconds),
-                        "ticket.reaction_approval",
-                        "execute");
-
-                    try
-                    {
-                        await using AsyncServiceScope scope = scopes.CreateAsyncScope();
-                        TicketCoordinator coordinator = scope.ServiceProvider.GetRequiredService<TicketCoordinator>();
-
-                        var approved = await coordinator.ApproveReactionAsync(
-                            reaction.GuildId,
-                            reaction.ChannelId,
-                            reaction.MessageId,
-                            reaction.UserId,
-                            token);
-
-                        if (approved)
-                            worker.Wake(reaction.GuildId);
-                    }
-                    catch (OperationCanceledException) when (token.IsCancellationRequested)
-                    {
-                        throw;
-                    }
-                    catch (BotCommandException exception)
-                    {
-                        logger.Information(
-                            "Ticket reaction approval refused on message {MessageId} for {UserId}: {Reason}",
-                            reaction.MessageId,
-                            reaction.UserId,
-                            exception.Message);
-                    }
-                    catch (Exception exception)
-                    {
-                        logger.Error(
-                            exception,
-                            "Ticket reaction approval failed on message {MessageId} for {UserId}",
-                            reaction.MessageId,
-                            reaction.UserId);
-                    }
-                });
-        }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-        {
-            // Host shutdown cancels queued transient reactions.
-        }
     }
 
     internal static bool IsApprovalEmoji(string name, bool custom)
@@ -97,25 +29,32 @@ public sealed class TicketReactionGatewayHandler(DiscordSocketClient client, ISe
         return name.Replace("\uFE0F", string.Empty, StringComparison.Ordinal) is "✅" or "👍";
     }
 
-    private Task AddedAsync(Cacheable<IUserMessage, ulong> message, Cacheable<IMessageChannel, ulong> channel, SocketReaction reaction)
+    private async Task AddedAsync(Cacheable<IUserMessage, ulong> message, Cacheable<IMessageChannel, ulong> channel, SocketReaction reaction)
     {
         var bot = reaction.UserId == client.CurrentUser.Id || (reaction.User.IsSpecified && reaction.User.Value.IsBot);
 
         if (bot || reaction.Channel is not IGuildChannel guildChannel || !IsApprovalEmoji(reaction.Emote.Name, reaction.Emote is Emote))
-            return Task.CompletedTask;
+            return;
 
-        ApprovalReaction work = new ApprovalReaction(guildChannel.GuildId, channel.Id, message.Id, reaction.UserId, Stopwatch.GetTimestamp());
+        try
+        {
+            await using AsyncServiceScope scope = scopes.CreateAsyncScope();
+            TicketCoordinator coordinator = scope.ServiceProvider.GetRequiredService<TicketCoordinator>();
 
-        if (!_reactions.Writer.TryWrite(work))
-
-            logger.Warning(
-                "Ticket reaction queue full or closed on message {MessageId} for {UserId}; toggle the reaction to retry",
+            if (await coordinator.ApproveReactionAsync(guildChannel.GuildId, channel.Id, message.Id, reaction.UserId, lifetime.ApplicationStopping))
+                worker.Wake(guildChannel.GuildId);
+        }
+        catch (BotCommandException exception)
+        {
+            logger.Information(
+                "Ticket reaction refused on message {MessageId} for {UserId}: {Reason}",
                 message.Id,
-                reaction.UserId);
-
-
-        return Task.CompletedTask;
+                reaction.UserId,
+                exception.Message);
+        }
+        catch (Exception exception) when (!lifetime.ApplicationStopping.IsCancellationRequested)
+        {
+            logger.Warning(exception, "Ticket reaction failed on message {MessageId} for {UserId}", message.Id, reaction.UserId);
+        }
     }
-
-    private sealed record ApprovalReaction(ulong GuildId, ulong ChannelId, ulong MessageId, ulong UserId, long QueuedAt);
 }

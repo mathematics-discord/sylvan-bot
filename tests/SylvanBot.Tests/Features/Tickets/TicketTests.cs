@@ -1,9 +1,19 @@
+using System.Net;
 using SylvanBot.Application.Features.Tickets;
+using SylvanBot.Features.Tickets;
 
 namespace SylvanBot.Tests.Features.Tickets;
 
 public sealed class TicketTests
 {
+    [TestCase(HttpStatusCode.Forbidden, true)]
+    [TestCase(HttpStatusCode.NotFound, true)]
+    [TestCase(HttpStatusCode.TooManyRequests, true)]
+    [TestCase(HttpStatusCode.RequestTimeout, false)]
+    [TestCase(HttpStatusCode.BadGateway, false)]
+    public void PublicationRefusalDistinguishesAnUnknownSendOutcome(HttpStatusCode status, bool refused) =>
+        TicketPublisher.IsRefusal(status).ShouldBe(refused);
+
     [Test]
     public void CompleteStaffReversal_RepeatedConfirmation_RetainsRequesterOnce()
     {
@@ -12,15 +22,45 @@ public sealed class TicketTests
         DateTimeOffset timestamp = DateTimeOffset.UtcNow;
 
         // Act
+        var previousVersion = ticket.Version;
         ticket.CompleteStaffReversal(moderatorId: 42, timestamp);
         ticket.CompleteStaffReversal(moderatorId: 99, timestamp.AddMinutes(1));
-        ticket.End(TicketStatus.Reverted, moderatorId: 99);
+        ticket.End(TicketStatus.Reverted);
 
         // Assert
+        ticket.Version.ShouldBe(previousVersion + 1);
         ticket.Status.ShouldBe(TicketStatus.Reverted);
         ticket.ModificationHistory.Count.ShouldBe(1);
         ticket.ModificationHistory[0].Timestamp.ShouldBe(timestamp);
-        ticket.ModificationHistory[0].Format().ShouldContain("<@42>");
+        ticket.ModificationHistory[0].ModeratorId.ShouldBe(42UL);
+    }
+
+    [Test]
+    public void RequireEdit_SecondEditorMustReopenAfterFirstSaves()
+    {
+        Ticket ticket = Create(TicketAction.Ban);
+        TicketActor first = new TicketActor(GuildId: 1, UserId: 3, IsAdministrator: true, CanTimeoutMembers: false);
+        TicketActor second = first with { UserId = 4 };
+        var version = ticket.Version;
+        ticket.RequireEdit(first, version);
+        ticket.RequireEdit(second, version);
+
+        ticket.SetComment("First correction", first.UserId);
+
+        Should.Throw<BotCommandException>(() => ticket.RequireEdit(second, version));
+        ticket.RequireEdit(second, ticket.Version);
+        ticket.Comment.ShouldBe("First correction");
+    }
+
+    [Test]
+    public void ValidateEdit_MaximumSecondsCannotClearAFiniteBan()
+    {
+        Ticket ticket = Create(TicketAction.Ban);
+        ticket.SetDuration(3600, moderatorId: 3);
+        TicketDetails details = TicketDetails.ParseFields("9223372036854775807 seconds", "reason");
+
+        Should.Throw<BotCommandException>(() => ticket.ValidateEdit(details));
+        ticket.DurationSeconds.ShouldBe(3600);
     }
 
     [Test]
@@ -89,7 +129,7 @@ public sealed class TicketTests
         // Arrange
         Ticket ticket = Create(action);
         TicketActor actor = new TicketActor(GuildId: 1, UserId: 3, IsAdministrator: true, CanTimeoutMembers: false);
-        ticket.End(TicketStatus.Reverted, actor.UserId);
+        ticket.End(TicketStatus.Reverted);
 
         // Act
         ticket.SetHidden(actor, ticket.Version, hidden: true);
@@ -153,7 +193,7 @@ public sealed class TicketTests
     {
         // Arrange
         Ticket ticket = Create(TicketAction.Timeout);
-        TicketDetails details = new TicketDetails(new TicketDurationEdit.Set(seconds), new TicketCommentEdit.Keep());
+        TicketDetails details = new TicketDetails(new TicketDurationEdit.Set(seconds), null);
 
         // Act
         var comment = ticket.ValidateEdit(details);
@@ -169,16 +209,8 @@ public sealed class TicketTests
         // Arrange
         Ticket ticket = Create(TicketAction.Note);
         ticket.Initialise(new string(c: 'a', Ticket.CommentLimit - 1), seconds: null);
-        TicketDetails details = new TicketDetails(new TicketDurationEdit.Keep(), new TicketCommentEdit.Append("b"));
 
-        // Act
-        void Act()
-        {
-            ticket.ValidateEdit(details);
-        }
-
-        // Assert
-        Should.Throw<BotCommandException>(Act);
+        Should.Throw<BotCommandException>(() => ticket.AppendComment("b", 3));
         ticket.Comment.Length.ShouldBe(Ticket.CommentLimit - 1);
     }
 
@@ -207,7 +239,7 @@ public sealed class TicketTests
 
     [TestCase(TicketStatus.Expired)]
     [TestCase(TicketStatus.Reverted)]
-    public void End_MissingComment_RemainsIncomplete(TicketStatus status)
+    public void End_MissingComment_RemainsIncomplete(string status)
     {
         // Arrange
         Ticket ticket = Create(TicketAction.Timeout);
@@ -236,37 +268,35 @@ public sealed class TicketTests
 
         // Assert
         Should.Throw<BotCommandException>(Act);
-        Should.Throw<BotCommandException>(() => new TicketDetails(duration: default, new TicketCommentEdit.Keep()));
+        Should.Throw<BotCommandException>(() => new TicketDetails(duration: default, null));
     }
 
     [TestCase(TicketStatus.Expired)]
     [TestCase(TicketStatus.Reverted)]
-    [TestCase(TicketStatus.Superseded)]
-    public void End_LifecycleChange_UpdatesStateWithoutModificationHistory(TicketStatus status)
+    public void End_LifecycleChange_UpdatesStateWithoutModificationHistory(string status)
     {
         // Arrange
         Ticket ticket = Create(TicketAction.Timeout);
         var version = ticket.Version;
 
         // Act
-        ticket.End(status, moderatorId: 4, successor: 2);
+        ticket.End(status);
 
         // Assert
         ticket.Status.ShouldBe(status);
-        ticket.SupersededByNumber.ShouldBe(2);
         ticket.Version.ShouldBe(version + 1);
         ticket.ModificationHistory.ShouldBeEmpty();
     }
 
     [Test]
-    public void Record_AuditObserved_AdvancesVersionWithoutModificationHistory()
+    public void AdvanceVersion_LeavesModificationHistoryUnchanged()
     {
         // Arrange
         Ticket ticket = Create(TicketAction.Timeout);
         var version = ticket.Version;
 
         // Act
-        ticket.Record(TicketHistoryAction.AuditObserved, moderatorId: 4);
+        ticket.AdvanceVersion();
 
         // Assert
         ticket.Version.ShouldBe(version + 1);
@@ -285,7 +315,7 @@ public sealed class TicketTests
         ticket.SetDuration(seconds, moderatorId: 4);
 
         // Assert
-        ticket.ModificationHistory[^1].Format().ShouldContain($"set duration to {expected} at ");
+        TicketPresentation.FormatHistory(ticket.ModificationHistory[^1]).ShouldNotBeNull().ShouldContain($"set duration to {expected} at ");
     }
 
     [Test]
@@ -296,7 +326,6 @@ public sealed class TicketTests
         ticket.SetDuration(seconds: 600, moderatorId: 4);
         var version = ticket.Version;
         TicketHistoryEntry history = ticket.ModificationHistory.ShouldHaveSingleItem();
-        var originalDescription = history.Format();
 
         // Act
         ticket.SetDuration(seconds: 300, moderatorId: null);
@@ -305,7 +334,7 @@ public sealed class TicketTests
         ticket.DurationSeconds.ShouldBe(300);
         ticket.Version.ShouldBe(version + 1);
         ticket.ModificationHistory.ShouldHaveSingleItem().ShouldBeSameAs(history);
-        history.Format().ShouldBe(originalDescription);
+        history.DurationSeconds.ShouldBe(600);
     }
 
     [TestCase(arg1: 0UL, arg2: 2UL, arg3: 3UL)]

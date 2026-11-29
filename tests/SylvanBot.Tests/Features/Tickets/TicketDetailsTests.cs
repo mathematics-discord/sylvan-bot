@@ -20,11 +20,11 @@ public sealed class TicketDetailsTests
         TicketDetails details = TicketDetails.ParseFields(duration, "updated comment");
 
         // Act
-        var changesDuration = details.ChangesDuration(currentSeconds);
+        var changesDuration = details.ChangesStoredDuration(currentSeconds);
 
         // Assert
         changesDuration.ShouldBe(expected);
-        details.Comment.Apply("old comment").ShouldBe("updated comment");
+        details.Comment.ShouldBe("updated comment");
     }
 
     [Test]
@@ -35,11 +35,11 @@ public sealed class TicketDetailsTests
         DateTimeOffset actionTime = DateTimeOffset.UtcNow;
 
         // Act
-        DateTimeOffset expiry = details.Expiry(actionTime);
+        DateTimeOffset? expiry = details.Expiry(actionTime);
 
         // Assert
-        details.DurationSeconds.ShouldBe(long.MaxValue);
-        expiry.ShouldBe(DateTimeOffset.MaxValue);
+        details.DurationSeconds.ShouldBeNull();
+        expiry.ShouldBeNull();
         Should.Throw<BotCommandException>(() => details.TimeoutExpiry(actionTime));
     }
 
@@ -55,7 +55,7 @@ public sealed class TicketDetailsTests
         // Assert
         details.HasDuration.ShouldBeTrue();
         details.DurationSeconds.ShouldBe(115200);
-        details.Comment.Apply(string.Empty).ShouldBe("breaking rules");
+        details.Comment.ShouldBe("breaking rules");
     }
 
     [TestCase("p, repeated spam")]
@@ -69,8 +69,8 @@ public sealed class TicketDetailsTests
 
         // Assert
         details.HasDuration.ShouldBeTrue();
-        details.DurationSeconds.ShouldBe(long.MaxValue);
-        details.Comment.Apply(string.Empty).ShouldBe("repeated spam");
+        details.DurationSeconds.ShouldBeNull();
+        details.Comment.ShouldBe("repeated spam");
     }
 
     [Test]
@@ -84,7 +84,7 @@ public sealed class TicketDetailsTests
 
         // Assert
         details.HasDuration.ShouldBeFalse();
-        details.Comment.Apply(string.Empty).ShouldBe(reply);
+        details.Comment.ShouldBe(reply);
     }
 
     [TestCase("0 hours, reason")]
@@ -114,7 +114,7 @@ public sealed class TicketDetailsTests
 
         // Assert
         details.DurationSeconds.ShouldBe(7200);
-        (details.Comment is TicketCommentEdit.Keep).ShouldBeTrue();
+        details.Comment.ShouldBeNull();
     }
 
     [TestCase("1 m, reason", arg2: 60L)]
@@ -129,7 +129,7 @@ public sealed class TicketDetailsTests
 
         // Assert
         details.DurationSeconds.ShouldBe(seconds);
-        details.Comment.Apply(string.Empty).ShouldBe("reason");
+        details.Comment.ShouldBe("reason");
     }
 
     [Test]
@@ -160,7 +160,7 @@ public sealed class TicketDetailsTests
         TicketDetails details = TicketDetails.ParseReply("2 days");
 
         // Act
-        DateTimeOffset expiry = details.Expiry(actionTime);
+        DateTimeOffset? expiry = details.Expiry(actionTime);
 
         // Assert
         expiry.ShouldBe(actionTime.AddDays(2));

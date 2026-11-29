@@ -1,7 +1,7 @@
-﻿namespace SylvanBot.Features.Tickets;
-
-using System.Globalization;
+﻿using System.Globalization;
 using SylvanBot.Application.Features.Tickets;
+
+namespace SylvanBot.Features.Tickets;
 
 internal static class TicketPresentation
 {
@@ -16,13 +16,13 @@ internal static class TicketPresentation
         _ => action.ToString(),
     };
 
-    internal static MessageComponent Buttons(Ticket ticket, TicketActor? actor = null)
+    internal static MessageComponent Buttons(Ticket ticket, TicketActor actor)
     {
         ComponentBuilder builder = new ComponentBuilder();
         var isNote = ticket.Action == TicketAction.Note;
-        var senior = actor?.IsAdministrator != false || actor.CanViewAuditLog;
+        var senior = actor.IsAdministrator || actor.CanViewAuditLog;
 
-        if (actor is null || ticket.CanCorrect(actor))
+        if (ticket.CanCorrect(actor))
             builder.WithButton("Edit", $"ticket:edit:{ticket.Number}");
 
         if (!ticket.Hidden && (isNote || senior))
@@ -144,15 +144,12 @@ internal static class TicketPresentation
         return embed.Build();
     }
 
-    private static string FormatExpiry(DateTimeOffset expiry)
-    {
-        var timestamp = expiry.ToUnixTimeSeconds();
-        return $"<t:{timestamp}:F>, <t:{timestamp}:R>";
-    }
-
     internal static string OperationalDetails(Ticket ticket)
     {
         var text = ticket.Complete ? "Details complete." : "A nonblank comment is required.";
+
+        if (ticket.SendUncertain)
+            text += " Channel publication is unconfirmed. Check the tickets channel.";
 
         if (ticket.ReminderExempt)
             text += " Automated action; no moderator reminder required.";
@@ -167,40 +164,72 @@ internal static class TicketPresentation
                 : " Automatic expiry is paused. Use Edit to set a new duration.";
 
 
-        if (ticket.Status == TicketStatus.Superseded)
-            text += $" Superseded by ticket #{ticket.SupersededByNumber}.";
-
         return text;
+    }
+
+    internal static string? FormatHistory(TicketHistoryEntry entry)
+    {
+        if (entry.Action == TicketHistoryAction.Historical)
+            return entry.Description ?? entry.HistoricalText;
+
+        if (entry.ModeratorId is null or 0)
+            return null;
+
+        var action = entry.Action switch
+        {
+            TicketHistoryAction.Approved => "approved",
+            TicketHistoryAction.SetComment => "set comment",
+            TicketHistoryAction.AppendedComment => "appended comment",
+            TicketHistoryAction.SetDuration => entry.DurationSeconds switch
+            {
+                long.MaxValue => "set duration to Permanent",
+                long seconds => "set duration to " + TimeSpan.FromSeconds(seconds).ToString(@"d\.hh\:mm\:ss", CultureInfo.InvariantCulture),
+                null => throw new InvalidOperationException("Duration history has no duration."),
+            },
+            "HideRequested" => "requested hide", // Older tickets recorded the request separately.
+            TicketHistoryAction.Hidden => "hid",
+            TicketHistoryAction.Unhidden => "unhid",
+            TicketHistoryAction.StaffReverted => "reverted the action",
+            _ => null,
+        };
+
+        if (action is null)
+            return null;
+
+        DateTimeOffset timestamp = entry.Timestamp ?? throw new InvalidOperationException("Moderator history has no timestamp.");
+        return $"- <@{entry.ModeratorId}> {action} at <t:{timestamp.ToUnixTimeSeconds()}:f>";
+    }
+
+    private static string FormatExpiry(DateTimeOffset expiry)
+    {
+        var timestamp = expiry.ToUnixTimeSeconds();
+        return $"<t:{timestamp}:F>, <t:{timestamp}:R>";
     }
 
     private static void AddHistory(EmbedBuilder embed, Ticket ticket)
     {
-        TicketHistoryEntry[] history = ticket.ModificationHistory
-            .Where(entry => entry.IsModeratorChange)
-            .OrderByDescending(entry => entry.Sequence)
-            .ToArray();
-
-        if (history.Length == 0)
-            return;
-
-        List<string> lines = [];
+        Stack<string> lines = new Stack<string>();
         var length = 0;
 
-        foreach (TicketHistoryEntry entry in history)
+        foreach (TicketHistoryEntry entry in ticket.ModificationHistory.OrderByDescending(entry => entry.Sequence))
         {
-            var line = entry.Format();
+            var line = FormatHistory(entry);
+
+            if (line is null)
+                continue;
 
             if (length + line.Length + 1 > 950)
+            {
+                lines.Push("Earlier changes omitted from this view.");
                 break;
+            }
 
-            lines.Insert(0, line);
+            lines.Push(line);
             length += line.Length + 1;
         }
 
-        if (lines.Count < history.Length)
-            lines.Insert(0, "Earlier changes omitted from this view.");
-
-        embed.AddField("Modification history", string.Join('\n', lines), inline: false);
+        if (lines.Count > 0)
+            embed.AddField("Modification history", string.Join('\n', lines), inline: false);
     }
 
     private static Color ModerationColour(Ticket ticket)

@@ -21,7 +21,8 @@ comment. Check what was recorded before adding anything else about the incident.
    If Sylvan also reports a pending or rejected Discord change,
    [check the outcome](../../../help/tickets/#a-discord-change-is-pending-or-unconfirmed).
 
-Only you see the editor. Saved changes update the ticket that staff use.
+One moderator can open the editor at a time. If someone closes it without
+submitting, the reservation expires after 15 minutes.
 The original moderator stays on the record. If Sylvan says someone changed
 the ticket while your editor was open, reopen it and read their update first.
 

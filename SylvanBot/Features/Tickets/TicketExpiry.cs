@@ -1,65 +1,111 @@
-﻿using Discord.Rest;
-
-namespace SylvanBot.Features.Tickets;
-
+﻿using System.Net;
 using Discord.Net;
+using Discord.Rest;
 using Microsoft.EntityFrameworkCore;
 using SylvanBot.Application.Features.Tickets;
 using SylvanBot.Application.Infrastructure.Data;
-using SylvanBot.Features.RolePersistence;
 
-public sealed class TicketExpiry(DiscordSocketClient client, TicketBoundary boundary, RolePersistenceWorker persistence, ILogger logger)
+namespace SylvanBot.Features.Tickets;
+
+public sealed class TicketExpiry(DiscordSocketClient client, TicketBoundary boundary, ILogger logger)
 {
-    internal async Task ReconcileBanAsync(BotDbContext db, Ticket ticket, bool auditCurrent, CancellationToken token)
+    public async Task ReconcileAsync(BotDbContext db, Ticket ticket, DateTimeOffset? lastScan, CancellationToken token)
     {
-        DateTimeOffset now = DateTimeOffset.UtcNow;
-
         if (ticket.SourceAuditId is null)
             ticket.ExpirySuspended = true;
 
         if (ticket.Status != TicketStatus.Active)
+        {
             ticket.Pending = null;
 
-        if (!auditCurrent
-            || ticket.ExpirySuspended
-            || ticket.Status != TicketStatus.Active
-            || ticket.ExpiresAtUtc is null
-            || ticket.ExpiresAtUtc > now)
+            return;
+        }
 
+        if (lastScan is null || ticket.ExpirySuspended || ticket.ExpiresAtUtc is null || ticket.ExpiresAtUtc > DateTimeOffset.UtcNow)
             return;
 
-
-        // Recheck immediately before unban. A new audit entry must be ingested first.
-        TicketConfiguration configuration = await db.TicketConfigurations
-            .SingleAsync(value => value.GuildId == ticket.GuildId, token);
-
-        DateTimeOffset from = configuration.LastAuditScanAtUtc!.Value;
-        TicketAuditScan scan = await boundary.ReadAuditAsync(ticket.GuildId, from.AddMinutes(-10), token);
-
-        var changed = scan.Observations
-            .Any(value => value.Action == TicketAction.Ban
-                          && value.SubjectUserId == ticket.SubjectUserId
-                          && value.AuditId > ticket.LastAuditId
-                          && (!value.OperationId.HasValue || ticket.Pending is null || value.OperationId.Value != ticket.Pending.Id));
-
-        if (changed)
+        if (await HasNewerRestrictionAsync(db, ticket, token))
             return;
 
+        ImmutableArray<ModerationAuditChange> changes = await boundary.ReadAuditAsync(ticket.GuildId, lastScan.Value.AddMinutes(-10), token);
+
+        if (changes.Any(change => change.Action == ticket.Action
+                                  && change.SubjectUserId == ticket.SubjectUserId
+                                  && change.RoleId == ticket.RoleId
+                                  && change.AuditId > ticket.LastAuditId
+                                  && !(change.OperationId.TryGet(out Guid operation) && ticket.Pending?.Id == operation)))
+            return;
+
+        if (ticket.Action == TicketAction.Ban)
+            await RemoveBanAsync(db, ticket, token);
+        else
+            await RemoveRoleAsync(db, ticket, token);
+    }
+
+    internal static Task<bool> HasNewerRestrictionAsync(BotDbContext db, Ticket ticket, CancellationToken token) =>
+        db.Tickets.AnyAsync(
+            other => other.GuildId == ticket.GuildId
+                     && other.SubjectUserId == ticket.SubjectUserId
+                     && other.Action == ticket.Action
+                     && other.RoleId == ticket.RoleId
+                     && other.SourceAuditId > ticket.SourceAuditId,
+            token);
+
+    private async Task RemoveRoleAsync(BotDbContext db, Ticket ticket, CancellationToken token)
+    {
+        if (ticket.Pending is null)
+        {
+            ticket.Pending = new TicketOperation { Kind = TicketOperationKind.RemoveRole };
+            ticket.AdvanceVersion();
+        }
+
+        await db.SaveChangesAsync(token);
+        RestGuildUser? member = await client.Rest.GetGuildUserAsync(ticket.GuildId, ticket.SubjectUserId, TicketBoundary.Options(token));
+
+        if (member?.RoleIds.Contains(ticket.RoleId!.Value) == true)
+        {
+            if (ticket.Pending.Attempted && ticket.Pending.RequestedAtUtc > DateTimeOffset.UtcNow.AddSeconds(-30))
+                return;
+
+            ticket.Pending.Attempted = true;
+            ticket.Pending.RequestedAtUtc = DateTimeOffset.UtcNow;
+            await db.SaveChangesAsync(token);
+            RequestOptions options = TicketBoundary.Options(token);
+            options.AuditLogReason = $"Sylvan ticket {ticket.Number}; operation {ticket.Pending.Id:D}";
+
+            try
+            {
+                await member.RemoveRoleAsync(ticket.RoleId.Value, options);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                logger.Warning("Role expiry pending for ticket {TicketId}: {Failure}", ticket.Id, exception.GetType().Name);
+
+                return;
+            }
+        }
+
+        await db.PendingRoles
+            .Where(value => value.GuildId == ticket.GuildId && value.UserId == ticket.SubjectUserId && value.RoleId == ticket.RoleId)
+            .ExecuteDeleteAsync(token);
+
+        ticket.End(TicketStatus.Expired);
+        ticket.Pending = null;
+    }
+
+    private async Task RemoveBanAsync(BotDbContext db, Ticket ticket, CancellationToken token)
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
         RestGuild guild = await client.Rest.GetGuildAsync(ticket.GuildId, TicketBoundary.Options(token));
         RestBan? ban = await guild.GetBanAsync(ticket.SubjectUserId, TicketBoundary.Options(token));
 
-        if (ban is null)
-        {
-            ticket.End(ticket.Pending is null ? TicketStatus.Reverted : TicketStatus.Expired);
-            ticket.Pending = null;
-        }
-        else
+        if (ban is not null)
         {
             if (ticket.Pending is { Attempted: true } pending && pending.RequestedAtUtc > now.AddSeconds(-30))
                 return;
 
             ticket.Pending ??= new TicketOperation { Kind = TicketOperationKind.RemoveBan };
-            await db.SaveChangesAsync(token);
+            ticket.Pending.RequestedAtUtc = now;
             ticket.Pending.Attempted = true;
             await db.SaveChangesAsync(token);
             RequestOptions options = TicketBoundary.Options(token);
@@ -68,116 +114,16 @@ public sealed class TicketExpiry(DiscordSocketClient client, TicketBoundary boun
             try
             {
                 await guild.RemoveBanAsync(ticket.SubjectUserId, options);
-                ticket.End(TicketStatus.Expired);
+            }
+            catch (HttpException exception) when (exception.HttpCode is HttpStatusCode.BadRequest or HttpStatusCode.Forbidden)
+            {
+                logger.Warning(exception, "Scheduled unban rejected for ticket {TicketId} in guild {GuildId}", ticket.Id, ticket.GuildId);
                 ticket.Pending = null;
-            }
-            catch (HttpException exception) when (exception.HttpCode is System.Net.HttpStatusCode.BadRequest or System.Net.HttpStatusCode.Forbidden)
-            {
-                // A definitive rejection leaves the restriction intact and the expiry retryable.
-                logger.Warning(
-                    "Scheduled unban rejected for ticket {TicketId} in guild {GuildId} ({HttpCode})",
-                    ticket.Id,
-                    ticket.GuildId,
-                    exception.HttpCode);
-
-                ticket.Pending = null;
-                await db.SaveChangesAsync(token);
-
-                return;
-            }
-            catch (Exception exception) when (exception is not OperationCanceledException)
-            {
-                logger.Warning(
-                    "Ticket {TicketId} in guild {GuildId}: moderation outcome is uncertain ({FailureType})",
-                    ticket.Id,
-                    ticket.GuildId,
-                    exception.GetType().Name);
-
                 return;
             }
         }
 
-        await db.SaveChangesAsync(token);
-    }
-
-    public async Task ReconcileRoleAsync(BotDbContext db, Ticket ticket, bool auditCurrent, CancellationToken token)
-    {
-        if (ticket.SourceAuditId is null)
-            ticket.ExpirySuspended = true;
-
-        if (ticket.Status != TicketStatus.Active)
-        {
-            ticket.Pending = null;
-
-            return;
-        }
-
-        if (!auditCurrent || ticket.ExpirySuspended || ticket.ExpiresAtUtc is null || ticket.ExpiresAtUtc > DateTimeOffset.UtcNow)
-            return;
-
-        SemaphoreSlim gate = persistence.Gate(ticket.GuildId);
-        await gate.WaitAsync(token);
-
-        try
-        {
-            TicketConfiguration config = await db.TicketConfigurations
-                .SingleAsync(value => value.GuildId == ticket.GuildId, token);
-
-            TicketAuditScan scan = await boundary.ReadAuditAsync(ticket.GuildId, config.LastAuditScanAtUtc!.Value.AddMinutes(-10), token);
-
-            var newer = scan.Observations
-                .Any(value => value.Action == TicketAction.Role
-                              && value.SubjectUserId == ticket.SubjectUserId
-                              && value.RoleId == ticket.RoleId
-                              && value.AuditId > ticket.LastAuditId
-                              && (!value.OperationId.HasValue || ticket.Pending == null || value.OperationId.Value != ticket.Pending.Id));
-
-            if (newer)
-                return;
-
-            if (ticket.Pending is null)
-            {
-                ticket.Pending = new TicketOperation { Kind = TicketOperationKind.RemoveRole };
-                ticket.Record(TicketHistoryAction.AuditObserved);
-            }
-
-            await db.SaveChangesAsync(token);
-            RestGuildUser? member = await client.Rest.GetGuildUserAsync(ticket.GuildId, ticket.SubjectUserId, TicketBoundary.Options(token));
-
-            if (member?.RoleIds.Contains(ticket.RoleId!.Value) == true)
-            {
-                if (ticket.Pending.Attempted && ticket.Pending.RequestedAtUtc > DateTimeOffset.UtcNow.AddSeconds(-30))
-                    return;
-
-                ticket.Pending.Attempted = true;
-                ticket.Pending.RequestedAtUtc = DateTimeOffset.UtcNow;
-                await db.SaveChangesAsync(token);
-                RequestOptions options = TicketBoundary.Options(token);
-                options.AuditLogReason = $"Sylvan ticket {ticket.Number}; operation {ticket.Pending.Id:D}";
-
-                try
-                {
-                    await member.RemoveRoleAsync(ticket.RoleId.Value, options);
-                }
-                catch (Exception exception) when (exception is not OperationCanceledException)
-                {
-                    logger.Warning("Role expiry pending for ticket {TicketId}: {Failure}", ticket.Id, exception.GetType().Name);
-
-                    return;
-                }
-            }
-
-            await db.PendingRoles
-                .Where(value => value.GuildId == ticket.GuildId && value.UserId == ticket.SubjectUserId && value.RoleId == ticket.RoleId)
-                .ExecuteDeleteAsync(token);
-
-            ticket.End(TicketStatus.Expired);
-            ticket.Pending = null;
-            await db.SaveChangesAsync(token);
-        }
-        finally
-        {
-            gate.Release();
-        }
+        ticket.End(TicketStatus.Expired);
+        ticket.Pending = null;
     }
 }

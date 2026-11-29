@@ -36,8 +36,8 @@ complete or adjust its details, even when already complete or accepted.
   identifies the responsible moderator, including after someone else edits
   the record.
 - **Duration** runs from the original action. **Expires** shows the deadline
-  in your local time and how long remains. **Superseded** means a later
-  action took over. Use the newer ticket to check the current restriction.
+in your local time and how long remains. Each ban creates its own ticket.
+An unban closes every active ban ticket for that member.
 - **Unapproved** and **Approved** describe the review decision. A restriction can be active before approval or expire while its
   ticket still awaits review.
 - **Hidden** describes record visibility. Restoring a hidden ticket makes
@@ -54,15 +54,15 @@ Sylvan uses your current Discord permissions. On Mathematics,
 <RoleMention id="1328097118644338779" /> have **View Audit Log**.
 <RoleMention id="administrators" /> can use every ticket command.
 
-| Task | Discord permissions |
-| --- | --- |
-| Look up visible tickets by slash command | Any of Timeout Members, Ban Members, Kick Members, Mute Members, Deafen Members, Manage Roles, or View Audit Log. |
-| Use **Apps → List Tickets** or **Apps → Add Moderation Note** on a member | Timeout Members. |
-| Create, edit, or hide a visible note | Timeout Members or View Audit Log. Without View Audit Log, you can only correct or hide your own notes. |
-| Correct your own action ticket | The permission for the original action, or View Audit Log. For example, Ban Members for a ban or Manage Roles for a tracked role. |
-| Correct someone else’s action, review tickets, read hidden records, hide an action ticket, or restore a record | View Audit Log. |
-| Revert an active ban, timeout, or tracked role | Permission to correct its ticket and the matching action permission. [Role hierarchy and Discord’s current state also matter](../../staff/tickets/change-a-restriction/#lift-a-restriction-now). |
-| Configure tickets or repair a publication | Administrator. |
+| Task                                                                                                           | Discord permissions                                                                                                                                                                              |
+|----------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Look up visible tickets by slash command                                                                       | Any of Timeout Members, Ban Members, Kick Members, Mute Members, Deafen Members, Manage Roles, or View Audit Log.                                                                                |
+| Use **Apps → List Tickets** or **Apps → Add Moderation Note** on a member                                      | Timeout Members.                                                                                                                                                                                 |
+| Create, edit, or hide a visible note                                                                           | Timeout Members or View Audit Log. Without View Audit Log, you can only correct or hide your own notes.                                                                                          |
+| Correct your own action ticket                                                                                 | The permission for the original action, or View Audit Log. For example, Ban Members for a ban or Manage Roles for a tracked role.                                                                |
+| Correct someone else’s action, review tickets, read hidden records, hide an action ticket, or restore a record | View Audit Log.                                                                                                                                                                                  |
+| Revert an active ban, timeout, or tracked role                                                                 | Permission to correct its ticket and the matching action permission. [Role hierarchy and Discord’s current state also matter](../../staff/tickets/change-a-restriction/#lift-a-restriction-now). |
+| Configure tickets                                                                                              | Administrator.                                                                                                                                                                                   |
 
 ## Ticket guides
 

@@ -1,37 +1,62 @@
+using System.Globalization;
+using System.Text.Json;
+using SylvanBot.Application.Features.Tickets;
 using static System.StringComparison;
 
 namespace SylvanBot.Features.Tickets;
 
-using DotNext;
-using SylvanBot.Application.Features.Tickets;
-using System.Globalization;
-using System.Text.Json;
-
 public static class TicketAuditReader
 {
-    public static ImmutableArray<TicketObservation> Read(
+    public static ImmutableArray<ModerationAuditChange> Read(
         ulong guildId,
         JsonElement entry,
         IReadOnlySet<ulong> botIds,
         ulong ownBotId)
     {
         var auditId = RequiredId(entry, "id");
-        var action = entry.GetProperty("action_type").GetInt32();
-        var isSupportedAction = action is 20 or 22 or 23 or 24 or 25;
+        ActionType action = (ActionType)entry.GetProperty("action_type").GetInt32();
 
-        if (!isSupportedAction)
+        if (action is not (ActionType.Kick or ActionType.Ban or ActionType.Unban or ActionType.MemberUpdated or ActionType.MemberRoleUpdated))
             return [];
 
-        TicketObservation observation = ReadObservation(guildId, auditId, entry, botIds, ownBotId);
-        var isKickOrBanChange = action is 20 or 22 or 23;
+        var subjectId = RequiredId(entry, "target_id");
+        var moderatorId = RequiredId(entry, "user_id");
+        var reason = entry.TryGetProperty("reason", out JsonElement reasonValue) ? reasonValue.GetString() ?? string.Empty : string.Empty;
+        var ownBot = moderatorId == ownBotId;
+        var moderatorIsBot = ownBot || botIds.Contains(moderatorId);
 
-        if (isKickOrBanChange)
-            return [observation with { Action = action == 20 ? TicketAction.Kick : TicketAction.Ban, Removed = action == 23 }];
+        ModerationAuditChange CreateChange(TicketAction ticketAction, bool removed = false)
+        {
+            ModerationAuditChange result = new ModerationAuditChange
+            {
+                GuildId = guildId,
+                AuditId = auditId,
+                Action = ticketAction,
+                Removed = removed,
+                SubjectUserId = subjectId,
+                ModeratorUserId = moderatorId,
+                ModeratorIsBot = moderatorIsBot,
+                Reason = reason,
+                CreatedAtUtc = SnowflakeUtils.FromSnowflake(auditId),
+            };
+
+            return ownBot ? ReadSylvanDetails(result) : result;
+        }
+
+        switch (action)
+        {
+            case ActionType.Kick:
+                return [CreateChange(TicketAction.Kick)];
+            case ActionType.Ban:
+                return [CreateChange(TicketAction.Ban)];
+            case ActionType.Unban:
+                return [CreateChange(TicketAction.Ban, removed: true)];
+        }
 
         if (!entry.TryGetProperty("changes", out JsonElement changes))
             return [];
 
-        ImmutableArray<TicketObservation>.Builder observations = ImmutableArray.CreateBuilder<TicketObservation>();
+        ImmutableArray<ModerationAuditChange>.Builder observations = ImmutableArray.CreateBuilder<ModerationAuditChange>();
 
         foreach (JsonElement change in changes.EnumerateArray())
         {
@@ -39,14 +64,14 @@ public static class TicketAuditReader
 
             switch (action)
             {
-                case 24 when string.Equals(key, "communication_disabled_until", Ordinal):
-                    AddTimeoutChange(observation, change, observations);
+                case ActionType.MemberUpdated when string.Equals(key, "communication_disabled_until", Ordinal):
+                    AddTimeoutChange(CreateChange(TicketAction.Timeout), change, observations);
                     break;
-                case 24 when key is "mute" or "deaf":
-                    AddVoiceChange(observation, key, change, observations);
+                case ActionType.MemberUpdated when key is "mute" or "deaf":
+                    AddVoiceChange(CreateChange(key == "mute" ? TicketAction.VoiceMute : TicketAction.VoiceDeafen), change, observations);
                     break;
-                case 25 when key is "$add" or "$remove":
-                    AddRoleChanges(observation, key, change, observations);
+                case ActionType.MemberRoleUpdated when key is "$add" or "$remove":
+                    AddRoleChanges(CreateChange(TicketAction.Role, removed: key == "$remove"), change, observations);
                     break;
             }
         }
@@ -54,30 +79,21 @@ public static class TicketAuditReader
         return observations.ToImmutable();
     }
 
-    private static TicketObservation ReadObservation(ulong guildId, ulong auditId, JsonElement entry, IReadOnlySet<ulong> botIds, ulong ownBotId)
+    public static ulong RequiredId(JsonElement entry, string field)
     {
-        var subjectId = RequiredId(entry, "target_id");
-        var moderatorId = RequiredId(entry, "user_id");
-        var reason = entry.TryGetProperty("reason", out JsonElement reasonValue) ? reasonValue.GetString() ?? string.Empty : string.Empty;
-        var ownBot = moderatorId == ownBotId;
-        var moderatorIsBot = ownBot || botIds.Contains(moderatorId);
+        var hasField = entry.TryGetProperty(field, out JsonElement value);
+        var isString = hasField && value.ValueKind == JsonValueKind.String;
+        ulong id = 0;
 
-        TicketObservation observation = new TicketObservation
-        {
-            GuildId = guildId,
-            AuditId = auditId,
-            Action = TicketAction.Ban,
-            SubjectUserId = subjectId,
-            ModeratorUserId = moderatorId,
-            ModeratorIsBot = moderatorIsBot,
-            Reason = reason,
-            CreatedAtUtc = SnowflakeUtils.FromSnowflake(auditId),
-        };
+        var hasParsedId = isString && ulong.TryParse(value.GetString(), NumberStyles.None, CultureInfo.InvariantCulture, out id);
+        var hasValidId = hasParsedId && id != 0;
 
-        return ownBot ? ReadSylvanDetails(observation) : observation;
+        return !hasValidId
+            ? throw new InvalidDataException($"Audit entry has a missing or invalid {field}.")
+            : id;
     }
 
-    private static TicketObservation ReadSylvanDetails(TicketObservation observation)
+    private static ModerationAuditChange ReadSylvanDetails(ModerationAuditChange observation)
     {
         var reason = observation.Reason;
         const string operationMarker = "; operation ";
@@ -88,7 +104,7 @@ public static class TicketAuditReader
         var hasOperationId = hasOperationMarker
                              && Guid.TryParseExact(reason[(marker + operationMarker.Length)..], "D", out parsedOperation);
 
-        Optional<Guid> operationId = Optional<Guid>.None;
+        DotNext.Optional<Guid> operationId = DotNext.Optional<Guid>.None;
 
         if (hasOperationId)
             operationId = parsedOperation;
@@ -110,7 +126,10 @@ public static class TicketAuditReader
         };
     }
 
-    private static void AddTimeoutChange(TicketObservation observation, JsonElement change, ImmutableArray<TicketObservation>.Builder observations)
+    private static void AddTimeoutChange(
+        ModerationAuditChange observation,
+        JsonElement change,
+        ImmutableArray<ModerationAuditChange>.Builder observations)
     {
         DateTimeOffset? previous = ReadTimestamp(change, "old_value");
         DateTimeOffset? expiry = ReadTimestamp(change, "new_value");
@@ -121,17 +140,16 @@ public static class TicketAuditReader
         observations.Add(
             observation with
             {
-                Action = TicketAction.Timeout,
+                PreviousTimeout = previous,
                 Removed = expiry is null || expiry <= observation.CreatedAtUtc,
-                Timeout = expiry is { } newExpiry ? newExpiry : Optional<DateTimeOffset>.None,
+                Timeout = expiry is { } newExpiry ? newExpiry : DotNext.Optional<DateTimeOffset>.None,
             });
     }
 
     private static void AddVoiceChange(
-        TicketObservation observation,
-        string key,
+        ModerationAuditChange observation,
         JsonElement change,
-        ImmutableArray<TicketObservation>.Builder observations)
+        ImmutableArray<ModerationAuditChange>.Builder observations)
     {
         var hasOldValue = change.TryGetProperty("old_value", out JsonElement oldValue);
         var hasNewValue = change.TryGetProperty("new_value", out JsonElement newValue);
@@ -141,45 +159,22 @@ public static class TicketAuditReader
         if (wasRestricted == isRestricted)
             return;
 
-        observations.Add(
-            observation with
-            {
-                Action = string.Equals(key, "mute", OrdinalIgnoreCase) ? TicketAction.VoiceMute : TicketAction.VoiceDeafen,
-                Removed = !isRestricted,
-            });
+        observations.Add(observation with { Removed = !isRestricted });
     }
 
     private static void AddRoleChanges(
-        TicketObservation observation,
-        string key,
+        ModerationAuditChange observation,
         JsonElement change,
-        ImmutableArray<TicketObservation>.Builder observations)
+        ImmutableArray<ModerationAuditChange>.Builder observations)
     {
         if (!change.TryGetProperty("new_value", out JsonElement roles))
             return;
 
-        IEnumerable<TicketObservation> roleChanges = roles
+        IEnumerable<ModerationAuditChange> roleChanges = roles
             .EnumerateArray()
-            .Select(role => observation with
-            {
-                Action = TicketAction.Role, RoleId = RequiredId(role, "id"), Removed = string.Equals(key, "$remove", OrdinalIgnoreCase),
-            });
+            .Select(role => observation with { RoleId = RequiredId(role, "id"), });
 
         observations.AddRange(roleChanges);
-    }
-
-    public static ulong RequiredId(JsonElement entry, string field)
-    {
-        var hasField = entry.TryGetProperty(field, out JsonElement value);
-        var isString = hasField && value.ValueKind == JsonValueKind.String;
-        ulong id = 0;
-
-        var hasParsedId = isString && ulong.TryParse(value.GetString(), NumberStyles.None, CultureInfo.InvariantCulture, out id);
-        var hasValidId = hasParsedId && id != 0;
-
-        return !hasValidId
-            ? throw new InvalidDataException($"Audit entry has a missing or invalid {field}.")
-            : id;
     }
 
     private static DateTimeOffset? ReadTimestamp(JsonElement change, string field)

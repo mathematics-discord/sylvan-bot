@@ -3,37 +3,36 @@ using System.Text.RegularExpressions;
 
 namespace SylvanBot.Application.Features.Tickets;
 
-public sealed record TicketDetails
+public sealed partial record TicketDetails
 {
-    private static readonly Regex Permanent = new Regex(
-        @"\A\s*(?:permanent|perm|p)\b[\s,;:]*",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
-        TimeSpan.FromMilliseconds(100));
-
-    private static readonly Regex DurationItem = new Regex(
-        @"\G\s*(?<amount>[+-]?[0-9]+)\s*(?<unit>seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d|weeks?|w|months?|years?|y)(?![\p{L}])[\s,;:]*",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
-        TimeSpan.FromMilliseconds(100));
-
-    public TicketDetails(TicketDurationEdit duration, TicketCommentEdit comment)
+    public TicketDetails(TicketDurationEdit duration, string? comment)
     {
-        if (duration.Value is null || comment.Value is null)
-            throw new BotCommandException("Duration and comment edit choices are required.");
+        if (duration.Value is null)
+            throw new BotCommandException("A duration edit choice is required.");
 
         Duration = duration;
         Comment = comment;
     }
 
     public TicketDurationEdit Duration { get; init; }
-    public TicketCommentEdit Comment { get; private init; }
+    public string? Comment { get; private init; }
     public bool HasDuration => Duration.Value is TicketDurationEdit.Set or TicketDurationEdit.Permanent;
 
-    public long DurationSeconds => Duration.Value switch
+    public long? DurationSeconds => Duration.Value switch
     {
         TicketDurationEdit.Set { Seconds: > 0 } duration => duration.Seconds,
-        TicketDurationEdit.Permanent => long.MaxValue,
+        TicketDurationEdit.Permanent => null,
         _ => throw new BotCommandException("A positive duration is required."),
     };
+
+    [GeneratedRegex(
+        @"\G\s*(?<amount>[+-]?[0-9]+)\s*(?<unit>seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d|weeks?|w|months?|years?|y)(?![\p{L}])[\s,;:]*",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
+        matchTimeoutMilliseconds: 100)]
+    private static partial Regex DurationItem { get; }
+
+    [GeneratedRegex(@"\A\s*(?:permanent|perm|p)\b[\s,;:]*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
+    private static partial Regex Permanent { get; }
 
     public static TicketDetails ParseReply(string text)
     {
@@ -93,9 +92,9 @@ public sealed record TicketDetails
         if (startsWithNumber)
             throw new BotCommandException("Use a duration such as '1 day 8 hours, breaking rules'. Nothing was changed.");
 
-        TicketCommentEdit comment = ReadComment(remainder);
+        var comment = ReadComment(remainder);
 
-        if (offset == 0 && comment.Value is TicketCommentEdit.Keep)
+        if (offset == 0 && comment is null)
             throw new BotCommandException("Supply a duration or a nonblank comment. Nothing was changed.");
 
         return new TicketDetails(offset > 0 ? new TicketDurationEdit.Set(seconds) : new TicketDurationEdit.Keep(), comment);
@@ -107,27 +106,26 @@ public sealed record TicketDetails
 
             return new TicketDetails(
                 new TicketDurationEdit.Keep(),
-                comment is null ? new TicketCommentEdit.Keep() : new TicketCommentEdit.Replace(RequireComment(comment)));
+                comment is null ? null : RequireComment(comment));
 
         TicketDetails details = ParseReply(duration);
 
-        if (!details.HasDuration || details.Comment.Value is not TicketCommentEdit.Keep)
+        if (!details.HasDuration || details.Comment is not null)
             throw new BotCommandException("The duration field must contain only a duration or 'permanent'. Nothing was changed.");
 
-        return details with { Comment = comment is null ? new TicketCommentEdit.Keep() : new TicketCommentEdit.Replace(RequireComment(comment)) };
+        return details with { Comment = comment is null ? null : RequireComment(comment) };
     }
 
-    public bool ChangesDuration(long? currentSeconds) => HasDuration
-                                                         && DurationSeconds != (currentSeconds ?? long.MaxValue);
+    public bool ChangesStoredDuration(long? currentSeconds) => HasDuration && DurationSeconds != currentSeconds;
 
-    public DateTimeOffset Expiry(DateTimeOffset actionTime)
+    public DateTimeOffset? Expiry(DateTimeOffset actionTime)
     {
-        if (!HasDuration || DurationSeconds == long.MaxValue)
-            return DateTimeOffset.MaxValue;
+        if (DurationSeconds is not { } seconds)
+            return null;
 
         try
         {
-            return actionTime.AddSeconds(DurationSeconds);
+            return actionTime.AddSeconds(seconds);
         }
         catch (ArgumentOutOfRangeException exception)
         {
@@ -135,27 +133,19 @@ public sealed record TicketDetails
         }
     }
 
-    public DateTimeOffset TimeoutExpiry(DateTimeOffset actionTime)
-    {
-        DateTimeOffset expiry = Expiry(actionTime);
+    public DateTimeOffset TimeoutExpiry(DateTimeOffset actionTime) =>
+        Expiry(actionTime) ?? throw new BotCommandException("Discord timeouts cannot be permanent. Nothing was changed.");
 
-        if (expiry == DateTimeOffset.MaxValue)
-            throw new BotCommandException("Discord timeouts cannot be permanent. Nothing was changed.");
-
-        return expiry;
-    }
-
-    private static TicketCommentEdit ReadComment(string text) => string.IsNullOrWhiteSpace(text)
-        ? new TicketCommentEdit.Keep()
-        : new TicketCommentEdit.Replace(RequireComment(text));
+    private static string? ReadComment(string text) => string.IsNullOrWhiteSpace(text)
+        ? null
+        : RequireComment(text);
 
     private static string RequireComment(string text)
     {
         var comment = text.Trim();
 
-        if (comment.Length == 0 || comment.Length > Ticket.CommentLimit)
-            throw new BotCommandException($"Comments must contain 1 to {Ticket.CommentLimit:N0} characters. Nothing was changed.");
-
-        return comment;
+        return comment.Length is 0 or > Ticket.CommentLimit
+            ? throw new BotCommandException($"Comments must contain 1 to {Ticket.CommentLimit:N0} characters. Nothing was changed.")
+            : comment;
     }
 }

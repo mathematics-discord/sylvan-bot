@@ -1,4 +1,5 @@
 ﻿using System.Globalization;
+using System.Net;
 using System.Text;
 using Discord.Net;
 using Discord.Rest;
@@ -10,8 +11,6 @@ using SylvanBot.Features.Tickets;
 using static SylvanBot.Features.SylvanMail.SylvanMailRequests;
 
 namespace SylvanBot.Features.SylvanMail;
-
-using DotNext;
 
 public sealed class SylvanMailDiscord(
     DiscordSocketClient client,
@@ -36,13 +35,6 @@ public sealed class SylvanMailDiscord(
 
             throw new BotCommandException("Not relayed: main Sylvan is disconnected.");
     }
-
-    private DiscordSocketClient ClientFor(SylvanMailDestinationKind destination) => destination switch
-    {
-        SylvanMailDestinationKind.MemberDm => mail.Client,
-        SylvanMailDestinationKind.StaffThread => client,
-        _ => throw new ArgumentOutOfRangeException(nameof(destination)),
-    };
 
     public async Task<string> InboundPrefixAsync(ulong guildId, SylvanMailMessage message, CancellationToken ct)
     {
@@ -193,7 +185,7 @@ public sealed class SylvanMailDiscord(
                 continue;
             }
 
-            Optional<TicketMessage> publication = await FindTicketMessageAsync(guild, ticket, ct);
+            DotNext.Optional<TicketMessage> publication = await FindTicketMessageAsync(guild, ticket, ct);
 
             text.Append(
                 CultureInfo.InvariantCulture,
@@ -216,30 +208,6 @@ public sealed class SylvanMailDiscord(
             .Build();
 
         await AcceptedAsync(() => channel.SendMessageAsync(embed: embed, options: Options(ct), allowedMentions: AllowedMentions.None));
-    }
-
-    private static async Task<Optional<TicketMessage>> FindTicketMessageAsync(IGuild guild, Ticket ticket, CancellationToken ct)
-    {
-        IOrderedEnumerable<TicketPublication> publications = ticket.Publications
-            .Where(publication => !publication.Removed)
-            .OrderByDescending(publication => publication.Current);
-
-        foreach (TicketPublication publication in publications)
-
-            try
-            {
-                ITextChannel? channel = await guild.GetTextChannelAsync(publication.ChannelId, options: Options(ct));
-
-                if (channel is not null && await channel.GetMessageAsync(publication.MessageId, options: Options(ct)) is not null)
-                    return new Optional<TicketMessage>(publication.Message());
-            }
-            catch (HttpException exception) when (exception.HttpCode is System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.Forbidden)
-            {
-                // A missing or inaccessible publication does not hide the ticket from the list.
-            }
-
-
-        return Optional<TicketMessage>.None;
     }
 
     public async Task<ulong> SendAttachmentAsync(
@@ -310,10 +278,10 @@ public sealed class SylvanMailDiscord(
         }
     }
 
-    public async Task<Optional<ulong>> ReportAsync(
+    public async Task<DotNext.Optional<ulong>> ReportAsync(
         SylvanMailMessage source,
-        Optional<ulong> threadId,
-        Optional<ulong> receiptId,
+        DotNext.Optional<ulong> threadId,
+        DotNext.Optional<ulong> receiptId,
         string detail,
         CancellationToken ct)
     {
@@ -375,7 +343,7 @@ public sealed class SylvanMailDiscord(
                         allowedMentions: AllowedMentions.None,
                         messageReference: reference));
 
-                receiptId = new Optional<ulong>(sent.Id);
+                receiptId = new DotNext.Optional<ulong>(sent.Id);
             }
         }
         catch (Exception exception)
@@ -386,7 +354,7 @@ public sealed class SylvanMailDiscord(
         return receiptId;
     }
 
-    public async Task<Optional<ulong>> AcknowledgeAsync(SylvanMailMessage source, bool first, CancellationToken ct)
+    public async Task<DotNext.Optional<ulong>> AcknowledgeAsync(SylvanMailMessage source, bool first, CancellationToken ct)
     {
         try
         {
@@ -411,7 +379,7 @@ public sealed class SylvanMailDiscord(
                     allowedMentions: AllowedMentions.None,
                     messageReference: reference));
 
-            return new Optional<ulong>(sent.Id);
+            return new DotNext.Optional<ulong>(sent.Id);
         }
         catch (Exception exception)
         {
@@ -420,4 +388,35 @@ public sealed class SylvanMailDiscord(
             return default;
         }
     }
+
+    private static async Task<DotNext.Optional<TicketMessage>> FindTicketMessageAsync(IGuild guild, Ticket ticket, CancellationToken ct)
+    {
+        IOrderedEnumerable<TicketPublication> publications = ticket.Publications
+            .Where(publication => !publication.Removed)
+            .OrderByDescending(publication => publication.Current);
+
+        foreach (TicketPublication publication in publications)
+
+            try
+            {
+                ITextChannel? channel = await guild.GetTextChannelAsync(publication.ChannelId, options: Options(ct));
+
+                if (channel is not null && await channel.GetMessageAsync(publication.MessageId, options: Options(ct)) is not null)
+                    return new DotNext.Optional<TicketMessage>(publication.Message());
+            }
+            catch (HttpException exception) when (exception.HttpCode is HttpStatusCode.NotFound or HttpStatusCode.Forbidden)
+            {
+                // A missing or inaccessible publication does not hide the ticket from the list.
+            }
+
+
+        return DotNext.Optional<TicketMessage>.None;
+    }
+
+    private DiscordSocketClient ClientFor(SylvanMailDestinationKind destination) => destination switch
+    {
+        SylvanMailDestinationKind.MemberDm => mail.Client,
+        SylvanMailDestinationKind.StaffThread => client,
+        _ => throw new ArgumentOutOfRangeException(nameof(destination)),
+    };
 }
