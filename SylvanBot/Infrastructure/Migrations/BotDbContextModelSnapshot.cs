@@ -13,7 +13,7 @@ namespace SylvanBot.Infrastructure.Migrations
     [DbContext(typeof(BotDbContext))]
     partial class BotDbContextModelSnapshot : ModelSnapshot
     {
-        public override string LastMigrationId => "20261128010550_AddAutomodRuleDisabledStatus";
+        public override string LastMigrationId => "20261128041105_AddRankedRps";
 
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
@@ -485,6 +485,91 @@ namespace SylvanBot.Infrastructure.Migrations
                     b.HasKey("GuildId", "MessageId", "EmojiKey");
 
                     b.ToTable("RoleReactions", (string)null);
+                });
+
+            modelBuilder.Entity("SylvanBot.Application.Features.Rps.RpsMatch", b =>
+                {
+                    b.Property<long>("Id")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("CardClosed")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("ChallengerBefore")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("ChallengerId")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("ChallengerMove")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ChallengerName")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int>("Change")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("ChannelId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("GuildId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("MessageId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset?>("NextSearchAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("OpeningRating")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("OpponentBefore")
+                        .HasColumnType("integer");
+
+                    b.Property<long?>("OpponentId")
+                        .HasColumnType("bigint");
+
+                    b.Property<int?>("OpponentMove")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("OpponentName")
+                        .HasColumnType("text");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CardClosed", "Status", "ExpiresAt");
+
+                    b.HasIndex("GuildId", "ChallengerId", "Status");
+
+                    b.ToTable("rps_matches");
+                });
+
+            modelBuilder.Entity("SylvanBot.Application.Features.Rps.RpsPlayer", b =>
+                {
+                    b.Property<long>("GuildId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("UserId")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("Games")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Rating")
+                        .HasColumnType("integer");
+
+                    b.HasKey("GuildId", "UserId");
+
+                    b.ToTable("rps_players");
                 });
 
             modelBuilder.Entity("SylvanBot.Application.Features.SealHunts.SealDestination", b =>
