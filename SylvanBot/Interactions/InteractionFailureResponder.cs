@@ -11,7 +11,6 @@ internal static class InteractionFailureResponder
         if (!interaction.HasResponded)
         {
             await interaction.RespondAsync(text: message, ephemeral: true, allowedMentions: AllowedMentions.None);
-
             return;
         }
 
@@ -24,7 +23,6 @@ internal static class InteractionFailureResponder
         catch (HttpException ex) when (ex.DiscordCode == DiscordErrorCode.UnknownMessage)
         {
             await interaction.FollowupAsync(text: message, ephemeral: true, allowedMentions: AllowedMentions.None);
-
             return;
         }
 
@@ -81,13 +79,9 @@ internal static class InteractionFailureResponder
                 message = refusal.Message;
 
                 if (refusal.InnerException is not null)
-
                     interactionLogger.Warning(exception: refusal, "Command operation failed");
-
                 else
-
                     interactionLogger.Information("Command refused: {Reason}", propertyValue: message);
-
 
                 break;
             case OperationCanceledException:
