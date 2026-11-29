@@ -2,6 +2,7 @@
 using SylvanBot.Features.Activity;
 using SylvanBot.Features.Announcements;
 using SylvanBot.Application.Features.MessageCache;
+using SylvanBot.Application.Features.Rps;
 using SylvanBot.Application.Features.SylvanMail;
 using SylvanBot.Application.Infrastructure.Data;
 using SylvanBot.Features.EmojiYoink;
@@ -13,6 +14,7 @@ using SylvanBot.Features.SealHunts;
 using SylvanBot.Features.RoleColours;
 using SylvanBot.Features.RolePersistence;
 using SylvanBot.Features.RoleReactions;
+using SylvanBot.Features.Rps;
 using SylvanBot.Features.SylvanMail;
 using SylvanBot.Features.Tickets;
 using SylvanBot.Features.WorkingHours;
@@ -41,6 +43,9 @@ public static class DependencyInjection
 
         private void AddFeatures(IConfiguration configuration)
         {
+            services.AddSingleton<RpsGames>();
+            services.AddHostedService<RpsExpiryWorker>();
+
             services.AddSingleton<SealHuntWorker>();
             services.AddHostedService(sp => sp.GetRequiredService<SealHuntWorker>());
 
