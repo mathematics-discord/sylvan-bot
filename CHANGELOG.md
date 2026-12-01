@@ -2,6 +2,10 @@
 
 Release notes are curated by hand with [Changie](https://changie.dev/).
 
+# v1.4.1 - 2026-12-01
+## Moderation
+### Added
+- <@&1522665207225127034> and above with access to ModMail can see new tickets in a member’s existing conversation. Sylvan forwards the original ticket message as soon as it is posted in the tickets channel and reopens archived posts that are unlocked.
 # v1.4.0 - 2026-11-28
 ## Moderation
 ### Changed
