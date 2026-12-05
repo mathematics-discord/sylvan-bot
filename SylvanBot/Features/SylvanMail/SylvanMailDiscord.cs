@@ -268,9 +268,7 @@ public sealed class SylvanMailDiscord(
                 count = await source.ReadAsync(buffer: buffer, cancellationToken: ct);
             }
 
-            return destination.Length != attachment.Size
-                ? throw new BotCommandException("Not relayed: an attachment download was incomplete or its size changed.")
-                : destination.ToArray();
+            return destination.ToArray();
         }
         catch (HttpRequestException ex)
         {
