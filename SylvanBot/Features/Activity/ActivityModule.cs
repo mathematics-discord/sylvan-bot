@@ -1,3 +1,4 @@
+using Discord.Net;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using SylvanBot.Application.Features.Activity;
@@ -31,31 +32,33 @@ public sealed class ActivityModule(ActivityService activity, IHostApplicationLif
                 if (!optedOut && member is not { OptedOut: true })
                     return;
 
-                member ??= new ActivityMember { GuildId = Context.Guild.Id, UserId = Context.User.Id };
-
-                if (db.Entry(member).State == EntityState.Detached)
-                    db.ActivityMembers.Add(member);
-
-                member.Xp = 0;
-                member.OptedOut = optedOut;
-                member.ResetAt = DateTimeOffset.UtcNow;
                 await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(ct);
 
+                if (member is null)
+                    await ActivityService.AddMemberAsync(db, Context.Guild.Id, Context.User.Id, 0m, ct);
+
+                DateTimeOffset now = DateTimeOffset.UtcNow;
+
+                await db.ActivityMembers
+                    .Where(row => row.GuildId == Context.Guild.Id && row.UserId == Context.User.Id)
+                    .ExecuteUpdateAsync(
+                        update => update
+                            .SetProperty(row => row.Xp, 0m)
+                            .SetProperty(row => row.OptedOut, optedOut)
+                            .SetProperty(row => row.ResetAt, now),
+                        ct);
+
                 await db.ActivityAwards
-                    .Where(row => row.GuildId == member.GuildId && row.UserId == member.UserId)
+                    .Where(row => row.GuildId == Context.Guild.Id && row.UserId == Context.User.Id)
                     .ExecuteDeleteAsync(ct);
 
-                await db.SaveChangesAsync(ct);
                 await transaction.CommitAsync(ct);
-
-                ActivitySettings settings = await db.ActivitySettings.FindAsync([Context.Guild.Id], ct) ?? new ActivitySettings();
 
                 try
                 {
-                    await ActivityService.ReconcileAsync(Context.Guild, member, settings, ct);
-                    await db.SaveChangesAsync(ct);
+                    await activity.ReconcileScoreAsync(db, Context.Guild, Context.User.Id, ct);
                 }
-                catch (Discord.Net.HttpException)
+                catch (HttpException)
                 {
                     response += " Discord refused activity-role removal. Your progress is still zero; run /activity optout to retry.";
                 }

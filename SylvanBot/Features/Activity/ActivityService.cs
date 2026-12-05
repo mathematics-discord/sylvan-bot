@@ -1,14 +1,29 @@
 ﻿using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+using Npgsql;
 using SylvanBot.Application.Features.Activity;
 using SylvanBot.Application.Infrastructure.Data;
 using SylvanBot.Features.RoleReactions;
 
 namespace SylvanBot.Features.Activity;
 
-public sealed class ActivityService(IDbContextFactory<BotDbContext> contexts)
+[UsedImplicitly]
+public sealed class ActivityService(IDbContextFactory<BotDbContext> contexts, DiscordSocketClient client)
 {
     private readonly ConcurrentDictionary<ulong, SemaphoreSlim> _gates = new ConcurrentDictionary<ulong, SemaphoreSlim>();
+
+    public static decimal Award(decimal weight, decimal recent, long cap) => cap == 0 ? weight : Math.Min(weight, Math.Max(0, cap - recent));
+
+    public static decimal ResolveWeight(IReadOnlyDictionary<ulong, decimal> weights, ulong channelId, ulong parentId, ulong? categoryId)
+    {
+        if (weights.TryGetValue(channelId, out var weight)
+            || weights.TryGetValue(parentId, out weight)
+            || categoryId.HasValue && weights.TryGetValue(categoryId.Value, out weight))
+            return weight;
+
+        return 1m;
+    }
 
     public async Task RunAsync(ulong guildId, Func<BotDbContext, Task> action, CancellationToken ct)
     {
@@ -26,20 +41,43 @@ public sealed class ActivityService(IDbContextFactory<BotDbContext> contexts)
         }
     }
 
-    public static decimal Award(decimal weight, decimal recent, long cap) => cap == 0 ? weight : Math.Min(weight, Math.Max(0, cap - recent));
-
-    public static decimal ResolveWeight(IReadOnlyDictionary<ulong, decimal> weights, ulong channelId, ulong parentId, ulong? categoryId)
+    public async Task<decimal> GetScoreAsync(ulong guildId, ulong userId, CancellationToken ct)
     {
-        if (weights.TryGetValue(channelId, out var weight))
-            return weight;
+        await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
 
-        if (weights.TryGetValue(parentId, out weight))
-            return weight;
+        return await db.ActivityMembers
+            .Where(row => row.GuildId == guildId && row.UserId == userId)
+            .Select(row => row.Xp)
+            .SingleOrDefaultAsync(ct);
+    }
 
-        if (categoryId.HasValue && weights.TryGetValue(categoryId.Value, out weight))
-            return weight;
+    public async Task SetScoreAsync(SocketGuild guild, ulong userId, long value, CancellationToken ct)
+    {
+        await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
 
-        return 1m;
+        IQueryable<ActivityMember> member = db.ActivityMembers
+            .Where(row => row.GuildId == guild.Id && row.UserId == userId);
+
+        var exists = await member.AnyAsync(ct);
+
+        if (exists || !await AddMemberAsync(db, guild.Id, userId, value, ct))
+        {
+            var updated = await member
+                .Where(row => !row.OptedOut || value == 0)
+                .ExecuteUpdateAsync(update => update.SetProperty(row => row.Xp, value), ct);
+
+            if (updated == 0)
+                throw new BotCommandException("This user has opted out of activity XP. Their score must stay at zero.");
+        }
+
+        try
+        {
+            await ReconcileScoreAsync(db, guild, userId, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            throw new BotCommandException("XP was saved, but the activity roles could not be updated.", ex);
+        }
     }
 
     public async Task ObserveAsync(SocketUserMessage message, CancellationToken ct)
@@ -88,43 +126,112 @@ public sealed class ActivityService(IDbContextFactory<BotDbContext> contexts)
 
                 var xp = Award(weight, recent, settings.MaxDaily);
 
-                if (db.Entry(member).State == EntityState.Detached)
-                    db.ActivityMembers.Add(member);
+                var newMember = db.Entry(member).State == EntityState.Detached;
 
-                if (xp > 0)
+                if (newMember || xp > 0)
                 {
-                    member.Xp += xp;
+                    await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(ct);
 
-                    RecordAward(db, member, message.Id, now, xp);
+                    if (newMember)
+                        await AddMemberAsync(db, channel.Guild.Id, member.UserId, 0m, ct);
+
+                    if (xp > 0)
+                    {
+                        await db.ActivityMembers
+                            .Where(row => row.GuildId == channel.Guild.Id && row.UserId == member.UserId)
+                            .ExecuteUpdateAsync(update => update.SetProperty(row => row.Xp, row => row.Xp + xp), ct);
+
+                        RecordAward(db, member, message.Id, now, xp);
+                        await db.SaveChangesAsync(ct);
+                    }
+
+                    await transaction.CommitAsync(ct);
                 }
 
-                await db.SaveChangesAsync(ct);
-                await ReconcileAsync(channel.Guild, member, settings, ct);
-                await db.SaveChangesAsync(ct);
+                await ReconcileScoreAsync(db, channel.Guild, member.UserId, ct, useCachedUser: true);
             },
             ct);
     }
 
-    public static async Task ReconcileAsync(SocketGuild guild, ActivityMember member, ActivitySettings settings, CancellationToken ct)
+    internal static async Task<bool> AddMemberAsync(BotDbContext db, ulong guildId, ulong userId, decimal xp, CancellationToken ct)
     {
-        IGuildUser? user = await ((IGuild)guild).GetUserAsync(member.UserId, options: new RequestOptions { CancelToken = ct });
+        ActivityMember member = new ActivityMember { GuildId = guildId, UserId = userId, Xp = xp };
+        db.ActivityMembers.Add(member);
 
-        if (user is null)
-            return;
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            return true;
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException
+                                           {
+                                               SqlState: PostgresErrorCodes.UniqueViolation,
+                                               ConstraintName: "PK_activity_members",
+                                           })
+        {
+            // Another writer created this member first. Use its row for the update.
+            db.Entry(member).State = EntityState.Detached;
+            return false;
+        }
+    }
 
-        ulong desired = 0;
+    internal async Task ReconcileScoreAsync(BotDbContext db, SocketGuild guild, ulong userId, CancellationToken ct, bool useCachedUser = false)
+    {
+        ActivitySettings settings = await db.ActivitySettings.FindAsync([guild.Id], ct) ?? new ActivitySettings();
 
-        if (!member.OptedOut && settings.Role1Id != 0)
+        IQueryable<ActivityMember> memberQuery = db.ActivityMembers
+            .AsNoTracking()
+            .Where(row => row.GuildId == guild.Id && row.UserId == userId);
 
-            if (member.Xp >= settings.Role1Score)
+        ActivityMember member = await memberQuery.SingleAsync(ct);
 
-                desired = settings.Role1Id;
+        while (true)
+        {
+            var desired = DesiredRole(member, settings);
 
-            else if (member.Xp >= settings.Role2Score)
+            if (desired == 0 && settings.Role1Id == 0 && member.AssignedRoleId == 0)
+                return;
 
-                desired = settings.Role2Id;
+            IGuildUser? user = useCachedUser && desired == member.AssignedRoleId ? guild.GetUser(userId) : null;
+            user ??= await client.Rest.GetGuildUserAsync(guild.Id, userId, new RequestOptions { CancelToken = ct });
 
+            if (user is null)
+                return;
 
+            await ApplyRoleAsync(guild, user, member, settings, desired, ct);
+
+            await memberQuery
+                .Where(row => row.AssignedRoleId != desired)
+                .ExecuteUpdateAsync(update => update.SetProperty(row => row.AssignedRoleId, desired), ct);
+
+            member = await memberQuery.SingleAsync(ct);
+
+            if (DesiredRole(member, settings) == desired)
+                return;
+
+            useCachedUser = false;
+        }
+    }
+
+    private static ulong DesiredRole(ActivityMember member, ActivitySettings settings)
+    {
+        if (member.OptedOut || settings.Role1Id == 0)
+            return 0;
+
+        if (member.Xp >= settings.Role1Score)
+            return settings.Role1Id;
+
+        return member.Xp >= settings.Role2Score ? settings.Role2Id : 0;
+    }
+
+    private static async Task ApplyRoleAsync(
+        SocketGuild guild,
+        IGuildUser user,
+        ActivityMember member,
+        ActivitySettings settings,
+        ulong desired,
+        CancellationToken ct)
+    {
         RequestOptions options = new RequestOptions { CancelToken = ct, AuditLogReason = "Activity XP role update" };
 
         if (desired != 0 && !user.RoleIds.Contains(desired))
@@ -147,8 +254,6 @@ public sealed class ActivityService(IDbContextFactory<BotDbContext> contexts)
 
         if (remove.Length > 0)
             await user.RemoveRolesAsync(remove, options);
-
-        member.AssignedRoleId = desired;
     }
 
     private static void RecordAward(BotDbContext db, ActivityMember member, ulong messageId, DateTimeOffset awardedAt, decimal xp)
