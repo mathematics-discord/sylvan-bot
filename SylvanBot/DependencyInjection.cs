@@ -28,20 +28,25 @@ public static class DependencyInjection
 {
     extension(IServiceCollection services)
     {
-        public void AddSylvanBot(IConfiguration configuration)
+        public void AddSylvanBot(IConfiguration configuration, IHostEnvironment environment)
         {
             services.AddHostedService<DatabaseMigrationHostedService>();
 
             services.AddSingleton(TimeProvider.System);
             services.AddPersistence(configuration);
             services.AddDiscord(configuration);
-            services.AddFeatures(configuration);
+            IConfigurationSection mail = configuration.GetSection(SylvanMailOptions.SectionName);
+            bool enableMail = !environment.IsStaging()
+                              || !string.IsNullOrWhiteSpace(mail[nameof(SylvanMailOptions.Token)])
+                              || !string.IsNullOrWhiteSpace(mail[nameof(SylvanMailOptions.BotId)]);
+            services.AddFeatures(configuration, enableMail);
             // Stop gateway admission before stopping feature consumers (host shutdown is reverse registration order).
             services.AddHostedService<DiscordBotHostedService>();
-            services.AddHostedService<SylvanMailHostedService>();
+            if (enableMail)
+                services.AddHostedService<SylvanMailHostedService>();
         }
 
-        private void AddFeatures(IConfiguration configuration)
+        private void AddFeatures(IConfiguration configuration, bool enableMail)
         {
             services.AddSingleton<RpsGames>();
             services.AddHostedService<RpsExpiryWorker>();
@@ -64,12 +69,14 @@ public static class DependencyInjection
             services.AddSingleton<AutomodGatewayHandler>();
             services.AddSingleton<IDiscordGatewayHandler>(sp => sp.GetRequiredService<AutomodGatewayHandler>());
 
-            services
-                .AddOptions<SylvanMailOptions>()
-                .Bind(configuration.GetSection(SylvanMailOptions.SectionName))
-                .Validate(options => !string.IsNullOrWhiteSpace(options.Token), "SylvanMail token is required.")
-                .Validate(options => options.BotId != 0, "SylvanMail bot ID is required.")
-                .ValidateOnStart();
+            if (enableMail)
+            {
+                services.AddOptions<SylvanMailOptions>()
+                    .Bind(configuration.GetSection(SylvanMailOptions.SectionName))
+                    .Validate(options => !string.IsNullOrWhiteSpace(options.Token), "SylvanMail token is required.")
+                    .Validate(options => options.BotId != 0, "SylvanMail bot ID is required.")
+                    .ValidateOnStart();
+            }
 
             services.AddSingleton<SylvanMailClient>();
 
@@ -97,9 +104,12 @@ public static class DependencyInjection
             services.AddSingleton<SylvanMailDraftWorkflow>();
             services.AddSingleton<SylvanMailConversations>();
             services.AddSingleton<SylvanMailWorkflow>();
-            services.AddSingleton<SylvanMailGatewayHandler>();
-            services.AddSingleton<IDiscordGatewayHandler>(sp => sp.GetRequiredService<SylvanMailGatewayHandler>());
-            services.AddHostedService(sp => sp.GetRequiredService<SylvanMailGatewayHandler>());
+            if (enableMail)
+            {
+                services.AddSingleton<SylvanMailGatewayHandler>();
+                services.AddSingleton<IDiscordGatewayHandler>(sp => sp.GetRequiredService<SylvanMailGatewayHandler>());
+                services.AddHostedService(sp => sp.GetRequiredService<SylvanMailGatewayHandler>());
+            }
 
             services.AddWorkingHours();
 
