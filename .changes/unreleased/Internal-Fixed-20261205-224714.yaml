@@ -1,0 +1,4 @@
+component: Internal
+kind: Fixed
+body: Moderators can reopen their own ticket edit form immediately. Other moderators see who is editing the ticket and when it unlocks, or whether a save is in progress.
+time: 2026-12-05T22:47:14Z
