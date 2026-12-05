@@ -38,6 +38,19 @@ public sealed class RpsTests
         RpsRules.RatingChange(before, opponent, score).ShouldBe(change);
 
     [Test]
+    public void SelfPlayRecordsTheSecondMoveWithoutChangingRankedStats()
+    {
+        RpsMatch match = new RpsMatch { ChallengerId = 1, ChallengerName = "Ada", ChallengerMove = Move.Paper };
+        RpsPlayer player = new RpsPlayer { UserId = 1, Rating = 1400, Games = 20 };
+        match.Score(player, player, "Ada", Move.Gun);
+
+        match.OpponentMove.ShouldBe(Move.Gun);
+        match.OpponentId.ShouldBe(player.UserId);
+        (match.ChallengerBefore, match.OpponentBefore, match.Change).ShouldBe((1400, 1400, 0));
+        (player.Rating, player.Games).ShouldBe((1400, 20));
+    }
+
+    [Test]
     public void ChallengerPlayingOtherGamesAfterOpeningSettlesFromCurrentRating()
     {
         RpsMatch match = new RpsMatch { ChallengerName = "Ada", ChallengerMove = Move.Paper, OpeningRating = 1200 };

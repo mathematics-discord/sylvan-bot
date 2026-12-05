@@ -127,7 +127,7 @@ public sealed class RpsGames(IDbContextFactory<BotDbContext> contexts)
 
                 var claimed = await card
                     .Where(match => match.Status == MatchStatus.Open && match.ExpiresAt > DateTimeOffset.UtcNow)
-                    .Where(match => playing ? match.ChallengerId != userId : match.ChallengerId == userId)
+                    .Where(match => playing || match.ChallengerId == userId)
                     .ExecuteUpdateAsync(
                         update => update
                             .SetProperty(match => match.Status, status)
@@ -146,7 +146,6 @@ public sealed class RpsGames(IDbContextFactory<BotDbContext> contexts)
                             MatchStatus.Cancelled => "This challenge was cancelled.",
                             MatchStatus.Expired => "This challenge has expired.",
                             _ when match.ExpiresAt <= DateTimeOffset.UtcNow => "This challenge has expired.",
-                            _ when playing => "You cannot play your own challenge.",
                             _ => "Only the challenger can cancel.",
                         });
                 }

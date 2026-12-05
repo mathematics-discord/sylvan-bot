@@ -35,6 +35,9 @@ public sealed class RpsMatch
         OpponentMove = move;
         ChallengerBefore = challenger.Rating;
         OpponentBefore = opponent.Rating;
+        if (challenger.UserId == opponent.UserId)
+            return;
+
         Change = RpsRules.RatingChange(ChallengerBefore, OpponentBefore, RpsRules.Compare(ChallengerMove, move).Score);
         challenger.Rating += Change;
         opponent.Rating -= Change;
