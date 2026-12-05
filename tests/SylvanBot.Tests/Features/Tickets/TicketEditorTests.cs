@@ -22,6 +22,24 @@ public sealed class TicketEditorTests
     }
 
     [Test]
+    public async Task OwnerCanReclaimTheirEditorButOthersCannot()
+    {
+        Clock clock = new Clock();
+        TicketEditors editors = new TicketEditors(clock);
+        await editors.OpenAsync(1, 10, 2, 100, () => Task.CompletedTask);
+        await editors.OpenAsync(1, 10, 2, 101, () => Task.CompletedTask);
+
+        BotCommandException refusal = await Should.ThrowAsync<BotCommandException>(
+            () => editors.OpenAsync(1, 10, 3, 102, () => Task.CompletedTask));
+        refusal.Message.ShouldContain("<@2>");
+        refusal.Message.ShouldContain($"<t:{clock.Now.AddMinutes(15).ToUnixTimeSeconds()}:R>");
+
+        await Should.ThrowAsync<BotCommandException>(() => editors.SubmitAsync(1, 10, 2, 100, () => Task.CompletedTask));
+        await editors.SubmitAsync(1, 10, 2, 101, () => Task.CompletedTask);
+        await editors.OpenAsync(1, 10, 3, 103, () => Task.CompletedTask);
+    }
+
+    [Test]
     public async Task FailedInteractionReleasesTheEditor()
     {
         TicketEditors editors = new TicketEditors(TimeProvider.System);
