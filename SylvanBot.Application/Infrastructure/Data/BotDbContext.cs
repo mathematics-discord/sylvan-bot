@@ -8,6 +8,7 @@ using SylvanBot.Application.Features.Moderation;
 using SylvanBot.Application.Features.RoleColours;
 using SylvanBot.Application.Features.RolePersistence;
 using SylvanBot.Application.Features.RoleReactions;
+using SylvanBot.Application.Features.Rps;
 using SylvanBot.Application.Features.SealHunts;
 using SylvanBot.Application.Features.SylvanMail;
 using SylvanBot.Application.Features.Tickets;
@@ -67,6 +68,9 @@ public sealed class BotDbContext(DbContextOptions<BotDbContext> options) : DbCon
 
     public DbSet<PendingRole> PendingRoles => Set<PendingRole>();
 
+    public DbSet<RpsMatch> RpsMatches => Set<RpsMatch>();
+    public DbSet<RpsPlayer> RpsPlayers => Set<RpsPlayer>();
+
     public DbSet<SealHunt> SealHunts => Set<SealHunt>();
 
     public DbSet<SealDestination> SealDestinations => Set<SealDestination>();
@@ -79,6 +83,12 @@ public sealed class BotDbContext(DbContextOptions<BotDbContext> options) : DbCon
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<RpsMatch>()
+            .HasIndex(match => new { match.GuildId, match.ChallengerId, match.Status });
+
+        modelBuilder.Entity<RpsMatch>()
+            .HasIndex(match => new { match.CardClosed, match.Status, match.ExpiresAt });
+
         modelBuilder.Entity<SealHunt>()
             .HasKey(hunt => hunt.GuildId)
             .HasName("seal_hunts_pkey");
