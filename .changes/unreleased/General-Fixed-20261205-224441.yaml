@@ -1,4 +1,0 @@
-component: General
-kind: Fixed
-body: Fixed a bug that prevented some images sent to ModMail by DM from reaching the staff thread.
-time: 2026-12-05T22:44:41Z

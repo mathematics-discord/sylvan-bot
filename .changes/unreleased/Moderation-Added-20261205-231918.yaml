@@ -1,7 +1,0 @@
-component: Moderation
-kind: Added
-body: >-
-  <@&1328097118644338779> and above can use `/smod activity view` to see a member’s activity XP
-  and `/smod activity set` to set their score and update their activity roles.
-  Replies are private by default. Set `ephemeral` to `False` to show the score in the channel.
-time: 2026-12-05T23:19:18Z
