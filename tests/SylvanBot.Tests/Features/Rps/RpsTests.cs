@@ -15,26 +15,26 @@ public sealed class RpsTests
     [TestCase(Move.Gun, Move.Rock, Move.Fire, Move.Scissors, Move.Human)]
     public void WinningPairsHaveTheSameExplanationInEitherOrientation(Move winner, params Move[] beaten)
     {
-        RpsRules.Compare(winner, winner).ShouldBe((0.5, $"Both chose {winner}."));
+        RpsRules.Compare(winner, winner).ShouldBe((1, $"Both chose {winner}."));
         foreach (Move loser in beaten)
         {
             var (score, reason) = RpsRules.Compare(winner, loser);
-            score.ShouldBe(1);
+            score.ShouldBe(2);
             reason.ShouldStartWith(winner.ToString());
-            RpsRules.Compare(loser, winner).ShouldBe((0d, reason));
+            RpsRules.Compare(loser, winner).ShouldBe((0, reason));
         }
     }
 
     [TestCase(Move.Human, Move.Gun, 0, "Gun shoots Human.")]
-    [TestCase(Move.Paper, Move.Gun, 1, "Paper outlaws Gun.")]
-    public void KnownMatchups(Move challenger, Move opponent, double score, string explanation) =>
+    [TestCase(Move.Paper, Move.Gun, 2, "Paper outlaws Gun.")]
+    public void KnownMatchups(Move challenger, Move opponent, int score, string explanation) =>
         RpsRules.Compare(challenger, opponent).ShouldBe((score, explanation));
 
-    [TestCase(1200, 1200, 1, 12)]
+    [TestCase(1200, 1200, 2, 12)]
     [TestCase(1200, 1200, 0, -12)]
-    [TestCase(1400, 1200, 0.5, -6)]
-    [TestCase(1200, 1400, 0.5, 6)]
-    public void EloUsesExpectedScore(int before, int opponent, double score, int change) =>
+    [TestCase(1400, 1200, 1, -6)]
+    [TestCase(1200, 1400, 1, 6)]
+    public void EloUsesExpectedScore(int before, int opponent, int score, int change) =>
         RpsRules.RatingChange(before, opponent, score).ShouldBe(change);
 
     [Test]

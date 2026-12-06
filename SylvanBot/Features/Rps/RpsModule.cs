@@ -1,4 +1,5 @@
 ﻿using System.Globalization;
+using System.Collections.Concurrent;
 using System.Net;
 using System.Text;
 using Discord.Net;
@@ -12,19 +13,34 @@ namespace SylvanBot.Features.Rps;
 [UsedImplicitly]
 public sealed class RpsModule(RpsGames games, IHostApplicationLifetime lifetime, ILogger logger) : SlashCommandBase
 {
+    private static readonly ConcurrentDictionary<ulong, byte> OpenPickers = new ConcurrentDictionary<ulong, byte>();
     private static readonly string[] MoveEmoji = ["🪨", "🔥", "✂️", "🧍", "🧽", "📄", "💨", "💧", "🔫"];
     private CancellationToken Stopping => lifetime.ApplicationStopping;
     private string DisplayName => ((IGuildUser)Context.User).DisplayName;
 
-    [SlashCommand("challenge", "Pick a secret move and open a ten-minute challenge.")]
-    public Task ChallengeAsync() =>
-        RespondAsync("Choose your move to publish a ranked challenge.", components: MoveButtons("rps:pick").Build(), ephemeral: true);
+    [SlashCommand("challenge", "Offer a move and open a ten-minute challenge.")]
+    public Task ChallengeAsync()
+    {
+        var pickerId = Context.Interaction.Id;
+        OpenPickers.TryAdd(pickerId, 0);
+        return RespondAsync("Choose the move to show on your challenge card.", components: MoveButtons($"rps:pick:{pickerId}").Build(), ephemeral: true);
+    }
 
-    [ComponentInteraction("rps:pick:*", ignoreGroupNames: true)]
-    public async Task PickAsync(Move move)
+    [ComponentInteraction("rps:pick:*:*", ignoreGroupNames: true)]
+    public async Task PickAsync(ulong pickerId, Move move)
     {
         SocketMessageComponent click = (SocketMessageComponent)Context.Interaction;
-        await click.DeferAsync();
+        if (!OpenPickers.TryRemove(pickerId, out _))
+        {
+            await click.RespondAsync("A choice has already been selected.", ephemeral: true);
+            return;
+        }
+
+        await click.UpdateAsync(message =>
+        {
+            message.Content = $"{move} locked in.";
+            message.Components = new ComponentBuilder().Build();
+        });
 
         RpsMatch match = await games.OpenAsync(
             id: click.Message.Id,
@@ -36,19 +52,15 @@ public sealed class RpsModule(RpsGames games, IHostApplicationLifetime lifetime,
             submittedAt: click.CreatedAt,
             ct: Stopping);
 
-        ComponentBuilder controls = MoveButtons($"rps:play:{match.Id}")
-            .WithButton("Cancel", CancelId(match.Id), ButtonStyle.Danger, row: 3);
-
         IUserMessage post;
 
         try
         {
             post = await Context.Channel.SendMessageAsync(
-                $"**{Format.Sanitize(match.ChallengerName)}** ({match.OpeningRating} Elo) challenges you to RPS-9!\n"
-                + $"Choose a move before <t:{match.ExpiresAt.ToUnixTimeSeconds()}:R>.",
                 options: new RequestOptions { RetryMode = RetryMode.RetryRatelimit, CancelToken = Stopping },
                 allowedMentions: AllowedMentions.None,
-                components: controls.Build());
+                components: ChallengeCard(match),
+                flags: MessageFlags.ComponentsV2);
         }
         catch (HttpException ex) when ((int)ex.HttpCode is >= 400 and < 500 && ex.HttpCode != HttpStatusCode.RequestTimeout)
         {
@@ -70,12 +82,6 @@ public sealed class RpsModule(RpsGames games, IHostApplicationLifetime lifetime,
         {
             logger.Warning(ex, "Published RPS challenge {MatchId} as {MessageId}; will recover the card", match.Id, post.Id);
         }
-
-        await ModifyOriginalResponseAsync(message =>
-        {
-            message.Content = $"{move} locked in.";
-            message.Components = new ComponentBuilder().Build();
-        });
     }
 
     [ComponentInteraction("rps:play:*:*", ignoreGroupNames: true)]
@@ -84,17 +90,17 @@ public sealed class RpsModule(RpsGames games, IHostApplicationLifetime lifetime,
     [ComponentInteraction("rps:cancel:*", ignoreGroupNames: true)]
     public Task CancelAsync(ulong id) => RespondToCardAsync(id, default);
 
-    [SlashCommand("elo", "Show your guild rating privately.")]
+    [SlashCommand("elo", "Show your overall rating privately.")]
     public Task EloAsync() => ShowRatingAsync(ephemeral: true);
 
-    [SlashCommand("share", "Publish your guild rating in this channel.")]
+    [SlashCommand("share", "Publish your overall rating in this channel.")]
     public Task ShareAsync() => ShowRatingAsync(ephemeral: false);
 
-    [SlashCommand("leaderboard", "Show guild rankings for players with at least five games.")]
+    [SlashCommand("leaderboard", "Show global rankings for players with at least five games.")]
     public async Task LeaderboardAsync()
     {
         await DeferAsync(ephemeral: true);
-        IReadOnlyList<RpsPlayer> players = await games.LeaderboardAsync(Context.Guild.Id, Stopping);
+        IReadOnlyList<RpsPlayer> players = await games.LeaderboardAsync(Stopping);
 
         if (players.Count == 0)
         {
@@ -119,48 +125,103 @@ public sealed class RpsModule(RpsGames games, IHostApplicationLifetime lifetime,
 
     internal static string CancelId(ulong id) => $"rps:cancel:{id}";
 
+    private static MessageComponent ChallengeCard(RpsMatch match)
+    {
+        ContainerBuilder card = new ContainerBuilder()
+            .WithAccentColor(new Color(16744512))
+            .WithTextDisplay($"## <@{match.ChallengerId}> has issued a challenge\n"
+                             + $"They have offered {MoveEmoji[(int)match.ChallengerMove]} **{match.ChallengerMove}**. How shall you respond?\n"
+                             + $"-# {match.OpeningRating} Elo · Sylvan plays if unanswered <t:{match.ExpiresAt.ToUnixTimeSeconds()}:R>");
+
+        foreach (ActionRowBuilder row in MoveButtons($"rps:play:{match.Id}").ActionRows)
+            card.WithActionRow(row);
+
+        return new ComponentBuilderV2(card)
+            .WithActionRow(new ActionRowBuilder().WithButton("Cancel", CancelId(match.Id), ButtonStyle.Danger))
+            .Build();
+    }
+
     internal static async Task CloseCardAsync(IMessageChannel channel, ulong messageId, RpsMatch match, CancellationToken ct)
     {
         var challenger = Format.Sanitize(match.ChallengerName);
-
-        var text = match.Status switch
-        {
-            MatchStatus.Cancelled => $"{challenger} cancelled the RPS-9 challenge.",
-            MatchStatus.Expired => $"{challenger}’s RPS-9 challenge expired.",
-            MatchStatus.Completed => Result(match, challenger),
-            _ => throw new InvalidOperationException("The challenge is still open."),
-        };
 
         await channel.ModifyMessageAsync(
             messageId,
             message =>
             {
-                message.Content = text;
-                message.Components = new ComponentBuilder().Build();
                 message.AllowedMentions = AllowedMentions.None;
+
+                var summary = match.Status switch
+                {
+                    MatchStatus.Completed => $"{challenger}’s RPS-9 challenge is complete. {RpsRules.Compare(match.ChallengerMove, match.OpponentMove!.Value).Reason}",
+                    MatchStatus.Cancelled => $"{challenger} cancelled the RPS-9 challenge.",
+                    MatchStatus.Expired => $"{challenger}’s RPS-9 challenge expired.",
+                    _ => throw new InvalidOperationException("The challenge is still open."),
+                };
+
+                message.Components = new ComponentBuilderV2().WithTextDisplay(summary).Build();
             },
             new RequestOptions { CancelToken = ct });
     }
 
-    private static string Result(RpsMatch match, string challenger)
+    internal static Task SendResultAsync(IMessageChannel channel, RpsMatch match, CancellationToken ct)
     {
-        var opponent = Format.Sanitize(match.OpponentName!);
-        var (score, reason) = RpsRules.Compare(match.ChallengerMove, match.OpponentMove!.Value);
-        var outcome = score switch { 1 => $"{challenger} wins!", 0 => $"{opponent} wins!", _ => "Draw!" };
-
-        return $"**{outcome}** {reason}\n"
-               + $"{challenger} · {match.ChallengerMove} · {RatingLine(match.ChallengerBefore, match.Change)}\n"
-               + $"{opponent} · {match.OpponentMove} · {RatingLine(match.OpponentBefore, -match.Change)}";
+        var opponentId = match.OpponentId!.Value;
+        AllowedMentions mentions = new AllowedMentions
+        {
+            UserIds = match.ChallengerId == opponentId ? [opponentId] : [match.ChallengerId, opponentId],
+            MentionRepliedUser = false,
+        };
+        return channel.SendMessageAsync(
+            components: ResultCard(match),
+            flags: MessageFlags.ComponentsV2,
+            messageReference: new MessageReference(match.MessageId!.Value),
+            allowedMentions: mentions,
+            options: new RequestOptions { CancelToken = ct, RetryMode = RetryMode.RetryRatelimit });
     }
 
-    private static string RatingLine(int before, int change) => $"{before} → {before + change} Elo ({change:+0;-0;0})";
+    private static MessageComponent ResultCard(RpsMatch match)
+    {
+        Move opponentMove = match.OpponentMove!.Value;
+        var challenger = $"<@{match.ChallengerId}>";
+        var opponent = $"<@{match.OpponentId!.Value}>";
+        var (score, reason) = RpsRules.Compare(match.ChallengerMove, opponentMove);
+        var selfPlay = match.ChallengerId == match.OpponentId;
+
+        var outcome = score switch
+        {
+            2 => selfPlay ? "Opening move wins" : $"{Format.Sanitize(match.ChallengerName)} wins!",
+            0 => selfPlay ? "Reply wins" : $"{Format.Sanitize(match.OpponentName!)} wins!",
+            _ => "Draw!",
+        };
+
+        var footer = selfPlay
+            ? $"-# Self-play · {challenger} · {match.ChallengerBefore} Elo"
+            : "-# Ranked RPS-9";
+
+        ContainerBuilder card = new ContainerBuilder()
+            .WithAccentColor(score == 1 ? new Color(0x58A6B4) : new Color(0xE8AC45))
+            .WithTextDisplay($"## {(score == 1 ? "🤝" : "🏆")} {outcome}\n{reason}")
+            .WithSeparator()
+            .WithTextDisplay(PlayerLine(selfPlay ? "Opening move" : challenger, match.ChallengerMove, score, match.ChallengerBefore, match.Change))
+            .WithTextDisplay(PlayerLine(selfPlay ? "Reply" : opponent, opponentMove, 2 - score, match.OpponentBefore, -match.Change))
+            .WithTextDisplay(footer);
+
+        return new ComponentBuilderV2(card).Build();
+
+        string PlayerLine(string name, Move move, int points, int before, int change)
+        {
+            var line = $"`{points}` {MoveEmoji[(int)move]} **{move}** · {name}";
+            return selfPlay ? line : $"{line}\n-# {before} → {before + change} Elo ({change:+0;-0;0})";
+        }
+    }
 
     private static ComponentBuilder MoveButtons(string prefix)
     {
         ComponentBuilder builder = new ComponentBuilder();
 
         foreach (Move move in Enum.GetValues<Move>())
-            builder.WithButton(move.ToString(), $"{prefix}:{move}", ButtonStyle.Secondary, new Emoji(MoveEmoji[(int)move]), row: (int)move / 3);
+            builder.WithButton(move.ToString(), $"{prefix}:{move}", ButtonStyle.Primary, new Emoji(MoveEmoji[(int)move]), row: (int)move / 3);
 
         return builder;
     }
@@ -184,6 +245,19 @@ public sealed class RpsModule(RpsGames games, IHostApplicationLifetime lifetime,
             Stopping);
 
         var reply = play.HasValue ? "Game recorded." : "Challenge cancelled.";
+
+        if (play.HasValue)
+        {
+            try
+            {
+                await SendResultAsync(Context.Channel, match, Stopping);
+            }
+            catch (Exception ex) when (!Stopping.IsCancellationRequested)
+            {
+                logger.Warning(ex, "Could not confirm delivery of RPS result {MatchId}", id);
+                reply = "Game recorded. I couldn’t confirm delivery of the result card.";
+            }
+        }
 
         try
         {
@@ -211,7 +285,7 @@ public sealed class RpsModule(RpsGames games, IHostApplicationLifetime lifetime,
     private async Task ShowRatingAsync(bool ephemeral)
     {
         await DeferAsync(ephemeral: ephemeral);
-        RpsPlayer player = await games.RatingAsync(guildId: Context.Guild.Id, userId: Context.User.Id, Stopping);
+        RpsPlayer player = await games.RatingAsync(userId: Context.User.Id, ct: Stopping);
 
         await ModifyOriginalResponseAsync(message =>
         {

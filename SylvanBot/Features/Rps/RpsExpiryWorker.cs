@@ -1,10 +1,13 @@
-﻿using Discord.Net;
+﻿using System.Security.Cryptography;
+using Discord.Net;
 using SylvanBot.Application.Features.Rps;
 
 namespace SylvanBot.Features.Rps;
 
 public sealed class RpsExpiryWorker(DiscordSocketClient client, RpsGames games, ILogger logger) : BackgroundService
 {
+    private static readonly Move[] Moves = Enum.GetValues<Move>();
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         while (!stoppingToken.IsCancellationRequested)
@@ -61,6 +64,15 @@ public sealed class RpsExpiryWorker(DiscordSocketClient client, RpsGames games, 
 
                 messageId = found.Value;
                 await games.RecordMessageAsync(match.Id, found.Value, ct);
+            }
+
+            if (match.Status == MatchStatus.Open)
+            {
+                Move move = Moves[RandomNumberGenerator.GetInt32(Moves.Length)];
+                match = await games.RespondAsync(
+                    match.Id, match.GuildId, match.ChannelId, messageId.Value,
+                    client.CurrentUser.Id, client.CurrentUser.Username, move, ct, timeoutReply: true);
+                await RpsModule.SendResultAsync(channel, match, ct);
             }
 
             await RpsModule.CloseCardAsync(channel, messageId.Value, match, ct);

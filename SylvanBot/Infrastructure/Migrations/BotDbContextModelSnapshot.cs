@@ -13,7 +13,7 @@ namespace SylvanBot.Infrastructure.Migrations
     [DbContext(typeof(BotDbContext))]
     partial class BotDbContextModelSnapshot : ModelSnapshot
     {
-        public override string LastMigrationId => "20261129190157_GenerateTicketNumbersAndRecoverPosts";
+        public override string LastMigrationId => "20261205235408_GlobalRpsRatings";
 
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
@@ -555,9 +555,6 @@ namespace SylvanBot.Infrastructure.Migrations
 
             modelBuilder.Entity("SylvanBot.Application.Features.Rps.RpsPlayer", b =>
                 {
-                    b.Property<long>("GuildId")
-                        .HasColumnType("bigint");
-
                     b.Property<long>("UserId")
                         .HasColumnType("bigint");
 
@@ -567,7 +564,7 @@ namespace SylvanBot.Infrastructure.Migrations
                     b.Property<int>("Rating")
                         .HasColumnType("integer");
 
-                    b.HasKey("GuildId", "UserId");
+                    b.HasKey("UserId");
 
                     b.ToTable("rps_players");
                 });

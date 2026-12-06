@@ -8,20 +8,19 @@ namespace SylvanBot.Application.Features.Rps;
 
 public sealed class RpsGames(IDbContextFactory<BotDbContext> contexts)
 {
-    public async Task<RpsPlayer> RatingAsync(ulong guildId, ulong userId, CancellationToken ct)
+    public async Task<RpsPlayer> RatingAsync(ulong userId, CancellationToken ct)
     {
         await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
 
-        return await db.RpsPlayers.FindAsync([guildId, userId], ct)
-               ?? new RpsPlayer { GuildId = guildId, UserId = userId };
+        return await db.RpsPlayers.FindAsync([userId], ct) ?? new RpsPlayer { UserId = userId };
     }
 
-    public async Task<IReadOnlyList<RpsPlayer>> LeaderboardAsync(ulong guildId, CancellationToken ct)
+    public async Task<IReadOnlyList<RpsPlayer>> LeaderboardAsync(CancellationToken ct)
     {
         await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
 
         return await db.RpsPlayers
-            .Where(player => player.GuildId == guildId && player.Games >= RpsRules.LeaderboardMinimum)
+            .Where(player => player.Games >= RpsRules.LeaderboardMinimum)
             .OrderByDescending(player => player.Rating)
             .ThenBy(player => player.UserId)
             .ToListAsync(ct);
@@ -50,7 +49,7 @@ public sealed class RpsGames(IDbContextFactory<BotDbContext> contexts)
                 if (hasOpenChallenge)
                     throw new BotCommandException("You already have an open challenge.");
 
-                RpsPlayer? challenger = await db.RpsPlayers.FindAsync([guildId, challengerId], ct);
+                RpsPlayer? challenger = await db.RpsPlayers.FindAsync([challengerId], ct);
 
                 RpsMatch match = new RpsMatch
                 {
@@ -65,18 +64,7 @@ public sealed class RpsGames(IDbContextFactory<BotDbContext> contexts)
                 };
 
                 db.RpsMatches.Add(match);
-
-                try
-                {
-                    await db.SaveChangesAsync(ct);
-                }
-                catch (DbUpdateException ex) when (ex.InnerException is PostgresException
-                                                   {
-                                                       SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "PK_rps_matches"
-                                                   })
-                {
-                    throw new BotCommandException("You already used this move picker.", ex);
-                }
+                await db.SaveChangesAsync(ct);
 
                 return match;
             },
@@ -112,7 +100,8 @@ public sealed class RpsGames(IDbContextFactory<BotDbContext> contexts)
         ulong userId,
         string name,
         Optional<Move> play,
-        CancellationToken ct) =>
+        CancellationToken ct,
+        bool timeoutReply = false) =>
         InSerializableTransactionAsync(
             async db =>
             {
@@ -126,7 +115,8 @@ public sealed class RpsGames(IDbContextFactory<BotDbContext> contexts)
                 MatchStatus status = playing ? MatchStatus.Completed : MatchStatus.Cancelled;
 
                 var claimed = await card
-                    .Where(match => match.Status == MatchStatus.Open && match.ExpiresAt > DateTimeOffset.UtcNow)
+                    .Where(match => match.Status == MatchStatus.Open)
+                    .Where(match => timeoutReply ? match.ExpiresAt <= DateTimeOffset.UtcNow : match.ExpiresAt > DateTimeOffset.UtcNow)
                     .Where(match => playing || match.ChallengerId == userId)
                     .ExecuteUpdateAsync(
                         update => update
@@ -153,8 +143,8 @@ public sealed class RpsGames(IDbContextFactory<BotDbContext> contexts)
                 if (!playing)
                     return match;
 
-                RpsPlayer challenger = await GetOrAddPlayerAsync(db, guildId, match.ChallengerId, ct);
-                RpsPlayer opponent = await GetOrAddPlayerAsync(db, guildId, userId, ct);
+                RpsPlayer challenger = await GetOrAddPlayerAsync(db, match.ChallengerId, ct);
+                RpsPlayer opponent = await GetOrAddPlayerAsync(db, userId, ct);
                 match.Score(challenger, opponent, name, play.Value);
                 await db.SaveChangesAsync(ct);
                 return match;
@@ -168,12 +158,8 @@ public sealed class RpsGames(IDbContextFactory<BotDbContext> contexts)
         IQueryable<RpsMatch> pending = db.RpsMatches
             .Where(match => !match.CardClosed);
 
-        await pending
-            .Where(match => match.Status == MatchStatus.Open && match.ExpiresAt <= DateTimeOffset.UtcNow)
-            .ExecuteUpdateAsync(update => update.SetProperty(match => match.Status, MatchStatus.Expired), ct);
-
         return await pending
-            .Where(match => match.Status != MatchStatus.Open)
+            .Where(match => match.Status != MatchStatus.Open || match.ExpiresAt <= DateTimeOffset.UtcNow)
             .Where(match => match.MessageId != null || match.NextSearchAt == null || match.NextSearchAt <= DateTimeOffset.UtcNow)
             .ToListAsync(ct);
     }
@@ -200,9 +186,9 @@ public sealed class RpsGames(IDbContextFactory<BotDbContext> contexts)
             .ExecuteUpdateAsync(update => update.SetProperty(match => match.CardClosed, true), ct);
     }
 
-    private static async Task<RpsPlayer> GetOrAddPlayerAsync(BotDbContext db, ulong guildId, ulong userId, CancellationToken ct)
-        => await db.RpsPlayers.FindAsync([guildId, userId], ct)
-           ?? db.RpsPlayers.Add(new RpsPlayer { GuildId = guildId, UserId = userId }).Entity;
+    private static async Task<RpsPlayer> GetOrAddPlayerAsync(BotDbContext db, ulong userId, CancellationToken ct)
+        => await db.RpsPlayers.FindAsync([userId], ct)
+           ?? db.RpsPlayers.Add(new RpsPlayer { UserId = userId }).Entity;
 
     private async Task<RpsMatch> InSerializableTransactionAsync(Func<BotDbContext, Task<RpsMatch>> operation, CancellationToken ct)
     {
@@ -219,7 +205,8 @@ public sealed class RpsGames(IDbContextFactory<BotDbContext> contexts)
                 await transaction.CommitAsync(ct);
                 return match;
             }
-            catch (Exception ex) when (ex.GetBaseException() is PostgresException)
+            catch (Exception ex) when (ex.GetBaseException() is PostgresException and not
+                   { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "PK_rps_matches" })
             {
                 // read fresh match and rating rows on retry.
             }

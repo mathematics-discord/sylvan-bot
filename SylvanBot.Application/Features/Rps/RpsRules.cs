@@ -19,21 +19,22 @@ public static class RpsRules
         ["Gun targets Rock.", "Gun produces Fire.", "Gun outclasses Scissors.", "Gun shoots Human."],
     ];
 
-    public static (double Score, string Reason) Compare(Move challenger, Move opponent)
+    public static (int Score, string Reason) Compare(Move challenger, Move opponent)
     {
         var distance = ((int)opponent - (int)challenger + 9) % 9;
 
         return distance switch
         {
-            0 => (0.5, $"Both chose {challenger}."),
-            <= 4 => (1, Wins[(int)challenger][distance - 1]),
+            0 => (1, $"Both chose {challenger}."),
+            <= 4 => (2, Wins[(int)challenger][distance - 1]),
             _ => (0, Wins[(int)opponent][8 - distance]),
         };
     }
 
-    public static int RatingChange(int rating, int opponentRating, double score)
+    public static int RatingChange(int rating, int opponentRating, int score)
     {
         var expected = 1 / (1 + Math.Pow(10, (opponentRating - rating) / 400d));
-        return (int)Math.Round(24 * (score - expected), MidpointRounding.AwayFromZero);
+        var actual = score / 2d;
+        return (int)Math.Round(24 * (actual - expected), MidpointRounding.AwayFromZero);
     }
 }
