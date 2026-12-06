@@ -9,6 +9,7 @@ using SylvanBot.Interactions;
 namespace SylvanBot.Features.Rps;
 
 [Group("rps", "Play ranked nine-move rock-paper-scissors.")]
+[DefaultMemberPermissions(0)]
 [RequireContext(ContextType.Guild)]
 [UsedImplicitly]
 public sealed class RpsModule(RpsGames games, IHostApplicationLifetime lifetime, ILogger logger) : SlashCommandBase
