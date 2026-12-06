@@ -4,31 +4,15 @@ namespace SylvanBot.Tests.Features.Rps;
 
 public sealed class RpsTests
 {
-    [TestCase(Move.Rock, Move.Fire, Move.Scissors, Move.Human, Move.Sponge)]
-    [TestCase(Move.Fire, Move.Scissors, Move.Human, Move.Sponge, Move.Paper)]
-    [TestCase(Move.Scissors, Move.Human, Move.Sponge, Move.Paper, Move.Air)]
-    [TestCase(Move.Human, Move.Sponge, Move.Paper, Move.Air, Move.Water)]
-    [TestCase(Move.Sponge, Move.Paper, Move.Air, Move.Water, Move.Gun)]
-    [TestCase(Move.Paper, Move.Air, Move.Water, Move.Gun, Move.Rock)]
-    [TestCase(Move.Air, Move.Water, Move.Gun, Move.Rock, Move.Fire)]
-    [TestCase(Move.Water, Move.Gun, Move.Rock, Move.Fire, Move.Scissors)]
-    [TestCase(Move.Gun, Move.Rock, Move.Fire, Move.Scissors, Move.Human)]
-    public void WinningPairsHaveTheSameExplanationInEitherOrientation(Move winner, params Move[] beaten)
+    [TestCase(Move.Rock, Move.Scissors, "Rock crushes Scissors.")]
+    [TestCase(Move.Scissors, Move.Paper, "Scissors cut Paper.")]
+    [TestCase(Move.Paper, Move.Rock, "Paper covers Rock.")]
+    public void WinningPairsHaveTheSameExplanationInEitherOrientation(Move winner, Move loser, string reason)
     {
         RpsRules.Compare(winner, winner).ShouldBe((1, $"Both chose {winner}."));
-        foreach (Move loser in beaten)
-        {
-            var (score, reason) = RpsRules.Compare(winner, loser);
-            score.ShouldBe(2);
-            reason.ShouldStartWith(winner.ToString());
-            RpsRules.Compare(loser, winner).ShouldBe((0, reason));
-        }
+        RpsRules.Compare(winner, loser).ShouldBe((2, reason));
+        RpsRules.Compare(loser, winner).ShouldBe((0, reason));
     }
-
-    [TestCase(Move.Human, Move.Gun, 0, "Gun shoots Human.")]
-    [TestCase(Move.Paper, Move.Gun, 2, "Paper outlaws Gun.")]
-    public void KnownMatchups(Move challenger, Move opponent, int score, string explanation) =>
-        RpsRules.Compare(challenger, opponent).ShouldBe((score, explanation));
 
     [TestCase(1200, 1200, 2, 12)]
     [TestCase(1200, 1200, 0, -12)]
@@ -42,9 +26,9 @@ public sealed class RpsTests
     {
         RpsMatch match = new RpsMatch { ChallengerId = 1, ChallengerName = "Ada", ChallengerMove = Move.Paper };
         RpsPlayer player = new RpsPlayer { UserId = 1, Rating = 1400, Games = 20 };
-        match.Score(player, player, "Ada", Move.Gun);
+        match.Score(player, player, "Ada", Move.Rock);
 
-        match.OpponentMove.ShouldBe(Move.Gun);
+        match.OpponentMove.ShouldBe(Move.Rock);
         match.OpponentId.ShouldBe(player.UserId);
         (match.ChallengerBefore, match.OpponentBefore, match.Change).ShouldBe((1400, 1400, 0));
         (player.Rating, player.Games).ShouldBe((1400, 20));

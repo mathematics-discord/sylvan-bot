@@ -2,13 +2,8 @@ namespace SylvanBot.Application.Features.Rps;
 
 public enum Move
 {
-    Rock,
-    Fire,
-    Scissors,
-    Human,
-    Sponge,
-    Paper,
-    Air,
-    Water,
-    Gun,
+    // These values are stored in match history.
+    Rock = 0,
+    Scissors = 2,
+    Paper = 5,
 }
