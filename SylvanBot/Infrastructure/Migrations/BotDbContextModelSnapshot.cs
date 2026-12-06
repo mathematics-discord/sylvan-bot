@@ -13,7 +13,7 @@ namespace SylvanBot.Infrastructure.Migrations
     [DbContext(typeof(BotDbContext))]
     partial class BotDbContextModelSnapshot : ModelSnapshot
     {
-        public override string LastMigrationId => "20261205235408_GlobalRpsRatings";
+        public override string LastMigrationId => "20261206002532_RemoveRpsCardSearch";
 
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
@@ -522,9 +522,6 @@ namespace SylvanBot.Infrastructure.Migrations
 
                     b.Property<long?>("MessageId")
                         .HasColumnType("bigint");
-
-                    b.Property<DateTimeOffset?>("NextSearchAt")
-                        .HasColumnType("timestamp with time zone");
 
                     b.Property<int>("OpeningRating")
                         .HasColumnType("integer");

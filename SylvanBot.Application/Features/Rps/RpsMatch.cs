@@ -18,7 +18,6 @@ public sealed class RpsMatch
     public Move ChallengerMove { get; init; }
     public int OpeningRating { get; init; }
     public DateTimeOffset ExpiresAt { get; init; }
-    public DateTimeOffset? NextSearchAt { get; set; }
     public MatchStatus Status { get; set; }
     public ulong? OpponentId { get; set; }
     public string? OpponentName { get; set; }

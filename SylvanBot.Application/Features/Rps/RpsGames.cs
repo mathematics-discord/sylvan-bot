@@ -1,4 +1,4 @@
-﻿using System.Data;
+using System.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
@@ -38,17 +38,6 @@ public sealed class RpsGames(IDbContextFactory<BotDbContext> contexts)
         InSerializableTransactionAsync(
             async db =>
             {
-                var hasOpenChallenge = await db.RpsMatches
-                    .AnyAsync(
-                        match => match.GuildId == guildId
-                                 && match.ChallengerId == challengerId
-                                 && match.Status == MatchStatus.Open
-                                 && match.ExpiresAt > DateTimeOffset.UtcNow,
-                        ct);
-
-                if (hasOpenChallenge)
-                    throw new BotCommandException("You already have an open challenge.");
-
                 RpsPlayer? challenger = await db.RpsPlayers.FindAsync([challengerId], ct);
 
                 RpsMatch match = new RpsMatch
@@ -64,9 +53,29 @@ public sealed class RpsGames(IDbContextFactory<BotDbContext> contexts)
                 };
 
                 db.RpsMatches.Add(match);
-                await db.SaveChangesAsync(ct);
 
-                return match;
+                try
+                {
+                    await db.SaveChangesAsync(ct);
+                }
+                catch (DbUpdateException ex) when (ex.InnerException is PostgresException
+                                                   {
+                                                       SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "PK_rps_matches"
+                                                   })
+                {
+                    throw new BotCommandException("A choice has already been selected.", ex);
+                }
+
+                var hasOpenChallenge = await db.RpsMatches
+                    .AnyAsync(
+                        rpsMatch => rpsMatch.Id != id
+                                    && rpsMatch.GuildId == guildId
+                                    && rpsMatch.ChallengerId == challengerId
+                                    && rpsMatch.Status == MatchStatus.Open
+                                    && rpsMatch.ExpiresAt > DateTimeOffset.UtcNow,
+                        ct);
+
+                return hasOpenChallenge ? throw new BotCommandException("You already have an open challenge.") : match;
             },
             ct);
 
@@ -76,11 +85,7 @@ public sealed class RpsGames(IDbContextFactory<BotDbContext> contexts)
 
         await db.RpsMatches
             .Where(match => match.Id == id && match.MessageId == null)
-            .ExecuteUpdateAsync(
-                update => update
-                    .SetProperty(match => match.MessageId, messageId)
-                    .SetProperty(match => match.CardClosed, false),
-                ct);
+            .ExecuteUpdateAsync(update => update.SetProperty(match => match.MessageId, messageId), ct);
     }
 
     public async Task DiscardUnpublishedAsync(ulong id, CancellationToken ct)
@@ -105,47 +110,41 @@ public sealed class RpsGames(IDbContextFactory<BotDbContext> contexts)
         InSerializableTransactionAsync(
             async db =>
             {
-                IQueryable<RpsMatch> card = db.RpsMatches
-                    .Where(match => match.Id == id
-                                    && match.GuildId == guildId
-                                    && match.ChannelId == channelId
-                                    && (match.MessageId == null || match.MessageId == messageId));
+                RpsMatch? match = await db.RpsMatches.FindAsync([id], ct);
+                if (match is null || match.GuildId != guildId || match.ChannelId != channelId
+                    || (match.MessageId.HasValue && match.MessageId != messageId))
+                    throw new BotCommandException("This challenge is unavailable.");
 
-                var playing = play.HasValue;
-                MatchStatus status = playing ? MatchStatus.Completed : MatchStatus.Cancelled;
-
-                var claimed = await card
-                    .Where(match => match.Status == MatchStatus.Open)
-                    .Where(match => timeoutReply ? match.ExpiresAt <= DateTimeOffset.UtcNow : match.ExpiresAt > DateTimeOffset.UtcNow)
-                    .Where(match => playing || match.ChallengerId == userId)
-                    .ExecuteUpdateAsync(
-                        update => update
-                            .SetProperty(match => match.Status, status)
-                            .SetProperty(match => match.MessageId, messageId),
-                        ct);
-
-                RpsMatch match = await card.SingleOrDefaultAsync(ct)
-                                 ?? throw new BotCommandException("This challenge is unavailable.");
-
-                if (claimed == 0)
+                switch (match.Status)
                 {
-                    throw new BotCommandException(
-                        match.Status switch
-                        {
-                            MatchStatus.Completed => "Someone got there first.",
-                            MatchStatus.Cancelled => "This challenge was cancelled.",
-                            MatchStatus.Expired => "This challenge has expired.",
-                            _ when match.ExpiresAt <= DateTimeOffset.UtcNow => "This challenge has expired.",
-                            _ => "Only the challenger can cancel.",
-                        });
+                    case MatchStatus.Completed:
+                        throw new BotCommandException("Someone got there first.");
+                    case MatchStatus.Cancelled:
+                        throw new BotCommandException("This challenge was cancelled.");
+                    case MatchStatus.Expired:
+                        throw new BotCommandException("This challenge has expired.");
                 }
 
-                if (!playing)
-                    return match;
+                var expired = match.ExpiresAt <= DateTimeOffset.UtcNow;
+                if (expired != timeoutReply)
+                    throw new BotCommandException(expired ? "This challenge has expired." : "This challenge is still open.");
 
-                RpsPlayer challenger = await GetOrAddPlayerAsync(db, match.ChallengerId, ct);
-                RpsPlayer opponent = await GetOrAddPlayerAsync(db, userId, ct);
-                match.Score(challenger, opponent, name, play.Value);
+                if (!play.HasValue && match.ChallengerId != userId)
+                    throw new BotCommandException("Only the challenger can cancel.");
+
+                match.MessageId = messageId;
+                if (play.HasValue)
+                {
+                    match.Status = MatchStatus.Completed;
+                    RpsPlayer challenger = await GetOrAddPlayerAsync(db, match.ChallengerId, ct);
+                    RpsPlayer opponent = await GetOrAddPlayerAsync(db, userId, ct);
+                    match.Score(challenger, opponent, name, play.Value);
+                }
+                else
+                {
+                    match.Status = MatchStatus.Cancelled;
+                }
+
                 await db.SaveChangesAsync(ct);
                 return match;
             },
@@ -158,23 +157,16 @@ public sealed class RpsGames(IDbContextFactory<BotDbContext> contexts)
         IQueryable<RpsMatch> pending = db.RpsMatches
             .Where(match => !match.CardClosed);
 
+        await pending
+            .Where(match => match.Status == MatchStatus.Open && match.MessageId == null && match.ExpiresAt <= DateTimeOffset.UtcNow)
+            .ExecuteUpdateAsync(update => update
+                .SetProperty(match => match.Status, MatchStatus.Expired)
+                .SetProperty(match => match.CardClosed, true), ct);
+
         return await pending
+            .Where(match => match.MessageId != null)
             .Where(match => match.Status != MatchStatus.Open || match.ExpiresAt <= DateTimeOffset.UtcNow)
-            .Where(match => match.MessageId != null || match.NextSearchAt == null || match.NextSearchAt <= DateTimeOffset.UtcNow)
             .ToListAsync(ct);
-    }
-
-    public async Task DeferCardSearchAsync(RpsMatch match, CancellationToken ct)
-    {
-        DateTimeOffset now = DateTimeOffset.UtcNow;
-        var delayMinutes = Math.Clamp((now - match.ExpiresAt).TotalMinutes, 1, 60);
-        DateTimeOffset nextSearch = now.AddMinutes(delayMinutes);
-
-        await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
-
-        await db.RpsMatches
-            .Where(row => row.Id == match.Id)
-            .ExecuteUpdateAsync(update => update.SetProperty(row => row.NextSearchAt, nextSearch), ct);
     }
 
     public async Task MarkCardClosedAsync(ulong id, ulong? messageId, CancellationToken ct)
@@ -190,13 +182,16 @@ public sealed class RpsGames(IDbContextFactory<BotDbContext> contexts)
         => await db.RpsPlayers.FindAsync([userId], ct)
            ?? db.RpsPlayers.Add(new RpsPlayer { UserId = userId }).Entity;
 
+    private static bool IsRetryable(Exception exception) => exception.GetBaseException() is
+        PostgresException { SqlState: PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected }
+        or PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "PK_rps_players" };
+
     private async Task<RpsMatch> InSerializableTransactionAsync(Func<BotDbContext, Task<RpsMatch>> operation, CancellationToken ct)
     {
-        for (var attempt = 0; attempt < 6; attempt++)
-        {
-            if (attempt > 0)
-                await Task.Delay(Random.Shared.Next(15, 40) * attempt, ct);
+        const int maxAttempts = 5;
 
+        for (var attempt = 1;; attempt++)
+        {
             try
             {
                 await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
@@ -205,13 +200,10 @@ public sealed class RpsGames(IDbContextFactory<BotDbContext> contexts)
                 await transaction.CommitAsync(ct);
                 return match;
             }
-            catch (Exception ex) when (ex.GetBaseException() is PostgresException and not
-                   { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "PK_rps_matches" })
+            catch (Exception ex) when (attempt < maxAttempts && IsRetryable(ex))
             {
-                // read fresh match and rating rows on retry.
+                await Task.Delay(Random.Shared.Next(15, 40) * attempt, ct);
             }
         }
-
-        throw new BotCommandException("Another RPS action kept getting there first. Please try again.");
     }
 }

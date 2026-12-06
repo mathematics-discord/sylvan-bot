@@ -1,5 +1,4 @@
-﻿using System.Globalization;
-using System.Collections.Concurrent;
+using System.Globalization;
 using System.Net;
 using System.Text;
 using Discord.Net;
@@ -14,34 +13,19 @@ namespace SylvanBot.Features.Rps;
 [UsedImplicitly]
 public sealed class RpsModule(RpsGames games, IHostApplicationLifetime lifetime, ILogger logger) : SlashCommandBase
 {
-    private static readonly ConcurrentDictionary<ulong, byte> OpenPickers = new ConcurrentDictionary<ulong, byte>();
     private static readonly string[] MoveEmoji = ["🪨", "🔥", "✂️", "🧍", "🧽", "📄", "💨", "💧", "🔫"];
     private CancellationToken Stopping => lifetime.ApplicationStopping;
     private string DisplayName => ((IGuildUser)Context.User).DisplayName;
 
     [SlashCommand("challenge", "Offer a move and open a ten-minute challenge.")]
-    public Task ChallengeAsync()
-    {
-        var pickerId = Context.Interaction.Id;
-        OpenPickers.TryAdd(pickerId, 0);
-        return RespondAsync("Choose the move to show on your challenge card.", components: MoveButtons($"rps:pick:{pickerId}").Build(), ephemeral: true);
-    }
+    public Task ChallengeAsync() =>
+        RespondAsync("Choose the move to show on your challenge card.", components: MoveButtons("rps:pick").Build(), ephemeral: true);
 
-    [ComponentInteraction("rps:pick:*:*", ignoreGroupNames: true)]
-    public async Task PickAsync(ulong pickerId, Move move)
+    [ComponentInteraction("rps:pick:*", ignoreGroupNames: true)]
+    public async Task PickAsync(Move move)
     {
         SocketMessageComponent click = (SocketMessageComponent)Context.Interaction;
-        if (!OpenPickers.TryRemove(pickerId, out _))
-        {
-            await click.RespondAsync("A choice has already been selected.", ephemeral: true);
-            return;
-        }
-
-        await click.UpdateAsync(message =>
-        {
-            message.Content = $"{move} locked in.";
-            message.Components = new ComponentBuilder().Build();
-        });
+        await click.DeferAsync();
 
         RpsMatch match = await games.OpenAsync(
             id: click.Message.Id,
@@ -81,8 +65,14 @@ public sealed class RpsModule(RpsGames games, IHostApplicationLifetime lifetime,
         }
         catch (Exception ex)
         {
-            logger.Warning(ex, "Published RPS challenge {MatchId} as {MessageId}; will recover the card", match.Id, post.Id);
+            logger.Warning(ex, "Published RPS challenge {MatchId} as {MessageId}; card ID was not confirmed", match.Id, post.Id);
         }
+
+        await ModifyOriginalResponseAsync(message =>
+        {
+            message.Content = $"{move} locked in.";
+            message.Components = new ComponentBuilder().Build();
+        });
     }
 
     [ComponentInteraction("rps:play:*:*", ignoreGroupNames: true)]
@@ -124,8 +114,6 @@ public sealed class RpsModule(RpsGames games, IHostApplicationLifetime lifetime,
         }
     }
 
-    internal static string CancelId(ulong id) => $"rps:cancel:{id}";
-
     private static MessageComponent ChallengeCard(RpsMatch match)
     {
         ContainerBuilder card = new ContainerBuilder()
@@ -138,11 +126,11 @@ public sealed class RpsModule(RpsGames games, IHostApplicationLifetime lifetime,
             card.WithActionRow(row);
 
         return new ComponentBuilderV2(card)
-            .WithActionRow(new ActionRowBuilder().WithButton("Cancel", CancelId(match.Id), ButtonStyle.Danger))
+            .WithActionRow(new ActionRowBuilder().WithButton("Cancel", $"rps:cancel:{match.Id}", ButtonStyle.Danger))
             .Build();
     }
 
-    internal static async Task CloseCardAsync(IMessageChannel channel, ulong messageId, RpsMatch match, CancellationToken ct)
+    private static async Task CloseCardAsync(IMessageChannel channel, ulong messageId, RpsMatch match, CancellationToken ct)
     {
         var challenger = Format.Sanitize(match.ChallengerName);
 
@@ -165,7 +153,7 @@ public sealed class RpsModule(RpsGames games, IHostApplicationLifetime lifetime,
             new RequestOptions { CancelToken = ct });
     }
 
-    internal static Task SendResultAsync(IMessageChannel channel, RpsMatch match, CancellationToken ct)
+    private static Task SendResultAsync(IMessageChannel channel, RpsMatch match, CancellationToken ct)
     {
         var opponentId = match.OpponentId!.Value;
         AllowedMentions mentions = new AllowedMentions
@@ -245,43 +233,58 @@ public sealed class RpsModule(RpsGames games, IHostApplicationLifetime lifetime,
             play,
             Stopping);
 
-        var reply = play.HasValue ? "Game recorded." : "Challenge cancelled.";
+        var reply = await FinishCardAsync(Context.Channel, match, play.HasValue, games, logger, Stopping);
+        await ModifyOriginalResponseAsync(message => message.Content = reply);
+    }
 
-        if (play.HasValue)
+    internal static async Task<string> FinishCardAsync(
+        IMessageChannel? channel, RpsMatch match, bool sendResult, RpsGames games, ILogger logger, CancellationToken ct)
+    {
+        var reply = match.Status == MatchStatus.Cancelled ? "Challenge cancelled." : "Game recorded.";
+        if (sendResult && channel is not null)
         {
             try
             {
-                await SendResultAsync(Context.Channel, match, Stopping);
+                await SendResultAsync(channel, match, ct);
             }
-            catch (Exception ex) when (!Stopping.IsCancellationRequested)
+            catch (Exception ex) when (!ct.IsCancellationRequested)
             {
-                logger.Warning(ex, "Could not confirm delivery of RPS result {MatchId}", id);
-                reply = "Game recorded. I couldn’t confirm delivery of the result card.";
+                logger.Warning(ex, "Could not confirm delivery of RPS result {MatchId}", match.Id);
+                reply = "Game recorded. I couldn’t confirm the result was posted.";
+                if (CardIsGone(ex))
+                    channel = null;
             }
         }
 
         try
         {
-            await CloseCardAsync(Context.Channel, click.Message.Id, match, Stopping);
+            if (channel is not null)
+                await CloseCardAsync(channel, match.MessageId!.Value, match, ct);
         }
-        catch (Exception ex)
+        catch (HttpException ex) when (!ct.IsCancellationRequested && CardIsGone(ex))
         {
-            logger.Warning(ex, "Will retry closing RPS card {MatchId}", id);
-            await ModifyOriginalResponseAsync(message => message.Content = $"{reply} The card update is pending.");
-            return;
+            // Discord has already removed the card or its channel.
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            logger.Warning(ex, "Will retry closing RPS card {MatchId}", match.Id);
+            return $"{reply} The card update is pending.";
         }
 
         try
         {
-            await games.MarkCardClosedAsync(id, messageId: click.Message.Id, Stopping);
+            await games.MarkCardClosedAsync(match.Id, match.MessageId, ct);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            logger.Warning(ex, "Updated RPS card {MatchId} but could not record the edit", id);
+            logger.Warning(ex, "Could not record closure of RPS card {MatchId}", match.Id);
         }
 
-        await ModifyOriginalResponseAsync(message => message.Content = reply);
+        return reply;
     }
+
+    private static bool CardIsGone(Exception ex) =>
+        ex is HttpException { DiscordCode: DiscordErrorCode.UnknownMessage or DiscordErrorCode.UnknownChannel };
 
     private async Task ShowRatingAsync(bool ephemeral)
     {

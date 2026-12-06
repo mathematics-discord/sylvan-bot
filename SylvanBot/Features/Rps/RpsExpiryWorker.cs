@@ -1,6 +1,7 @@
-﻿using System.Security.Cryptography;
+using System.Security.Cryptography;
 using Discord.Net;
 using SylvanBot.Application.Features.Rps;
+using static Discord.DiscordErrorCode;
 
 namespace SylvanBot.Features.Rps;
 
@@ -25,7 +26,7 @@ public sealed class RpsExpiryWorker(DiscordSocketClient client, RpsGames games, 
                     }
                     catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
                     {
-                        logger.Warning(ex, "Could not close RPS card {MatchId}; will retry", match.Id);
+                        logger.Warning(ex, "Could not finish processing RPS challenge {MatchId}", match.Id);
                     }
                 }
             }
@@ -41,80 +42,35 @@ public sealed class RpsExpiryWorker(DiscordSocketClient client, RpsGames games, 
     private async Task RepairAsync(RpsMatch match, CancellationToken ct)
     {
         RequestOptions options = new RequestOptions { CancelToken = ct };
-        var messageId = match.MessageId;
+        var messageId = match.MessageId!.Value;
 
-        if (messageId is null)
-            await games.DeferCardSearchAsync(match, ct);
-
+        IMessageChannel? channel;
         try
         {
-            IMessageChannel? channel = (IMessageChannel?)await client.Rest.GetChannelAsync(match.ChannelId, options);
-            if (channel is null)
-            {
-                await games.MarkCardClosedAsync(match.Id, messageId, ct);
-                return;
-            }
-
-            if (messageId is null)
-            {
-                DotNext.Optional<ulong> found = await FindPostAsync(channel, match, options);
-
-                if (!found.HasValue)
-                    return;
-
-                messageId = found.Value;
-                await games.RecordMessageAsync(match.Id, found.Value, ct);
-            }
-
-            if (match.Status == MatchStatus.Open)
-            {
-                Move move = Moves[RandomNumberGenerator.GetInt32(Moves.Length)];
-                match = await games.RespondAsync(
-                    match.Id, match.GuildId, match.ChannelId, messageId.Value,
-                    client.CurrentUser.Id, client.CurrentUser.Username, move, ct, timeoutReply: true);
-                await RpsModule.SendResultAsync(channel, match, ct);
-            }
-
-            await RpsModule.CloseCardAsync(channel, messageId.Value, match, ct);
+            channel = (IMessageChannel?)await client.Rest.GetChannelAsync(match.ChannelId, options);
         }
-        catch (HttpException ex) when (ex.DiscordCode is DiscordErrorCode.UnknownMessage or DiscordErrorCode.UnknownChannel)
+        catch (HttpException ex) when (!ct.IsCancellationRequested && ex.DiscordCode == UnknownChannel)
         {
-            // The card or its channel has already been deleted.
+            channel = null;
         }
 
-        await games.MarkCardClosedAsync(match.Id, messageId, ct);
-    }
-
-    private async Task<DotNext.Optional<ulong>> FindPostAsync(IMessageChannel channel, RpsMatch match, RequestOptions options)
-    {
-        var start = SnowflakeUtils.ToSnowflake(match.ExpiresAt - RpsMatch.Lifetime) - 1;
-        var cancel = RpsModule.CancelId(match.Id);
-
-        IAsyncEnumerable<IReadOnlyCollection<IMessage>> pages = channel.GetMessagesAsync(start, Direction.After, int.MaxValue, options: options);
-
-        await foreach (IReadOnlyCollection<IMessage> page in pages.WithCancellation(options.CancelToken))
+        var playTimeout = channel is not null && match.Status == MatchStatus.Open;
+        if (playTimeout)
         {
-            var reachedExpiry = false;
+            Move move = Moves[RandomNumberGenerator.GetInt32(Moves.Length)];
 
-            foreach (IMessage post in page)
-            {
-                reachedExpiry |= post.Timestamp > match.ExpiresAt;
-
-                if (post is IUserMessage message
-                    && post.Author.Id == client.CurrentUser.Id
-                    && message.Components
-                        .OfType<ActionRowComponent>()
-                        .SelectMany(row => row.Components)
-                        .OfType<ButtonComponent>()
-                        .Any(button => string.Equals(button.CustomId, cancel, StringComparison.Ordinal)))
-
-                    return post.Id;
-            }
-
-            if (reachedExpiry)
-                break;
+            match = await games.RespondAsync(
+                match.Id,
+                match.GuildId,
+                match.ChannelId,
+                messageId,
+                client.CurrentUser.Id,
+                client.CurrentUser.Username,
+                move,
+                ct,
+                timeoutReply: true);
         }
 
-        return default;
+        await RpsModule.FinishCardAsync(channel, match, playTimeout, games, logger, ct);
     }
 }
