@@ -22,15 +22,12 @@ public sealed class RpsTests
         RpsRules.RatingChange(before, opponent, score).ShouldBe(change);
 
     [Test]
-    public void SelfPlayRecordsTheSecondMoveWithoutChangingRankedStats()
+    public void ChallengerCannotAnswerTheirOwnChallenge()
     {
         RpsMatch match = new RpsMatch { ChallengerId = 1, ChallengerName = "Ada", ChallengerMove = Move.Paper };
         RpsPlayer player = new RpsPlayer { UserId = 1, Rating = 1400, Games = 20 };
-        match.Score(player, player, "Ada", Move.Rock);
-
-        match.OpponentMove.ShouldBe(Move.Rock);
-        match.OpponentId.ShouldBe(player.UserId);
-        (match.ChallengerBefore, match.OpponentBefore, match.Change).ShouldBe((1400, 1400, 0));
+        Should.Throw<BotCommandException>(() => match.Score(player, player, "Ada", Move.Rock));
+        match.OpponentId.ShouldBeNull();
         (player.Rating, player.Games).ShouldBe((1400, 20));
     }
 

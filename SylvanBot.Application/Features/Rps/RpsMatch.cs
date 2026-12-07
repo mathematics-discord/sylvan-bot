@@ -30,13 +30,14 @@ public sealed class RpsMatch
 
     public void Score(RpsPlayer challenger, RpsPlayer opponent, string opponentName, Move move)
     {
+        if (challenger.UserId == opponent.UserId)
+            throw new BotCommandException("You can’t play against yourself.");
+
         OpponentId = opponent.UserId;
         OpponentName = opponentName;
         OpponentMove = move;
         ChallengerBefore = challenger.Rating;
         OpponentBefore = opponent.Rating;
-        if (challenger.UserId == opponent.UserId)
-            return;
 
         Change = RpsRules.RatingChange(ChallengerBefore, OpponentBefore, RpsRules.Compare(ChallengerMove, move).Score);
         challenger.Rating += Change;
