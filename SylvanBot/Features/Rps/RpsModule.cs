@@ -232,7 +232,7 @@ public sealed class RpsModule(RpsGames games, IHostApplicationLifetime lifetime,
 
         AllowedMentions mentions = new AllowedMentions
         {
-            UserIds = match.ChallengerId == opponentId ? [opponentId] : [match.ChallengerId, opponentId], MentionRepliedUser = false,
+            UserIds = [match.ChallengerId, opponentId], MentionRepliedUser = false,
         };
 
         return channel.SendMessageAsync(
@@ -249,12 +249,11 @@ public sealed class RpsModule(RpsGames games, IHostApplicationLifetime lifetime,
         var challenger = $"<@{match.ChallengerId}>";
         var opponent = $"<@{match.OpponentId!.Value}>";
         var (score, reason) = RpsRules.Compare(match.ChallengerMove, opponentMove);
-        var selfPlay = match.ChallengerId == match.OpponentId;
 
         var outcome = score switch
         {
-            2 => selfPlay ? "Opening move wins" : $"{Format.Sanitize(match.ChallengerName)} wins!",
-            0 => selfPlay ? "Reply wins" : $"{Format.Sanitize(match.OpponentName!)} wins!",
+            2 => $"{Format.Sanitize(match.ChallengerName)} wins!",
+            0 => $"{Format.Sanitize(match.OpponentName!)} wins!",
             _ => "Draw!",
         };
 
@@ -268,7 +267,7 @@ public sealed class RpsModule(RpsGames games, IHostApplicationLifetime lifetime,
             .WithSeparator()
             .WithTextDisplay($"**Challenger** {challenger}\n{claim}\nActual Play: {PlayerLine(match.ChallengerMove, score, match.ChallengerBefore, match.Change)}")
             .WithTextDisplay($"**Opponent** {opponent}\nReply: {PlayerLine(opponentMove, 2 - score, match.OpponentBefore, -match.Change)}")
-            .WithTextDisplay(selfPlay ? "-# Self-play" : "-# Ranked RPS");
+            .WithTextDisplay("-# Ranked RPS");
 
         return new ComponentBuilderV2(card).Build();
 
