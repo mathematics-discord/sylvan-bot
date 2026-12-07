@@ -2,6 +2,10 @@
 
 Release notes are curated by hand with [Changie](https://changie.dev/).
 
+# v1.4.3 - 2026-12-07
+## General
+### Added
+- Let it be proclaimed: the noble game of Rock, Paper, and Scissors has come to <#488104216678760469>. Issue a challenge with `/rps challenge`, declare your play as honour or cunning dictates, and stake your Elo on the reveal.
 # v1.4.2 - 2026-12-06
 ## General
 ### Fixed
