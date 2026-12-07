@@ -20,7 +20,7 @@ public static class Program
         using IHost host = Host.CreateDefaultBuilder(args)
             .ConfigureAppConfiguration((_, configurationBuilder) => configurationBuilder.AddEnvironmentVariables())
             .UseSerilog((ctx, _, loggerConfiguration) => ConfigureSerilog(config: ctx.Configuration, loggerConfiguration: loggerConfiguration))
-            .ConfigureServices((ctx, services) => services.AddSylvanBot(ctx.Configuration))
+            .ConfigureServices((ctx, services) => services.AddSylvanBot(ctx.Configuration, ctx.HostingEnvironment))
             .Build();
 
         await host.RunAsync();
