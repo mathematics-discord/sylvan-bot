@@ -16,6 +16,7 @@ public sealed class RpsMatch
     public required string ChallengerName { get; init; }
     public ulong ChallengerId { get; init; }
     public Move ChallengerMove { get; init; }
+    public Move? AllegedPlay { get; init; }
     public int OpeningRating { get; init; }
     public DateTimeOffset ExpiresAt { get; init; }
     public MatchStatus Status { get; set; }

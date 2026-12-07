@@ -43,6 +43,7 @@ public sealed class RpsModule(RpsGames games, IHostApplicationLifetime lifetime,
             challengerId: Context.User.Id,
             name: DisplayName,
             move: move,
+            allegedPlay: allegedPlay,
             submittedAt: click.CreatedAt,
             ct: Stopping);
 
@@ -257,25 +258,22 @@ public sealed class RpsModule(RpsGames games, IHostApplicationLifetime lifetime,
             _ => "Draw!",
         };
 
-        var footer = selfPlay
-            ? $"-# Self-play · {challenger} · {match.ChallengerBefore} Elo"
-            : "-# Ranked RPS";
+        var claim = match.AllegedPlay is Move alleged
+            ? $"Alleged Play: {MoveEmoji(alleged)} **{alleged}** · **{(alleged == match.ChallengerMove ? "Told the truth" : "Bluffed")}**"
+            : "Alleged Play: not recorded";
 
         ContainerBuilder card = new ContainerBuilder()
             .WithAccentColor(score == 1 ? new Color(0x58A6B4) : new Color(0xE8AC45))
             .WithTextDisplay($"## {(score == 1 ? "🤝" : "🏆")} {outcome}\n{reason}")
             .WithSeparator()
-            .WithTextDisplay(PlayerLine(selfPlay ? "Opening move" : challenger, match.ChallengerMove, score, match.ChallengerBefore, match.Change))
-            .WithTextDisplay(PlayerLine(selfPlay ? "Reply" : opponent, opponentMove, 2 - score, match.OpponentBefore, -match.Change))
-            .WithTextDisplay(footer);
+            .WithTextDisplay($"**Challenger** {challenger}\n{claim}\nActual Play: {PlayerLine(match.ChallengerMove, score, match.ChallengerBefore, match.Change)}")
+            .WithTextDisplay($"**Opponent** {opponent}\nReply: {PlayerLine(opponentMove, 2 - score, match.OpponentBefore, -match.Change)}")
+            .WithTextDisplay(selfPlay ? "-# Self-play" : "-# Ranked RPS");
 
         return new ComponentBuilderV2(card).Build();
 
-        string PlayerLine(string name, Move move, int points, int before, int change)
-        {
-            var line = $"`{points}` {MoveEmoji(move)} **{move}** · {name}";
-            return selfPlay ? line : $"{line}\n-# {before} → {before + change} Elo ({change:+0;-0;0})";
-        }
+        static string PlayerLine(Move move, int points, int before, int change) =>
+            $"{MoveEmoji(move)} **{move}** · `{points}` ★\n-# {before} → {before + change} Elo ({change:+0;-0;0})";
     }
 
     private static ComponentBuilder MoveButtons(string prefix)

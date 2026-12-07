@@ -33,6 +33,7 @@ public sealed class RpsGames(IDbContextFactory<BotDbContext> contexts)
         ulong challengerId,
         string name,
         Move move,
+        Move allegedPlay,
         DateTimeOffset submittedAt,
         CancellationToken ct) =>
         InSerializableTransactionAsync(
@@ -48,6 +49,7 @@ public sealed class RpsGames(IDbContextFactory<BotDbContext> contexts)
                     ChallengerId = challengerId,
                     ChallengerName = name,
                     ChallengerMove = move,
+                    AllegedPlay = allegedPlay,
                     OpeningRating = challenger?.Rating ?? RpsRules.InitialRating,
                     ExpiresAt = submittedAt + RpsMatch.Lifetime,
                 };
