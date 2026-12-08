@@ -17,7 +17,7 @@ A single-deletion log shows the cached author and text, with a link to the prece
 
 Bulk deletions produce a summary and a `bulk-delete.txt` attachment containing eligible cached messages in chronological order. Each line includes the original message time in UTC, channel name, username and text. Multiline messages appear on multiple lines. User IDs stand in for usernames that cannot be resolved.
 
-The summary includes the deletion time and, when audit information can identify them, the moderator who performed it. That moderator is distinct from the authors in the transcript. Bulk transcripts contain message text; they do not recover attachments from each deleted message.
+The summary includes the deletion time and, when audit information can identify them, the moderator who performed it. The `Affected:` line mentions each author in the transcript once so staff can search by user ID. These mentions do not notify the authors. Bulk transcripts contain message text; they do not recover attachments from each deleted message.
 
 ## What can be recovered
 

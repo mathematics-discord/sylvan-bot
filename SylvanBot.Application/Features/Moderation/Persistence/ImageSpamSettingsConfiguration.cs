@@ -18,6 +18,9 @@ public sealed class ImageSpamSettingsConfiguration : IEntityTypeConfiguration<Im
                 table.HasCheckConstraint("CK_ImageSpamSettings_BurstDurationSeconds_Positive", "\"BurstDurationSeconds\" > 0");
             });
 
+        builder.Property(x => x.EditedMessageCount).HasDefaultValue(3);
+        builder.Property(x => x.EditWindowSeconds).HasDefaultValue(4);
+
         builder.HasKey(x => x.GuildId);
 
         builder.Property(x => x.GuildId).IsRequired().HasConversion<long>().HasColumnType("bigint").ValueGeneratedNever();

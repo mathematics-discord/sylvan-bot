@@ -124,13 +124,13 @@ public static class DependencyInjection
             services.AddSingleton<IDiscordGatewayHandler>(sp => sp.GetRequiredService<RoleReactionGatewayHandler>());
             services.AddHostedService(sp => sp.GetRequiredService<RoleReactionGatewayHandler>());
 
-            services.AddSingleton<ImageBurstSpamDetector>();
-            services.AddSingleton<ImageSpamSettingsService>();
+            services.AddSingleton<SpamDetector>();
+            services.AddSingleton<SpamSettingsService>();
 
             services.AddSingleton<DiscordGuildEmojiImporter>();
             services.AddModerationLogging(configuration);
-            services.AddSingleton<ImageBurstSpamGatewayHandler>();
-            services.AddSingleton<IDiscordGatewayHandler>(sp => sp.GetRequiredService<ImageBurstSpamGatewayHandler>());
+            services.AddSingleton<SpamGatewayHandler>();
+            services.AddSingleton<IDiscordGatewayHandler>(sp => sp.GetRequiredService<SpamGatewayHandler>());
 
             services.AddScoped<RoleColourOperations>();
             services.AddSingleton<RoleColourReconciler>();

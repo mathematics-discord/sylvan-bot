@@ -25,7 +25,7 @@ All guild configuration commands are under administrator-only `/config`, protect
 - `/config logs setup`, `exclude`, `include`, `exclusions`.
 - `/config working-hours show`, `ping-role`, `eligible-role`, `exempt-role`, `enable`, `disable`.
 - `/config colour upsert`, `delete`, `sync`.
-- `/config image-spam`.
+- `/config spam-detect image-burst` and `/config spam-detect edit-burst`.
 - Existing `/config sylvanmail` and `/config rolereact`.
 
 The personal `/working-hours` and `/colour` commands retain their permissions. Deployment configuration remains in its existing environment files; no

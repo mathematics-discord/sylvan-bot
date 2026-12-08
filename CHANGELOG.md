@@ -2,6 +2,10 @@
 
 Release notes are curated by hand with [Changie](https://changie.dev/).
 
+# v1.4.4 - 2026-12-08
+## Moderation
+### Changed
+- <@&1522665207225127034> and above with access to deletion logs can now find bulk deletions by affected user ID. Each author is mentioned without being notified.
 # v1.4.3 - 2026-12-07
 ## General
 ### Added

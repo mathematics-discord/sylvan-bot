@@ -54,7 +54,7 @@ See the [feature guides](../features/) for automatic behaviour and staff workflo
 
 - [/config logs](./logging/) — Choose log destinations and channel exclusions.
 
-- [/config image-spam](./spam/) — View or adjust image burst detection.
+- [/config spam-detect image-burst and edit-burst](./spam/) — View or adjust attachment and edit thresholds.
 
 - [/config working-hours](./working-conditions/) — Choose the ping role,
   include moderator tiers, and pause or resume scheduling for the server.

@@ -1,17 +1,13 @@
 ---
-title: Image-spam detection
-description: Automatic bans for attachment bursts across several channels.
+title: Spam detect
+description: Automatic bans for attachment bursts and rapid edits.
 ---
 
 import RoleMention from '../../../components/RoleMention.astro';
 
-Image-spam detection watches for one member posting messages with enough attachments across several distinct server text channels within a short window. Repeated messages in the same channel do not count as additional channels. When the threshold is reached, Sylvan attempts to ban the member.
+When Spam detect is enabled, Sylvan can automatically ban a member for attachment spam or rapid message edits in server text channels. All attachment types count. Threads, bots, and webhooks are excluded.
 
-Despite the name, **this counts attachments; it does not check whether they are images**, inspect their contents or require the attachments to be identical. Threads are not included. Bots and webhooks are ignored.
-
-## Thresholds
-
-The defaults are four distinct channels, at least two attachments on each qualifying message, within 45 seconds. <RoleMention id="administrators" /> can view or change them with [/config image-spam](../../commands/spam/). Detection needs an enabled configuration; viewing settings alone does not create one. Supplying a setting creates a configuration if needed.
+<RoleMention id="administrators" /> can view the current settings privately or change them using the [Spam detect commands](../../commands/spam/).
 
 ## Exemptions and outcomes
 

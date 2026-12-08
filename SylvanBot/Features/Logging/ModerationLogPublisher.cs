@@ -185,17 +185,38 @@ public sealed class ModerationLogPublisher(
             usernames[authorId] = author?.Username ?? authorId.ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
 
-        (DateTimeOffset CreatedAtUtc, string Name, string, string Content)[] rows = retained
+        var included = retained
             .Where(message => message.ExpiresAtUtc > DateTimeOffset.UtcNow)
-            .Select(message => (message.CreatedAtUtc, sourceChannel.Name, usernames[message.AuthorId], message.Content))
             .ToArray();
 
-        if (rows.Length == 0)
+        if (included.Length == 0)
             return false;
 
+        var rows = included
+            .Select(message => (message.CreatedAtUtc, sourceChannel.Name, usernames[message.AuthorId], message.Content))
+            .ToArray();
         DownloadedAttachment transcript = new DownloadedAttachment("bulk-delete.txt", "text/plain; charset=utf-8", BulkDeleteTranscript.Create(rows));
 
-        await SendLogAsync(logChannel: logChannel, [transcript], ct: ct, text: text);
+        var affected = included
+            .Select(message => message.AuthorId)
+            .Distinct();
+        string heading = $"{text}\nAffected:";
+        string summary = heading;
+        IReadOnlyCollection<DownloadedAttachment> attachments = [transcript];
+        foreach (ulong authorId in affected)
+        {
+            string mention = $" <@{authorId}>";
+            if (summary.Length + mention.Length > DiscordConfig.MaxMessageSize)
+            {
+                await SendLogAsync(logChannel, attachments, ct, text: summary);
+                attachments = [];
+                summary = heading;
+            }
+
+            summary += mention;
+        }
+
+        await SendLogAsync(logChannel, attachments, ct, text: summary);
 
         return true;
     }

@@ -376,6 +376,16 @@ partial class BotDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("BurstDurationSeconds")
                     .HasColumnType("integer");
 
+                b.Property<int>("EditWindowSeconds")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer")
+                    .HasDefaultValue(4);
+
+                b.Property<int>("EditedMessageCount")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer")
+                    .HasDefaultValue(3);
+
                 b.Property<bool>("IsEnabled")
                     .HasColumnType("boolean");
 

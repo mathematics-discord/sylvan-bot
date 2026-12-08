@@ -15,6 +15,10 @@ public sealed class ImageSpamSettings
         IsEnabled = true;
     }
 
+    public int EditedMessageCount { get; private set; } = 3;
+
+    public int EditWindowSeconds { get; private set; } = 4;
+
     public int BurstDurationSeconds { get; private set; }
 
     public ulong GuildId { get; private set; }
@@ -32,8 +36,10 @@ public sealed class ImageSpamSettings
         IsEnabled = false;
     }
 
-    public void Update(int? requiredChannelCount, int? requiredAttachmentCount, int? burstDurationSeconds)
+    public void Update(int? requiredChannelCount, int? requiredAttachmentCount, int? burstDurationSeconds, int? editedMessageCount, int? editWindowSeconds)
     {
+        EditedMessageCount = editedMessageCount ?? EditedMessageCount;
+        EditWindowSeconds = editWindowSeconds ?? EditWindowSeconds;
         RequiredChannelCount = requiredChannelCount ?? RequiredChannelCount;
         RequiredAttachmentCount = requiredAttachmentCount ?? RequiredAttachmentCount;
         BurstDurationSeconds = burstDurationSeconds ?? BurstDurationSeconds;
