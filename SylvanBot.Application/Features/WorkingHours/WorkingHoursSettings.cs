@@ -8,76 +8,22 @@ public sealed class WorkingHoursSettings
 
     public ulong? PingRoleId { get; set; }
 
-    public ICollection<WorkingHoursEligibleRole> EligibleRoles { get; set; } = [];
-
-    public bool IsComplete => PingRoleId.HasValue && EligibleRoles.Count > 0;
-
     public void SetPingRole(ulong roleId)
     {
         if (Enabled)
             throw new BotCommandException("Disable Working Hours before changing the ping role.");
 
-        var eligible = EligibleRoles.Any(role => role.RoleId == roleId);
-
-        if (roleId == 0 || roleId == GuildId || eligible)
-            throw new BotCommandException("The ping role cannot be @everyone, an eligible role or an exemption role.");
+        if (roleId == 0 || roleId == GuildId)
+            throw new BotCommandException("The ping role must be a valid role other than @everyone.");
 
         PingRoleId = roleId;
     }
 
-    public void ChangeEligibleRole(ulong roleId, bool add)
-    {
-        if (roleId == 0 || roleId == GuildId || roleId == PingRoleId)
-            throw new BotCommandException("An eligible role cannot be @everyone or the ping role.");
-
-        WorkingHoursEligibleRole? role = EligibleRoles.SingleOrDefault(item => item.RoleId == roleId);
-
-        if (add)
-        {
-            if (role is null)
-                EligibleRoles.Add(new WorkingHoursEligibleRole { GuildId = GuildId, RoleId = roleId });
-
-            return;
-        }
-
-        if (role is null)
-            return;
-
-        if (role.IsExempt)
-            throw new BotCommandException("Remove this role's exemption before removing its eligibility.");
-
-        if (Enabled && EligibleRoles.Count == 1)
-            throw new BotCommandException("Disable Working Hours before removing the last eligible role.");
-
-        EligibleRoles.Remove(role);
-    }
-
-    public void ChangeExemptRole(ulong roleId, bool add)
-    {
-        WorkingHoursEligibleRole? role = EligibleRoles.SingleOrDefault(item => item.RoleId == roleId);
-
-        if (role is null)
-        {
-            if (add)
-                throw new BotCommandException("An exemption role must already be eligible.");
-
-            return;
-        }
-
-        role.IsExempt = add;
-    }
-
-    public Optional<bool> DesiredPingRole(bool eligible, bool exempt, bool scheduleEnabled, bool active)
+    public Optional<bool> DesiredPingRole(bool eligible, bool scheduleEnabled, bool active)
     {
         if (!eligible)
-            return new Optional<bool>(false);
+            return new Optional<bool>(value: false);
 
-        if (!Enabled)
-            return exempt ? default : new Optional<bool>(true);
-
-        if (scheduleEnabled)
-            return new Optional<bool>(active);
-
-        return exempt ? default : new Optional<bool>(true);
+        return Enabled && scheduleEnabled ? new Optional<bool>(active) : default;
     }
 }

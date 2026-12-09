@@ -7,13 +7,47 @@ namespace SylvanBot.Features.WorkingHours;
 using DotNext;
 
 public sealed class WorkingHoursSchedules(
-    DiscordSocketClient client,
     IDbContextFactory<BotDbContext> contexts,
-    WorkingHoursRuntime runtime,
-    WorkingHoursGuildRules rules,
-    WorkingHoursReconciler reconciler
+    TimeProvider time
 )
 {
+    public async Task<string> SetPingRoleAsync(SocketGuild guild, IGuildUser caller, bool add, CancellationToken ct)
+    {
+        await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
+        WorkingHoursSettings? settings = await db.WorkingHoursSettings.FindAsync([guild.Id], ct);
+
+        if (settings?.PingRoleId is not { } id || guild.GetRole(id) is not { } role)
+            return "Ask an administrator to configure the Working Hours ping role.";
+
+        if (WorkingHoursGuildRules.GrantsModeration(role))
+            return "Ask an administrator to configure a ping role without Timeout Members or Administrator.";
+
+        IGuildUser member = guild.GetUser(caller.Id) ?? caller;
+        var hasRole = member.RoleIds.Contains(id);
+        var eligible = member.GuildPermissions.ModerateMembers;
+        var checkSchedule = hasRole != add && settings.Enabled && eligible;
+
+        WorkingHoursPreference? preference = checkSchedule
+            ? await db.WorkingHours
+                .AsNoTracking()
+                .SingleOrDefaultAsync(item => item.GuildId == guild.Id && item.MemberId == member.Id && item.Enabled, ct)
+            : null;
+
+        var (apply, message) = WorkingHoursPresentation.ManualRoleChange(role.Mention, add, hasRole, eligible, preference?.Window, time.GetUtcNow());
+
+        if (!apply)
+            return message;
+
+        RequestOptions options = new RequestOptions { CancelToken = ct };
+
+        if (add)
+            await member.AddRoleAsync(id, options);
+        else
+            await member.RemoveRoleAsync(id, options);
+
+        return message;
+    }
+
     public async Task<string> SetScheduleAsync(
         ulong guildId,
         ulong memberId,
@@ -24,59 +58,21 @@ public sealed class WorkingHoursSchedules(
         string? timezone,
         CancellationToken ct)
     {
-        WorkingHoursGuildState state = runtime.ForGuild(guildId);
-        await state.Gate.WaitAsync(ct);
+        await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
+        WorkingHoursSettings? settings = await db.WorkingHoursSettings.FindAsync([guildId], ct);
 
-        try
-        {
-            await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
-            WorkingHoursSettings? settings = await LoadSettingsAsync(db: db, guildId: guildId, ct: ct);
+        if (settings is not { Enabled: true })
+            throw new BotCommandException("Working Hours scheduling is disabled for this guild. No preference or role was changed.");
 
-            if (settings is not { Enabled: true })
-                throw new BotCommandException("Working Hours scheduling is disabled for this guild. No preference or role was changed.");
+        Optional<WorkingHoursWindow> window = ValidateSubmission(username, enable, start, end, timezone);
 
-            Optional<WorkingHoursWindow> window = ValidateSubmission(
-                username: username,
-                enable: enable,
-                start: start,
-                end: end,
-                timezone: timezone);
+        await SaveScheduleAsync(db, guildId, memberId, window, ct);
 
-            SocketGuild guild = client.GetGuild(guildId);
+        var response = window is { HasValue: true, Value: var accepted }
+            ? string.Join("\n\n", WorkingHoursResponses.Accepted(accepted))
+            : "Your schedule is disabled. Use `/mod on` or `/mod off` to manage your ping role.";
 
-            if (!rules.IsReady(guild))
-                throw new BotCommandException("Current guild/member data is unavailable. No preference was changed.");
-
-            if (!settings.IsComplete)
-                throw new BotCommandException("Working Hours configuration is incomplete. No preference was changed.");
-
-            SocketGuildUser? member = guild.GetUser(memberId);
-
-            if (member is null)
-                throw new BotCommandException("Current member data is unavailable. No preference was changed.");
-
-            if (!WorkingHoursGuildRules.IsEligible(settings: settings, member: member))
-                throw new BotCommandException("Only members with a configured eligible staff role may set working hours.");
-
-            await SaveScheduleAsync(db: db, state: state, guildId: guildId, memberId: memberId, window: window, ct: ct);
-
-            Optional<int> pending = await reconciler.ReconcileSavedAsync(
-                db: db,
-                settings: settings,
-                state: state,
-                ct: ct,
-                onlyMember: memberId);
-
-            var response = window is { HasValue: true, Value: var accepted }
-                ? string.Join("\n\n", WorkingHoursResponses.Accepted(accepted))
-                : "Your schedule is disabled. Ordinary staff require the ping role; exempt seniors retain manual control.";
-
-            return "Saved. " + WorkingHoursPresentation.CompletionMessage("Role reconciliation", pending: pending) + "\n\n" + response;
-        }
-        finally
-        {
-            state.Gate.Release();
-        }
+        return "Saved. " + response;
     }
 
     private static Optional<WorkingHoursWindow> ValidateSubmission(
@@ -93,10 +89,10 @@ public sealed class WorkingHoursSchedules(
             if (start is null || end is null)
                 throw new BotCommandException("Enabling requires both start and end on every submission.");
 
-            WorkingHoursWindow parsed = WorkingHoursTimeParser.Parse(start: start, end: end, timezone: timezone);
+            WorkingHoursWindow parsed = WorkingHoursTimeParser.Parse(start, end, timezone);
 
             window = new Optional<WorkingHoursWindow>(parsed);
-            var rejection = WorkingHoursResponses.Rejection(window: parsed, username: username);
+            var rejection = WorkingHoursResponses.Rejection(parsed, username);
 
             if (rejection is not null)
                 throw new BotCommandException(rejection);
@@ -109,7 +105,6 @@ public sealed class WorkingHoursSchedules(
 
     private static async Task SaveScheduleAsync(
         BotDbContext db,
-        WorkingHoursGuildState state,
         ulong guildId,
         ulong memberId,
         Optional<WorkingHoursWindow> window,
@@ -118,39 +113,23 @@ public sealed class WorkingHoursSchedules(
         WorkingHoursPreference? preference = await db.WorkingHours
             .SingleOrDefaultAsync(
                 item => item.GuildId == guildId && item.MemberId == memberId,
-                cancellationToken: ct);
+                ct);
 
-        // Consume only losses preceding this explicit command; later gateway losses remain pending.
-        var priorLoss = state.ConsumeLoss(memberId);
-
-        try
+        if (window is { HasValue: true, Value: var schedule })
         {
-            if (window is { HasValue: true, Value: var schedule })
+            if (preference is null)
             {
-                if (preference is null)
-                {
-                    preference = new WorkingHoursPreference(guildId: guildId, memberId: memberId);
-                    db.WorkingHours.Add(preference);
-                }
-
-                preference.EnableSchedule(schedule);
-            }
-            else
-            {
-                preference?.DisableSchedule();
+                preference = new WorkingHoursPreference(guildId, memberId);
+                db.WorkingHours.Add(preference);
             }
 
-            await db.SaveChangesAsync(ct);
+            preference.EnableSchedule(schedule);
         }
-        catch when (priorLoss)
+        else
         {
-            state.RestoreLosses([memberId]);
-            throw;
+            preference?.DisableSchedule();
         }
+
+        await db.SaveChangesAsync(ct);
     }
-
-    private static Task<WorkingHoursSettings?> LoadSettingsAsync(BotDbContext db, ulong guildId, CancellationToken ct) =>
-        db.WorkingHoursSettings
-            .Include(settings => settings.EligibleRoles)
-            .SingleOrDefaultAsync(settings => settings.GuildId == guildId, cancellationToken: ct);
 }

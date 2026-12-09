@@ -7,6 +7,16 @@ namespace SylvanBot.Tests.Features.WorkingHours;
 [TestFixture]
 public sealed class WorkingHoursWindowTests
 {
+    [TestCase("09:00:00", "17:00:00", "2026-10-26T09:00:00Z", "2026-10-26T17:00:00Z")]
+    [TestCase("09:00:00", "17:00:00", "2026-10-26T17:00:00Z", "2026-10-27T09:00:00Z")]
+    [TestCase("22:00:00", "07:00:00", "2026-10-25T00:30:00Z", "2026-10-25T07:00:00Z")]
+    [TestCase("01:30:00", "02:15:00", "2026-03-29T00:00:00Z", "2026-03-30T00:30:00Z")]
+    public void NextChange_UsesResolvedInterval(string start, string end, string now, string expected)
+    {
+        WorkingHoursWindow window = WorkingHoursTimeParser.Parse(start, end, "Europe/London");
+        window.NextChange(Utc(now)).ShouldBe(Utc(expected));
+    }
+
     [Test]
     public void IsActive_FixedOffsets_MatchesCircularInterval()
     {

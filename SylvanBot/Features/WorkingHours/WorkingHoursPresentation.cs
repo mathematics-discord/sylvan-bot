@@ -1,21 +1,39 @@
-﻿namespace SylvanBot.Features.WorkingHours;
+﻿using SylvanBot.Application.Features.WorkingHours;
 
-using DotNext;
+namespace SylvanBot.Features.WorkingHours;
 
 internal static class WorkingHoursPresentation
 {
-    public static string FormatRoles(IEnumerable<string> roles)
+    public static (bool Apply, string Message) ManualRoleChange(
+        string role,
+        bool add,
+        bool hasRole,
+        bool eligible,
+        WorkingHoursWindow? window,
+        DateTimeOffset now)
     {
-        var text = string.Join(", ", values: roles);
+        if (hasRole == add)
+            return (false, add ? $"You already have {role}." : $"You don?t have {role}.");
 
-        return text.Length == 0 ? "none" : text;
+        if (add && !eligible)
+            return (false, $"You need Timeout Members to receive {role}.");
+
+        var message = add ? $"{role} added." : $"{role} removed.";
+
+        if (window is null)
+            return (true, message);
+
+        if (window.IsActive(now) != add)
+            return (false, $"Disable Working Hours with `/working-hours enable:False` before using `/mod {(add ? "on" : "off")}`.");
+
+        var timestamp = window.NextChange(now).ToUnixTimeSeconds();
+
+        message += add
+            ? $" The role will be removed at the end of your current working-hours interval <t:{timestamp}:R>."
+              + " Disable Working Hours to keep the role."
+            : $" You will receive the role again at the start of your next working-hours interval <t:{timestamp}:R>."
+              + " Disable Working Hours to keep the role removed.";
+
+        return (true, message);
     }
-
-    public static string CompletionMessage(string action, Optional<int> pending) =>
-        pending switch
-        {
-            { IsUndefined: true } => $"{action} pending: configuration or member data is unavailable. Reconciliation will retry.",
-            { HasValue: true, Value: 0 } => $"{action} completed for the currently observed members.",
-            { HasValue: true, Value: var count } => $"{action} pending for {count} member(s). Reconciliation will retry.",
-        };
 }

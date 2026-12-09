@@ -16,7 +16,7 @@ partial class BotDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261206234948_RecordRpsAllegedPlay";
+    public override string LastMigrationId => "20261209215055_RemoveWorkingHoursEligibleRoles";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -963,25 +963,6 @@ partial class BotDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("ticket_moderators");
             });
 
-        modelBuilder.Entity("SylvanBot.Application.Features.WorkingHours.WorkingHoursEligibleRole", b =>
-            {
-                b.Property<long>("GuildId")
-                    .HasColumnType("bigint");
-
-                b.Property<long>("RoleId")
-                    .HasColumnType("bigint");
-
-                b.Property<bool>("IsExempt")
-                    .HasColumnType("boolean");
-
-                b.HasKey("GuildId", "RoleId");
-
-                b.ToTable("working_hours_eligible_roles", t =>
-                    {
-                        t.HasCheckConstraint("CK_working_hours_eligible_roles_identity", "\"RoleId\" <> 0 AND \"RoleId\" <> \"GuildId\"");
-                    });
-            });
-
         modelBuilder.Entity("SylvanBot.Application.Features.WorkingHours.WorkingHoursPreference", b =>
             {
                 b.Property<long>("GuildId")
@@ -1184,23 +1165,9 @@ partial class BotDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Publications");
             });
 
-        modelBuilder.Entity("SylvanBot.Application.Features.WorkingHours.WorkingHoursEligibleRole", b =>
-            {
-                b.HasOne("SylvanBot.Application.Features.WorkingHours.WorkingHoursSettings", null)
-                    .WithMany("EligibleRoles")
-                    .HasForeignKey("GuildId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
-            });
-
         modelBuilder.Entity("SylvanBot.Application.Features.SylvanMail.SylvanMailOperation", b =>
             {
                 b.Navigation("Deliveries");
-            });
-
-        modelBuilder.Entity("SylvanBot.Application.Features.WorkingHours.WorkingHoursSettings", b =>
-            {
-                b.Navigation("EligibleRoles");
             });
 #pragma warning restore 612, 618
     }

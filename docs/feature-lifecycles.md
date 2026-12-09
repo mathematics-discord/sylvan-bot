@@ -5,7 +5,7 @@ shared repository, mediator or role-management engine.
 
 | Feature            | Ownership and pattern                                                                                                                                                                                                                                                                                      |
 |--------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| Working Hours      | Configuration and schedule application services share the guild gate owned by `WorkingHoursRuntime`. `WorkingHoursReconciler` runs the reconciliation loop. Gateway observations use only the guild state's short synchronous lock; no awaited work runs under it.                                         |
+| Working Hours      | The worker checks members with enabled schedules and current holders of the configured ping role. |
 | SylvanMail         | Configuration, draft confirmation and relay use the same PostgreSQL advisory lock. The owning workflow creates the context and releases the lock. Conversation and reporting collaborators borrow that context. Delivery intent is saved before sending; uncertain sends are never automatically replayed. |
 | Moderation logging | The bounded, ordered producer-consumer worker coordinates the write-through message cache and publisher. Scope resolution and Discord publication do not own or remove cached evidence. A successful publication precedes deletion completion.                                                             |
 | Role Reactions     | Configuration and reaction application share `RoleReactionRuntime`'s guild gate. Parsing and permission policy remain at the Discord boundary.                                                                                                                                                             |
@@ -23,7 +23,7 @@ behaviour rather than gaining an outbox or indefinite drain.
 All guild configuration commands are under administrator-only `/config`, protected by Discord registration permissions and runtime preconditions:
 
 - `/config logs setup`, `exclude`, `include`, `exclusions`.
-- `/config working-hours show`, `ping-role`, `eligible-role`, `exempt-role`, `enable`, `disable`.
+- `/config working-hours show`, `ping-role`, `enable`, `disable`.
 - `/config colour upsert`, `delete`, `sync`.
 - `/config spam-detect image-burst` and `/config spam-detect edit-burst`.
 - Existing `/config sylvanmail` and `/config rolereact`.

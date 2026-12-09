@@ -47,8 +47,7 @@ on the following day. Equal start and end times count as zero minutes.
 
 ## While your schedule is enabled
 
-A reply beginning **Saved.** confirms the schedule was recorded. The next
-line tells you whether Sylvan has finished applying the role. Any HR or
+A reply beginning **Saved.** confirms the schedule was recorded. Sylvan checks your role on its next pass. Any HR or
 night-shift commentary that follows is part of the confirmation.
 
 ## Disable your schedule
@@ -57,6 +56,5 @@ night-shift commentary that follows is part of the confirmation.
 /working-hours enable:False
 ```
 
-Omit `start`, `end`, and `timezone`. Your role returns to the
-[unscheduled default](../../features/working-hours/#when-do-i-have-the-role).
-Most moderators hold it all day. Exempt moderators keep manual control.
+Omit `start`, `end`, and `timezone`. Your ping role stays as it is.
+Use `/mod on` to receive it or `/mod off` to remove it. Both commands reply privately.

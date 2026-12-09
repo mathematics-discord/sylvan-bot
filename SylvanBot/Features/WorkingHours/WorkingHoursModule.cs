@@ -4,8 +4,8 @@ namespace SylvanBot.Features.WorkingHours;
 
 [CommandContextType(InteractionContextType.Guild)]
 [RequireContext(ContextType.Guild)]
-[DefaultMemberPermissions(GuildPermission.MuteMembers)]
-[RequireUserPermission(GuildPermission.MuteMembers)]
+[DefaultMemberPermissions(GuildPermission.ModerateMembers)]
+[RequireUserPermission(GuildPermission.ModerateMembers)]
 public sealed class WorkingHoursModule(WorkingHoursSchedules coordinator, IHostApplicationLifetime lifetime) : SlashCommandBase
 {
     [SlashCommand("working-hours", "Set your recurring daily Working Hours")]

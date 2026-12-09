@@ -1,9 +1,9 @@
-﻿using SylvanBot.Features.WorkingHours;
+﻿namespace SylvanBot.Features.Configuration;
+
+using SylvanBot.Features.WorkingHours;
 using SylvanBot.Interactions;
-
-namespace SylvanBot.Features.Configuration;
-
 using DotNext;
+using static SylvanBot.Features.WorkingHours.WorkingConditionsChange;
 
 public sealed partial class ConfigModule
 {
@@ -28,29 +28,13 @@ public sealed partial class ConfigModule
         }
 
         [SlashCommand("ping-role", "Set the ping role while scheduling is disabled; the old role is left unchanged")]
-        public Task PingRoleAsync(IRole role) => UpdateAsync(change: WorkingConditionsChange.PingRole, role: role);
-
-        [SlashCommand("eligible-role", "Add or remove a role that authorises participation")]
-        public Task EligibleRoleAsync(WorkingRoleAction action, IRole role) =>
-            UpdateAsync(
-                action == WorkingRoleAction.Add
-                    ? WorkingConditionsChange.AddEligible
-                    : WorkingConditionsChange.RemoveEligible,
-                role: role);
-
-        [SlashCommand("exempt-role", "Add or remove an eligible role's unscheduled exemption")]
-        public Task ExemptRoleAsync(WorkingRoleAction action, IRole role) =>
-            UpdateAsync(
-                action == WorkingRoleAction.Add
-                    ? WorkingConditionsChange.AddExempt
-                    : WorkingConditionsChange.RemoveExempt,
-                role: role);
+        public Task PingRoleAsync(IRole role) => UpdateAsync(change: PingRole, role: role);
 
         [SlashCommand("enable", "Enable scheduling once configuration is complete and valid")]
-        public Task EnableAsync() => UpdateAsync(WorkingConditionsChange.Enable);
+        public Task EnableAsync() => UpdateAsync(Enable);
 
-        [SlashCommand("disable", "Suspend scheduling and restore ordinary staff ping-role defaults")]
-        public Task DisableAsync() => UpdateAsync(WorkingConditionsChange.Disable);
+        [SlashCommand("disable", "Pause Working Hours schedules for the server")]
+        public Task DisableAsync() => UpdateAsync(Disable);
 
         private async Task UpdateAsync(WorkingConditionsChange change, IRole? role = null)
         {

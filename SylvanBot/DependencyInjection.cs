@@ -163,14 +163,12 @@ public static class DependencyInjection
 
         private void AddWorkingHours()
         {
-            services.AddSingleton<WorkingHoursRuntime>();
             services.AddSingleton<WorkingHoursGuildRules>();
             services.AddSingleton<WorkingHoursReconciler>();
             services.AddSingleton<WorkingHoursConfigurationView>();
             services.AddSingleton<WorkingHoursConfiguration>();
             services.AddSingleton<WorkingHoursSchedules>();
             services.AddHostedService<WorkingHoursWorker>();
-            services.AddSingleton<IDiscordGatewayHandler, WorkingHoursGatewayHandler>();
         }
 
         private void AddPersistence(IConfiguration configuration)

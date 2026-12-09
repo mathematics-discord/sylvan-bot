@@ -7,8 +7,8 @@ namespace SylvanBot.Application.Features.WorkingHours;
 public sealed class WorkingHoursWindow
 {
     private static readonly ZoneLocalMappingResolver Resolver = Resolvers.CreateMappingResolver(
-        ambiguousTimeResolver: Resolvers.ReturnEarlier,
-        skippedTimeResolver: Resolvers.ReturnForwardShifted);
+        Resolvers.ReturnEarlier,
+        Resolvers.ReturnForwardShifted);
 
     private readonly DateTimeZone? _zone;
     private readonly (int Seconds, long FractionTicks) _start;
@@ -34,7 +34,7 @@ public sealed class WorkingHoursWindow
         ZoneId = zoneId;
         _start = ExecutionTime(start);
         _end = ExecutionTime(end);
-        _overnight = string.CompareOrdinal(strA: end, strB: start) < 0;
+        _overnight = string.CompareOrdinal(end, start) < 0;
     }
 
     public string StartText { get; }
@@ -47,36 +47,54 @@ public sealed class WorkingHoursWindow
 
     public bool IsActive(DateTimeOffset now)
     {
-        if (string.Equals(a: StartText, b: EndText, comparisonType: StringComparison.Ordinal))
+        if (string.Equals(StartText, EndText, StringComparison.Ordinal))
             return false;
 
         Instant instant = Instant.FromDateTimeOffset(now);
 
-        LocalDate date = _zone is null ? (instant + Duration.FromMinutes(OffsetMinutes!.Value)).InUtc().Date : instant.InZone(_zone).Date;
+        LocalDate date = LocalDateAt(instant);
 
         for (var day = -1; day <= 0; day++)
         {
-            LocalDate startDate = date.PlusDays(day);
-            Instant start = Resolve(date: startDate, time: _start);
-            Instant end = Resolve(startDate.PlusDays(_overnight ? 1 : 0), time: _end);
+            (Instant start, Instant end) = Interval(date.PlusDays(day));
 
-            if (end > start && instant >= start && instant < end)
+            if (start <= instant && instant < end)
                 return true;
         }
 
         return false;
     }
 
+    // Called for enabled, validated schedules only. Skip empty intervals across clock changes.
+    public DateTimeOffset NextChange(DateTimeOffset now)
+    {
+        Instant instant = Instant.FromDateTimeOffset(now);
+        LocalDate date = LocalDateAt(instant).PlusDays(-1);
+
+        if (string.Equals(StartText, EndText, StringComparison.Ordinal))
+            throw new InvalidOperationException("An empty window has no next boundary.");
+
+        while (true)
+        {
+            (Instant start, Instant end) = Interval(date);
+
+            if (end > start && end > instant)
+                return (start > instant ? start : end).ToDateTimeOffset();
+
+            date = date.PlusDays(1);
+        }
+    }
+
     private static (int Seconds, long FractionTicks) ExecutionTime(string text)
     {
         var seconds =
-            (int.Parse(text.AsSpan(start: 0, length: 2), provider: CultureInfo.InvariantCulture) * 3600)
-            + (int.Parse(text.AsSpan(start: 3, length: 2), provider: CultureInfo.InvariantCulture) * 60)
-            + int.Parse(text.AsSpan(start: 6, length: 2), provider: CultureInfo.InvariantCulture);
+            (int.Parse(text.AsSpan(0, 2), CultureInfo.InvariantCulture) * 3600)
+            + (int.Parse(text.AsSpan(3, 2), CultureInfo.InvariantCulture) * 60)
+            + int.Parse(text.AsSpan(6, 2), CultureInfo.InvariantCulture);
 
         var fraction = text.Length > 8 ? text[9..] : string.Empty;
-        var ticksText = fraction.PadRight(totalWidth: 7, paddingChar: '0');
-        var ticks = long.Parse(ticksText.AsSpan(start: 0, length: 7), provider: CultureInfo.InvariantCulture);
+        var ticksText = fraction.PadRight(7, '0');
+        var ticks = long.Parse(ticksText.AsSpan(0, 7), CultureInfo.InvariantCulture);
 
         // Canonical fractions have no trailing zero; any remaining digits require rounding up.
         if (fraction.Length > 7)
@@ -85,11 +103,18 @@ public sealed class WorkingHoursWindow
         return (seconds, ticks);
     }
 
+    private LocalDate LocalDateAt(Instant instant) => _zone is null
+        ? (instant + Duration.FromMinutes(OffsetMinutes!.Value)).InUtc().Date
+        : instant.InZone(_zone).Date;
+
+    private (Instant Start, Instant End) Interval(LocalDate date) =>
+        (Resolve(date, _start), Resolve(date.PlusDays(_overnight ? 1 : 0), _end));
+
     private Instant Resolve(LocalDate date, (int Seconds, long FractionTicks) time)
     {
         Instant whole = _zone is null
             ? date.AtMidnight().InUtc().ToInstant() + Duration.FromSeconds(time.Seconds - (OffsetMinutes!.Value * 60))
-            : _zone.ResolveLocal(date.AtMidnight().PlusSeconds(time.Seconds), resolver: Resolver).ToInstant();
+            : _zone.ResolveLocal(date.AtMidnight().PlusSeconds(time.Seconds), Resolver).ToInstant();
 
         return whole + Duration.FromTicks(time.FractionTicks);
     }

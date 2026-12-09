@@ -7,10 +7,7 @@ import RoleMention from '../../../components/RoleMention.astro';
 
 ## I still have the role outside my hours
 
-- **You turned your schedule off.** The default gives you
-  <RoleMention id="268886789983436800" /> around the clock. If one of your
-  staff roles is exempt, turning off the schedule instead leaves the ping
-  role as it was.
+- **You turned your schedule off.** Your ping role stays as it was. Use `/mod off` to remove it.
 - **Your schedule is on.** Check the time zone and both ends of the window.
   A fixed offset stays the same when local clocks change. An overnight
   window continues into the next day. To correct it, [submit your hours
@@ -32,7 +29,7 @@ For accepted formats and examples, see the [personal command](../../commands/wor
 ## The role update is pending
 
 If the reply starts with **Saved.**, Sylvan has recorded the change and will
-retry the role update. Give it time, then check the roles on your Discord
+check your role on its next pass. Give it time, then check the roles on your Discord
 profile. Manually changing the ping role while your schedule is on only
 lasts until Sylvan next applies your hours.
 
@@ -43,15 +40,9 @@ The reply also flags a missing **Manage Roles** permission or unavailable member
 
 ## I can’t set a schedule
 
-Run `/working-hours` in the server. If the command is missing or Sylvan
-says you need an eligible staff role, ask an administrator to check that
-your moderator role is included in the setup and that you have **Mute
-Members**. If scheduling is disabled, an administrator must enable it
+Run `/working-hours` in the server with **Timeout Members**. If scheduling is disabled, an administrator must enable it
 before anyone can change their hours.
 
-If you leave the server or lose your last eligible role, Sylvan disables
+If you leave the server or lose **Timeout Members**, Sylvan disables
 your personal schedule when it detects the change. Once you’re eligible
 again, [set your hours](../../staff/working-hours/) to resume.
-
-If the reply says member data is unavailable and **no preference was changed**,
-try the command again once Sylvan has reconnected.

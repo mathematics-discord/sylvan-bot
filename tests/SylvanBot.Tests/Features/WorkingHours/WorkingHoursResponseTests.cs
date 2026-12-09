@@ -1,3 +1,4 @@
+using SylvanBot.Features.WorkingHours;
 using SylvanBot.Application.Features.WorkingHours;
 
 namespace SylvanBot.Tests.Features.WorkingHours;
@@ -7,6 +8,20 @@ using static WorkingHoursWindowTests;
 [TestFixture]
 public sealed class WorkingHoursResponseTests
 {
+    [TestCase(true, true, 18, false, "You already have <@&123>.")]
+    [TestCase(false, false, 10, false, "You don?t have <@&123>.")]
+    [TestCase(true, false, 18, false, "/working-hours enable:False")]
+    [TestCase(false, true, 10, false, "/working-hours enable:False")]
+    [TestCase(true, false, 10, true, "<t:61200:R>")]
+    [TestCase(false, true, 18, true, "<t:118800:R>")]
+    public void ManualRoleChange_RespectsCurrentRoleAndSchedule(bool add, bool hasRole, int hour, bool expectedChange, string reply)
+    {
+        WorkingHoursWindow window = Window("09:00:00Z", "17:00:00Z");
+        var (apply, message) = WorkingHoursPresentation.ManualRoleChange("<@&123>", add, hasRole, true, window, DateTimeOffset.UnixEpoch.AddHours(hour));
+        apply.ShouldBe(expectedChange);
+        message.ShouldContain(reply);
+    }
+
     [TestCase("00:00:00Z", "```text\n@Rat is not in the time file.\nThis incident will be reported.\n```")]
     [TestCase("00:00:59.999999999999999999Z", "```text\n@Rat is not in the time file.\nThis incident will be reported.\n```")]
     [TestCase("00:01:00Z", "VERY FUNNY. AREN'T YOU FUNNY. HEHEHEHE.")]
@@ -94,21 +109,18 @@ public sealed class WorkingHoursResponseTests
         response.ShouldContain("17-week");
     }
 
-    [TestCase(false, false, false, false, false)]
-    [TestCase(false, true, true, true, false)]
-    [TestCase(true, false, true, true, true)]
-    [TestCase(true, false, true, false, false)]
-    [TestCase(true, true, true, true, true)]
-    [TestCase(true, true, true, false, false)]
-    [TestCase(true, false, false, false, true)]
-    [TestCase(true, true, false, false, null)]
-    public void DesiredPingRole_FullRoleTable_ReturnsPolicy(bool eligible, bool exempt, bool enabled, bool active, bool? expected)
+    [TestCase(false, false, false, false)]
+    [TestCase(false, true, true, false)]
+    [TestCase(true, true, true, true)]
+    [TestCase(true, true, false, false)]
+    [TestCase(true, false, false, null)]
+    public void DesiredPingRole_FullRoleTable_ReturnsPolicy(bool eligible, bool enabled, bool active, bool? expected)
     {
         // Arrange
         WorkingHoursSettings settings = new WorkingHoursSettings { Enabled = true };
 
         // Act / Assert
-        settings.DesiredPingRole(eligible: eligible, exempt: exempt, scheduleEnabled: enabled, active: active)
+        settings.DesiredPingRole(eligible: eligible, scheduleEnabled: enabled, active: active)
             .ShouldBe(expected.HasValue ? new Optional<bool>(expected.Value) : default);
     }
 }
