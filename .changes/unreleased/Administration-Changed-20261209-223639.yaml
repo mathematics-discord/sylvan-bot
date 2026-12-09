@@ -1,4 +1,0 @@
-component: Administration
-kind: Changed
-body: Working Hours now uses the Timeout Members permission for eligibility. Administrators only need to configure the ping role. The eligible-role and exemption settings have been removed.
-time: 2026-12-09T22:36:39.4257985Z
