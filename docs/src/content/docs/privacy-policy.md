@@ -1,13 +1,13 @@
 ---
 title: Sylvan Privacy Policy
-description: How Sylvan and SylvanMail handle your information and how to contact the operator about your data.
+description: How Sylvan and ModMail handle your information and how to contact the operator about your data.
 ---
 
 Last updated 10 November 2026
 
-**ratgirl** operates Sylvan and SylvanMail for the Mathematics Discord server and is the data controller for the information these bots handle. For a
+**ratgirl** operates Sylvan and ModMail for the Mathematics Discord server and is the data controller for the information these bots handle. For a
 copy of your data, a correction, deletion or a privacy complaint, email [rattus-ratgirl@protonmail.com](mailto:rattus-ratgirl@protonmail.com). You can
-use this address after leaving the server. Email goes to the operator. A DM to SylvanMail goes to the moderation team.
+use this address after leaving the server. Email goes to the operator. A DM to ModMail goes to the moderation team.
 
 ## Server messages and automatic moderation
 
@@ -15,7 +15,7 @@ Sylvan receives server messages and edits through Discord. Where automatic moder
 staff. A match can cause Sylvan to delete the message, time out its author or ban them. The reason recorded for a timeout or ban can include an
 excerpt of the message. A separate spam check counts attachments posted by the same member across several channels within a short period. It can issue
 a ban based on that pattern without inspecting the files. You can ask a moderator to review an automatic action
-through [SylvanMail](https://discord.com/users/1567888927048863784).
+through [ModMail](https://discord.com/users/1567888927048863784).
 
 In channels covered by edit or deletion logging, Sylvan takes a temporary snapshot of members’ messages. It includes the text, author ID, server,
 channel and message IDs, timestamps, and attachment links, types and sizes. Excluded channels and logging destinations are skipped. The snapshot
@@ -41,9 +41,9 @@ replies can remain on Discord.
 Ticket details are normally posted to designated channels. An authorised moderator can also use `/ticket show` or `/ticket showhidden` to post a
 result in the channel where they run the command. Anyone with access to that channel can read the result, including any attached comment.
 
-## Direct messages to SylvanMail
+## Direct messages to ModMail
 
-When you DM SylvanMail, it relays your message and supported attachments into a staff forum conversation identified by your username and Discord ID.
+When you DM ModMail, it relays your message and supported attachments into a staff forum conversation identified by your username and Discord ID.
 Staff with access to that conversation can read it. A new conversation can also show your recent ticket history. Staff can reply under their username
 or as “staff”. If a reply is signed “staff”, the recipient does not see the moderator’s name. Staff and the operator can still identify who sent it.
 

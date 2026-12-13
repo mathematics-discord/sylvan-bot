@@ -42,7 +42,7 @@ public sealed class SylvanMailDraftWorkflow(
             finally
             {
                 logger.LogDebug(
-                    "SylvanMail draft read for source {SourceId}: {ElapsedMs} ms",
+                    "ModMail draft read for source {SourceId}: {ElapsedMs} ms",
                     messageId,
                     Stopwatch.GetElapsedTime(readStarted).TotalMilliseconds);
             }
@@ -121,7 +121,7 @@ public sealed class SylvanMailDraftWorkflow(
                     source: message,
                     new Optional<ulong>(threadId),
                     receiptId: default,
-                    "Not cancelled: SylvanMail is temporarily busy. Remove and re-add your cancel reaction to try again.",
+                    "Not cancelled: ModMail is temporarily busy. Remove and re-add your cancel reaction to try again.",
                     ct: ct);
             }
             else
@@ -140,27 +140,19 @@ public sealed class SylvanMailDraftWorkflow(
         var recorded = await db.SylvanMailOperations
             .AnyAsync(item => item.SourceMessageId == message.SourceMessageId, cancellationToken: ct);
 
-        if (recorded)
+        if (!recorded)
         {
-            if (action is SendAnonymous or SendSigned)
-                await relay.RelayLockedAsync(db, message, ct);
+            if (string.IsNullOrEmpty(message.OutboundPrefix))
+                throw new BotCommandException("Not sent: mention Sylvan or reply to Sylvan with the reply ping enabled before confirming.");
 
-            await drafts.SetDraftReadyAsync(threadId: message.SourceChannelId, messageId: message.SourceMessageId, ready: false, ct: ct);
-
-            return;
+            SylvanMailContent.Validate(message);
         }
 
-        if (string.IsNullOrEmpty(message.OutboundPrefix))
-            throw new BotCommandException("Not sent: mention Sylvan or reply to Sylvan with the reply ping enabled before confirming.");
-
-        SylvanMailContent.Validate(message);
-
+        // A duplicate confirmation reports the recorded outcome without sending again.
         if (action is SendAnonymous or SendSigned)
-        {
             await relay.RelayLockedAsync(db, message, ct);
-            await drafts.SetDraftReadyAsync(threadId: message.SourceChannelId, messageId: message.SourceMessageId, ready: false, ct: ct);
-        }
-        else
-            await drafts.SetDraftReadyAsync(threadId: message.SourceChannelId, messageId: message.SourceMessageId, ready: true, ct: ct);
+
+        var ready = action == Update && !recorded;
+        await drafts.SetDraftReadyAsync(message.SourceChannelId, message.SourceMessageId, ready, ct);
     }
 }

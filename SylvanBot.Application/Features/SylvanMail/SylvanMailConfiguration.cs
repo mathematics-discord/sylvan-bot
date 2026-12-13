@@ -35,7 +35,7 @@ public sealed class SylvanMailConfiguration(IDbContextFactory<BotDbContext> cont
         SylvanMailSettings? saved = await db.SylvanMailSettings.SingleOrDefaultAsync(ct);
 
         if (saved is not null && saved.GuildId != guildId)
-            throw new BotCommandException("SylvanMail already has a different guild destination. No settings changed.");
+            throw new BotCommandException("ModMail already has a different guild destination. No settings changed.");
 
         if (saved is null && (!forumId.HasValue || !roleId.HasValue))
             throw new BotCommandException("Choose both a private forum and a ping role to enable ModMail.");

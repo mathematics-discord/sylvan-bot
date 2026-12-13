@@ -25,10 +25,10 @@ public sealed class SylvanMailWorkflow(
     }
 
     public Task RefuseBusyAsync(SylvanMailMessage message, CancellationToken ct) =>
-        RefuseAsync(message, "Not relayed: SylvanMail is temporarily busy. This message was refused; please send it again later.", ct);
+        RefuseAsync(message, "Not relayed: ModMail is temporarily busy. This message was refused; please send it again later.", ct);
 
     public Task RefuseUnavailableAsync(SylvanMailMessage message, CancellationToken ct) =>
-        RefuseAsync(message, "Not relayed: SylvanMail is disconnected or not ready. Please send a new DM after service recovers.", ct);
+        RefuseAsync(message, "Not relayed: ModMail is disconnected or not ready. Please send a new DM after service recovers.", ct);
 
     internal async Task RelayLockedAsync(BotDbContext db, SylvanMailMessage message, CancellationToken ct)
     {
@@ -48,6 +48,7 @@ public sealed class SylvanMailWorkflow(
 
         SylvanMailSettings settings = destinations[0];
         var toStaff = message.GuildId is null;
+
         if (!toStaff && message.GuildId != settings.GuildId)
             throw new BotCommandException("Not sent: this server is no longer configured for ModMail.");
 
@@ -75,6 +76,7 @@ public sealed class SylvanMailWorkflow(
         }
 
         var previousThreadId = conversation?.ThreadId;
+
         SylvanMailOperation operation = new SylvanMailOperation
         {
             SourceMessageId = message.SourceMessageId,
@@ -99,6 +101,7 @@ public sealed class SylvanMailWorkflow(
                 .SingleOrDefaultAsync(item => item.Id == operation.ConversationId, cancellationToken: ct);
 
         var deliveredToStaff = toStaff && operation.State == SylvanMailDeliveryState.Delivered;
+
         if (deliveredToStaff && conversation is { ThreadId: { } newThread } && newThread != previousThreadId)
         {
             try
@@ -110,7 +113,7 @@ public sealed class SylvanMailWorkflow(
                 // Ticket context is best effort and must not change the mail delivery outcome.
                 logger.LogWarning(
                     exception,
-                    "SylvanMail ticket lookup failed in guild {GuildId}, thread {ThreadId}, for user {UserId}",
+                    "ModMail ticket lookup failed in guild {GuildId}, thread {ThreadId}, for user {UserId}",
                     conversation.GuildId,
                     newThread,
                     conversation.UserId);
@@ -120,6 +123,7 @@ public sealed class SylvanMailWorkflow(
         await reporting.ReportAsync(db, message, conversation?.ThreadId, operation);
 
         var deliveredToExistingPost = deliveredToStaff && conversation?.ThreadId == previousThreadId;
+
         if (deliveredToExistingPost && previousThreadId is { } existingThread)
             await discord.PingAfterGapAsync(guildId: settings.GuildId, roleId: settings.RoleId, threadId: existingThread, message, ct);
     }
@@ -156,7 +160,7 @@ public sealed class SylvanMailWorkflow(
         void NextStage(string next)
         {
             logger.LogDebug(
-                "SylvanMail delivery for source {SourceId}, stage {Stage}: {ElapsedMs} ms",
+                "ModMail delivery for source {SourceId}, stage {Stage}: {ElapsedMs} ms",
                 message.SourceMessageId,
                 stage,
                 Stopwatch.GetElapsedTime(stageStarted).TotalMilliseconds);
@@ -183,6 +187,7 @@ public sealed class SylvanMailWorkflow(
                 attachments.Add(await discord.DownloadAsync(attachment, ct));
 
             NextStage("resolve_conversation");
+
             if (toStaff)
                 conversation = await conversations.GetOrCreateAsync(db, settings, message, operation, conversation, ct);
 
@@ -194,6 +199,7 @@ public sealed class SylvanMailWorkflow(
             await db.SaveChangesAsync(ct);
 
             NextStage("publish_content");
+
             await PublishContentAsync(
                 db,
                 settings.GuildId,
@@ -274,6 +280,7 @@ public sealed class SylvanMailWorkflow(
         await db.SaveChangesAsync(ct);
 
         part.MessageId = await send();
+
         try
         {
             await db.SaveChangesAsync(ct);
@@ -310,6 +317,7 @@ public sealed class SylvanMailWorkflow(
 
         SylvanMailSettings destination = settings[0];
         var toStaff = message.GuildId is null;
+
         IQueryable<SylvanMailConversation> conversationQuery = db.SylvanMailConversations
             .AsNoTracking()
             .Where(item => item.GuildId == destination.GuildId && item.ForumId == destination.ForumId && !item.Retired);
@@ -321,6 +329,7 @@ public sealed class SylvanMailWorkflow(
                 .SingleOrDefaultAsync(item => item.ThreadId == message.SourceChannelId, cancellationToken: ct);
 
         var mappedStaffPost = message.GuildId == destination.GuildId && conversation is not null;
+
         if (!toStaff && !mappedStaffPost)
             return;
 
@@ -350,7 +359,7 @@ public sealed class SylvanMailWorkflow(
             message,
             threadId: default,
             receiptId: default,
-            detail: "SylvanMail is unavailable; your message was not relayed.",
+            detail: "ModMail is unavailable; your message was not relayed.",
             ct);
     }
 }

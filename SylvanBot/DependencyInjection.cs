@@ -77,8 +77,8 @@ public static class DependencyInjection
             {
                 services.AddOptions<SylvanMailOptions>()
                     .Bind(configuration.GetSection(SylvanMailOptions.SectionName))
-                    .Validate(options => !string.IsNullOrWhiteSpace(options.Token), "SylvanMail token is required.")
-                    .Validate(options => options.BotId != 0, "SylvanMail bot ID is required.")
+                    .Validate(options => !string.IsNullOrWhiteSpace(options.Token), "ModMail token is required.")
+                    .Validate(options => options.BotId != 0, "ModMail bot ID is required.")
                     .ValidateOnStart();
             }
 

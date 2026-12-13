@@ -185,27 +185,27 @@ public sealed class ModerationLogPublisher(
             usernames[authorId] = author?.Username ?? authorId.ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
 
-        var included = retained
+        CachedMessageSnapshot[] included = retained
             .Where(message => message.ExpiresAtUtc > DateTimeOffset.UtcNow)
             .ToArray();
 
         if (included.Length == 0)
             return false;
 
-        var rows = included
+        (DateTimeOffset CreatedAtUtc, string Name, string, string Content)[] rows = included
             .Select(message => (message.CreatedAtUtc, sourceChannel.Name, usernames[message.AuthorId], message.Content))
             .ToArray();
         DownloadedAttachment transcript = new DownloadedAttachment("bulk-delete.txt", "text/plain; charset=utf-8", BulkDeleteTranscript.Create(rows));
 
-        var affected = included
+        IEnumerable<ulong> affected = included
             .Select(message => message.AuthorId)
             .Distinct();
-        string heading = $"{text}\nAffected:";
-        string summary = heading;
+        var heading = $"{text}\nAffected:";
+        var summary = heading;
         IReadOnlyCollection<DownloadedAttachment> attachments = [transcript];
-        foreach (ulong authorId in affected)
+        foreach (var authorId in affected)
         {
-            string mention = $" <@{authorId}>";
+            var mention = $" <@{authorId}>";
             if (summary.Length + mention.Length > DiscordConfig.MaxMessageSize)
             {
                 await SendLogAsync(logChannel, attachments, ct, text: summary);

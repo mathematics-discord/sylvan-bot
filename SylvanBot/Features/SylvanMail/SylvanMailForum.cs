@@ -22,7 +22,7 @@ public sealed class SylvanMailForum(DiscordSocketClient client, ILogger logger) 
         SocketGuild guild = client.GetGuild(guildId);
 
         if (guild is not { IsConnected: true, HasAllMembers: true })
-            throw new BotCommandException("Guild/member data is not ready; SylvanMail refuses to guess private access.");
+            throw new BotCommandException("Guild/member data is not ready; ModMail refuses to guess private access.");
 
         IForumChannel forum = await GetForumAsync(guildId, forumId, ct);
         OverwritePermissions? everyone = forum.GetPermissionOverwrite(guild.EveryoneRole);

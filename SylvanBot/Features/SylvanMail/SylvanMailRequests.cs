@@ -37,7 +37,7 @@ internal static class SylvanMailRequests
 
     public static void LogFailure(ILogger logger, string stage, ulong sourceId, Exception exception) =>
         logger.Warning(
-            "SylvanMail {Stage} failed for source {SourceId}: {ExceptionType}",
+            "ModMail {Stage} failed for source {SourceId}: {ExceptionType}",
             propertyValue0: stage,
             propertyValue1: sourceId,
             propertyValue2: exception.GetType().Name);

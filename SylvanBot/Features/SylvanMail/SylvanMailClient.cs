@@ -48,13 +48,13 @@ public sealed class SylvanMailClient : IDisposable
     public void RequireDmReady()
     {
         if (!IsDmReady)
-            throw new BotCommandException("SylvanMail's DM connection is unavailable.");
+            throw new BotCommandException("ModMail's DM connection is unavailable.");
     }
 
     public void RequireReady()
     {
         if (!IsReady)
-            throw new BotCommandException("Not sent: SylvanMail is disconnected or not ready. Prepare a new draft after service recovers.");
+            throw new BotCommandException("Not sent: ModMail is disconnected or not ready. Prepare a new draft after service recovers.");
     }
 
     public async Task StartAsync(CancellationToken cancellationToken)
@@ -69,29 +69,29 @@ public sealed class SylvanMailClient : IDisposable
             RestApplication application = await Client.Rest.GetApplicationInfoAsync(new RequestOptions { CancelToken = deadline.Token });
 
             if (application.Id != _options.BotId || application.Id == _main.CurrentUser.Id)
-                throw new InvalidOperationException("Unexpected SylvanMail bot identity.");
+                throw new InvalidOperationException("Unexpected ModMail bot identity.");
 
-            _logger.Information("SylvanMail authenticated as bot {MailBotId}; main bot {MainBotId}", application.Id, _main.CurrentUser.Id);
+            _logger.Information("ModMail authenticated as bot {MailBotId}; main bot {MainBotId}", application.Id, _main.CurrentUser.Id);
             await Client.StartAsync().WaitAsync(deadline.Token);
             await _mailReady.Task.WaitAsync(deadline.Token);
 
             if (Client.CurrentUser is not { IsBot: true } user || user.Id != _options.BotId || user.Id == _main.CurrentUser.Id)
-                throw new InvalidOperationException("Unexpected SylvanMail bot identity.");
+                throw new InvalidOperationException("Unexpected ModMail bot identity.");
 
             _started = true;
-            _logger.Information("SylvanMail relay ready");
+            _logger.Information("ModMail relay ready");
 
             return;
         }
         catch (Exception exception)
         {
-            _logger.Error("SylvanMail startup failed: {ExceptionType}", exception.GetType().Name);
+            _logger.Error("ModMail startup failed: {ExceptionType}", exception.GetType().Name);
             using CancellationTokenSource cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(10));
             await StopAsync(cleanup.Token);
         }
 
         // Do not retain a credential-bearing library exception in host diagnostics.
-        throw new InvalidOperationException("SylvanMail startup failed; check configuration, bot identity and connectivity.");
+        throw new InvalidOperationException("ModMail startup failed; check configuration, bot identity and connectivity.");
     }
 
     public async Task StopAsync(CancellationToken cancellationToken)
@@ -105,7 +105,7 @@ public sealed class SylvanMailClient : IDisposable
         }
         catch (Exception exception)
         {
-            _logger.Warning("SylvanMail shutdown interrupted: {ExceptionType}", exception.GetType().Name);
+            _logger.Warning("ModMail shutdown interrupted: {ExceptionType}", exception.GetType().Name);
         }
     }
 
@@ -121,21 +121,21 @@ public sealed class SylvanMailClient : IDisposable
     {
         _mailReadyUser = Client.CurrentUser;
         _mailReady.TrySetResult();
-        _logger.Information("SylvanMail gateway ready as bot {BotId}", Client.CurrentUser.Id);
+        _logger.Information("ModMail gateway ready as bot {BotId}", Client.CurrentUser.Id);
 
         return Task.CompletedTask;
     }
 
     private Task MainDisconnectedAsync(Exception exception)
     {
-        _logger.Warning("Main gateway disconnected; SylvanMail relay paused");
+        _logger.Warning("Main gateway disconnected; ModMail relay paused");
 
         return Task.CompletedTask;
     }
 
     private Task MailDisconnectedAsync(Exception exception)
     {
-        _logger.Warning("SylvanMail gateway disconnected; relay paused");
+        _logger.Warning("ModMail gateway disconnected; relay paused");
 
         return Task.CompletedTask;
     }
@@ -144,7 +144,7 @@ public sealed class SylvanMailClient : IDisposable
     {
         // Never forward raw gateway text or exceptions, including authentication diagnostics.
         if (message.Severity <= LogSeverity.Warning)
-            _logger.Warning("SylvanMail gateway diagnostic: {Severity}, {ExceptionType}", message.Severity, message.Exception?.GetType().Name);
+            _logger.Warning("ModMail gateway diagnostic: {Severity}, {ExceptionType}", message.Severity, message.Exception?.GetType().Name);
 
         return Task.CompletedTask;
     }

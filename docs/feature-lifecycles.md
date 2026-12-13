@@ -6,7 +6,7 @@ shared repository, mediator or role-management engine.
 | Feature            | Ownership and pattern                                                                                                                                                                                                                                                                                      |
 |--------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | Working Hours      | The worker checks members with enabled schedules and current holders of the configured ping role. |
-| SylvanMail         | Configuration, draft confirmation and relay use the same PostgreSQL advisory lock. The owning workflow creates the context and releases the lock. Conversation and reporting collaborators borrow that context. Delivery intent is saved before sending; uncertain sends are never automatically replayed. |
+| ModMail            | Run one mail process per database. Gateway events, commands, and maintenance share an in-process lock per correspondent. Settings changes use a separate lock. Sylvan saves delivery intent before sending and never automatically replays an uncertain send. |
 | Moderation logging | The bounded, ordered producer-consumer worker coordinates the write-through message cache and publisher. Scope resolution and Discord publication do not own or remove cached evidence. A successful publication precedes deletion completion.                                                             |
 | Role Reactions     | Configuration and reaction application share `RoleReactionRuntime`'s guild gate. Parsing and permission policy remain at the Discord boundary.                                                                                                                                                             |
 | Role Colours       | A plain-value selection policy chooses removals; the reconciler owns serialisation, live Discord effects and readback. Current and previous grants remain distinct.                                                                                                                                        |
@@ -37,5 +37,5 @@ environment-variable changes are required by this refactor. Normal guild command
 remain intact. The down migration recreates schema only; it cannot recover deleted Quorum settings. All other feature data is retained.
 
 After deployment, check the new command routes with administrator and non-administrator accounts, then check representative Working Hours/role
-updates, SylvanMail confirmation and moderation logs in Discord. These are manual checks; local rule tests and source inspections do not establish
+updates, ModMail confirmation and moderation logs in Discord. These are manual checks; local rule tests and source inspections do not establish
 live Discord behaviour.

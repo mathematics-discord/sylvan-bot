@@ -20,7 +20,7 @@ public sealed partial class ConfigModule(
 {
     [SlashCommand("sylvanmail", "Configure the private ModMail forum, notification role and closing delay")]
     public async Task SylvanMailAsync(
-        [Summary("enable", "The private forum for SylvanMail")] [ChannelTypes(ChannelType.Forum)]
+        [Summary("enable", "The private forum for ModMail")] [ChannelTypes(ChannelType.Forum)]
         IChannel? enable = null,
         [Summary("role", "The role to ping for new cases and after an inbound gap of three hours")]
         IRole? role = null,

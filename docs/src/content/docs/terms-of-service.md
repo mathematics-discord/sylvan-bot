@@ -1,16 +1,16 @@
 ---
 title: Sylvan Terms of Service
-description: Terms for using Sylvan and SylvanMail in the Mathematics Discord server.
+description: Terms for using Sylvan and ModMail in the Mathematics Discord server.
 ---
 
 Last updated 10 November 2026
 
-Sylvan is the moderation and community bot for the Mathematics Discord server. These terms cover Sylvan and its companion account, SylvanMail. Both
+Sylvan is the moderation and community bot for the Mathematics Discord server. These terms cover Sylvan and its companion account, ModMail. Both
 are operated by **ratgirl**. You can contact the operator privately at [rattus-ratgirl@protonmail.com](mailto:rattus-ratgirl@protonmail.com).
 
 ## Using Sylvan
 
-When you use a Sylvan command, choose a role or message SylvanMail, you agree to these terms. You must meet Discord’s minimum age for your country and
+When you use a Sylvan command, choose a role or message ModMail, you agree to these terms. You must meet Discord’s minimum age for your country and
 follow the Mathematics server rules, [Discord’s Terms of Service](https://discord.com/terms) and
 its [Community Guidelines](https://discord.com/guidelines).
 
@@ -20,13 +20,13 @@ it records and how to exercise your rights.
 
 ## Contacting staff
 
-Send a DM to [SylvanMail](https://discord.com/users/1567888927048863784) to report a problem or ask staff to review a moderation action. Your message
+Send a DM to [ModMail](https://discord.com/users/1567888927048863784) to report a problem or ask staff to review a moderation action. Your message
 and supported attachments go to a staff forum. A delivery acknowledgement means the message reached that forum. A moderator may read and answer it
 later.
 
 Provide the context staff need. Do not use the bot to harass someone, impersonate another person, submit deliberately false reports, or distribute
 someone’s private information without a legitimate reason. An honest report is welcome even if staff reach a different conclusion. If you cannot use
-SylvanMail, you can contact the operator by email.
+ModMail, you can contact the operator by email.
 
 ## Staff use
 

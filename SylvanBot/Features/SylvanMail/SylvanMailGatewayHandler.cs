@@ -90,7 +90,7 @@ public sealed class SylvanMailGatewayHandler(
                 catch (Exception exception)
                 {
                     logger.Warning(
-                        "SylvanMail routing failed for source {SourceId} in channel {ChannelId} by author {AuthorId}: {ExceptionType}",
+                        "ModMail routing failed for source {SourceId} in channel {ChannelId} by author {AuthorId}: {ExceptionType}",
                         message.MessageId,
                         message.ChannelId,
                         message.AuthorId,
@@ -135,9 +135,7 @@ public sealed class SylvanMailGatewayHandler(
             // The gateway orders events. This gate also excludes commands and maintenance for this user.
             using IDisposable conversationLock = await locks.ConversationAsync(userId, timeout.Token);
             if (message is InboundMail inbound)
-
                 await workflow.RelayAsync(inbound.Message, timeout.Token);
-
             else
             {
                 if (message is DraftUpdated { NewMessage: true })
@@ -174,7 +172,7 @@ public sealed class SylvanMailGatewayHandler(
             outcome = exception.GetType().Name;
 
             logger.Warning(
-                "SylvanMail handling failed for source {SourceId} in channel {ChannelId} by author {AuthorId}: {ExceptionType}",
+                "ModMail handling failed for source {SourceId} in channel {ChannelId} by author {AuthorId}: {ExceptionType}",
                 message.MessageId,
                 message.ChannelId,
                 message.AuthorId,
@@ -189,7 +187,7 @@ public sealed class SylvanMailGatewayHandler(
                 workers.Release();
 
             logger.Debug(
-                "SylvanMail {Operation} for source {SourceId} in channel {ChannelId}: {Outcome}; queue {QueueMs} ms, execution {ExecutionMs} ms, total {TotalMs} ms",
+                "ModMail {Operation} for source {SourceId} in channel {ChannelId}: {Outcome}; queue {QueueMs} ms, execution {ExecutionMs} ms, total {TotalMs} ms",
                 message.GetType().Name,
                 message.MessageId,
                 message.ChannelId,
@@ -301,7 +299,7 @@ public sealed class SylvanMailGatewayHandler(
         catch (Exception exception)
         {
             logger.Warning(
-                "SylvanMail confirmation refusal failed for source {SourceId}: {ExceptionType}",
+                "ModMail confirmation refusal failed for source {SourceId}: {ExceptionType}",
                 propertyValue0: work.MessageId,
                 propertyValue1: exception.GetType().Name);
         }
@@ -324,7 +322,7 @@ public sealed class SylvanMailGatewayHandler(
         catch (Exception exception)
         {
             logger.Warning(
-                "SylvanMail overload refusal failed for source {SourceId}: {ExceptionType}",
+                "ModMail overload refusal failed for source {SourceId}: {ExceptionType}",
                 propertyValue0: message.SourceMessageId,
                 propertyValue1: exception.GetType().Name);
 
@@ -334,13 +332,13 @@ public sealed class SylvanMailGatewayHandler(
                     source: message,
                     threadId: default,
                     receiptId: default,
-                    "Not relayed: SylvanMail is temporarily unavailable. Please try again later.",
+                    "Not relayed: ModMail is temporarily unavailable. Please try again later.",
                     ct: timeout.Token);
             }
             catch (Exception noticeException)
             {
                 logger.Warning(
-                    "SylvanMail overload notice failed for source {SourceId}: {ExceptionType}",
+                    "ModMail overload notice failed for source {SourceId}: {ExceptionType}",
                     propertyValue0: message.SourceMessageId,
                     propertyValue1: noticeException.GetType().Name);
             }
@@ -357,13 +355,13 @@ public sealed class SylvanMailGatewayHandler(
                 source: message,
                 threadId: default,
                 receiptId: default,
-                "SylvanMail processing failed or was interrupted. Delivery is unconfirmed; do not assume it arrived. No automatic resend.",
+                "ModMail processing failed or was interrupted. Delivery is unconfirmed; do not assume it arrived. No automatic resend.",
                 ct: timeout.Token);
         }
         catch (Exception exception)
         {
             logger.Warning(
-                "SylvanMail failure notice failed for source {SourceId}: {ExceptionType}",
+                "ModMail failure notice failed for source {SourceId}: {ExceptionType}",
                 propertyValue0: message.SourceMessageId,
                 propertyValue1: exception.GetType().Name);
         }

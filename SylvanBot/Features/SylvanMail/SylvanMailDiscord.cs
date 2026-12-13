@@ -172,7 +172,7 @@ public sealed class SylvanMailDiscord(
         IMessageChannel channel = await MessageChannelAsync(client, threadId, ct);
 
         if (channel is not IThreadChannel thread || thread.GuildId != guildId)
-            throw new BotCommandException("The SylvanMail thread is not available in this server.");
+            throw new BotCommandException("The ModMail thread is not available in this server.");
 
         IGuild guild = thread.Guild;
         StringBuilder text = new StringBuilder();
@@ -291,7 +291,7 @@ public sealed class SylvanMailDiscord(
             {
                 const string guidance =
                     "If the error describes a problem with your text or attachments, fix it and send a new DM. "
-                    + "If SylvanMail is busy, try again later. For partial or uncertain delivery, or any problem you cannot fix yourself, "
+                    + "If ModMail is busy, try again later. For partial or uncertain delivery, or any problem you cannot fix yourself, "
                     + "DM <@203864799870844928> directly or contact another member of staff. Ask them to check what arrived before resending.";
 
                 // Main may be disconnected while the dedicated client can still explain the failure.
@@ -360,9 +360,10 @@ public sealed class SylvanMailDiscord(
             IMessageChannel channel = await MessageChannelAsync(client: mail.Client, channelId: source.SourceChannelId, ct: ct);
 
             var text = first
-                ? "Delivered to staff. Please be patient, someone will get to you soon.\n\n"
-                  + "Your DMs to SylvanMail reach staff in a private forum post. Staff replies are sent by SylvanMail after the author confirms them; "
-                  + "edits and deletions after sending are not relayed."
+                ? "Your message has been delivered to the senior moderation team. "
+                  + "We'll get back to you as soon as we can.\n\n"
+                  + "If you need to correct something, please send another message. "
+                  + "We can't see any edits or deletions."
                 : "Delivered.";
 
             MessageReference reference = new MessageReference(

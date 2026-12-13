@@ -25,7 +25,7 @@ public sealed class SylvanMailDrafts(DiscordSocketClient client, ILogger logger)
                 if (info.Remaining == 0 || info.IsGlobal)
 
                     logger.Debug(
-                        "SylvanMail reaction request exhausted rate bucket {Bucket}: limit {Limit}, remaining {Remaining}, reset after {ResetAfterMs} ms, retry after {RetryAfter}, global {Global}, estimated lag {LagMs} ms",
+                        "ModMail reaction request exhausted rate bucket {Bucket}: limit {Limit}, remaining {Remaining}, reset after {ResetAfterMs} ms, retry after {RetryAfter}, global {Global}, estimated lag {LagMs} ms",
                         info.Bucket,
                         info.Limit,
                         info.Remaining,

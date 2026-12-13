@@ -1,0 +1,4 @@
+component: General
+kind: Changed
+body: 'Messages and help text now use the name ModMail. The first delivery confirmation tells you that your DM reached the senior moderation team. If you need to make a correction, send another DM: edits and deletions are not relayed.'
+time: 2026-12-13T23:32:18.461257Z
