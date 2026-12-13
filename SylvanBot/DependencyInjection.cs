@@ -36,12 +36,16 @@ public static class DependencyInjection
             services.AddPersistence(configuration);
             services.AddDiscord(configuration);
             IConfigurationSection mail = configuration.GetSection(SylvanMailOptions.SectionName);
-            bool enableMail = !environment.IsStaging()
-                              || !string.IsNullOrWhiteSpace(mail[nameof(SylvanMailOptions.Token)])
-                              || !string.IsNullOrWhiteSpace(mail[nameof(SylvanMailOptions.BotId)]);
+
+            var enableMail = !environment.IsStaging()
+                             || !string.IsNullOrWhiteSpace(mail[nameof(SylvanMailOptions.Token)])
+                             || !string.IsNullOrWhiteSpace(mail[nameof(SylvanMailOptions.BotId)]);
+
             services.AddFeatures(configuration, enableMail);
+
             // Stop gateway admission before stopping feature consumers (host shutdown is reverse registration order).
             services.AddHostedService<DiscordBotHostedService>();
+
             if (enableMail)
                 services.AddHostedService<SylvanMailHostedService>();
         }
@@ -104,6 +108,7 @@ public static class DependencyInjection
             services.AddSingleton<SylvanMailDraftWorkflow>();
             services.AddSingleton<SylvanMailConversations>();
             services.AddSingleton<SylvanMailWorkflow>();
+
             if (enableMail)
             {
                 services.AddSingleton<SylvanMailGatewayHandler>();
