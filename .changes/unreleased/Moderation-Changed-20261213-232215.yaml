@@ -1,4 +1,0 @@
-component: Moderation
-kind: Changed
-body: New DMs mark ModMail cases unread and reopen them when needed. <@&1328097118644338779> can use `/modmail resolve` to schedule a case to close and `/modmail unresolve` to keep it open. Resolved cases stay open for 24 hours by default. Administrators can change the delay with `/config sylvanmail`.
-time: 2026-12-13T23:22:15.9399576Z
