@@ -21,4 +21,42 @@ public sealed class SylvanMailConversation
     public bool NoticeStarted { get; set; }
 
     public ulong? NoticeMessageId { get; set; }
+
+    public SylvanMailStatus? Status { get; set; }
+
+    public DateTimeOffset? ClosesAt { get; set; }
+
+    public DateTimeOffset? NextRefreshAt { get; set; }
+
+    public bool Closed { get; set; }
+
+    public bool StatusPending { get; set; }
+
+    public void ReceiveMail() => Reopen(SylvanMailStatus.Unread);
+
+    public void Unresolve() => Reopen(SylvanMailStatus.Unresolved);
+
+    public bool MarkRead()
+    {
+        if (Status != SylvanMailStatus.Unread)
+            return false;
+
+        Unresolve();
+        return true;
+    }
+
+    public DateTimeOffset Resolve(DateTimeOffset deadline)
+    {
+        Status = SylvanMailStatus.Resolved;
+        StatusPending = true;
+        return ClosesAt ??= deadline;
+    }
+
+    private void Reopen(SylvanMailStatus status)
+    {
+        Status = status;
+        ClosesAt = null;
+        Closed = false;
+        StatusPending = true;
+    }
 }

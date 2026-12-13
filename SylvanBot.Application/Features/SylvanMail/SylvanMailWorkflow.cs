@@ -21,16 +21,7 @@ public sealed class SylvanMailWorkflow(
             return;
 
         await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
-        await SylvanMailSerialisation.EnterConversationAsync(db, message.AuthorId, logger, ct);
-
-        try
-        {
-            await RelayLockedAsync(db, message, ct);
-        }
-        finally
-        {
-            await SylvanMailSerialisation.ExitConversationAsync(db, message.AuthorId);
-        }
+        await RelayLockedAsync(db, message, ct);
     }
 
     public Task RefuseBusyAsync(SylvanMailMessage message, CancellationToken ct) =>
@@ -48,6 +39,9 @@ public sealed class SylvanMailWorkflow(
 
         if (destinations.Length != 1)
         {
+            if (message.GuildId is not null)
+                throw new BotCommandException("Not sent: ModMail is no longer configured for this post.");
+
             await ReportUnavailableAsync(message, ct);
             return;
         }
@@ -55,11 +49,13 @@ public sealed class SylvanMailWorkflow(
         SylvanMailSettings settings = destinations[0];
         var toStaff = message.GuildId is null;
         if (!toStaff && message.GuildId != settings.GuildId)
-            return;
+            throw new BotCommandException("Not sent: this server is no longer configured for ModMail.");
 
         SylvanMailConversation? conversation = await FindConversationAsync(db, settings, message, ct);
+
+        // The destination can change while Discord is fetching a confirmed draft.
         if (!toStaff && conversation is null)
-            return;
+            throw new BotCommandException("Not sent: this post is no longer in the current ModMail forum.");
 
         SylvanMailOperation? previousAttempt = await db.SylvanMailOperations
             .SingleOrDefaultAsync(item => item.SourceMessageId == message.SourceMessageId, cancellationToken: ct);
@@ -90,6 +86,10 @@ public sealed class SylvanMailWorkflow(
         };
 
         db.SylvanMailOperations.Add(operation);
+
+        if (toStaff)
+            conversation?.ReceiveMail();
+
         await db.SaveChangesAsync(ct);
 
         conversation = await DeliverAsync(db, settings, message, operation, conversation, ct);
@@ -171,12 +171,7 @@ public sealed class SylvanMailWorkflow(
 
             // Discord already accepted outgoing drafts; only inbound delivery needs destination validation.
             if (toStaff)
-                await forum.ValidateForumAsync(
-                    guildId: settings.GuildId,
-                    forumId: settings.ForumId,
-                    roleId: settings.RoleId,
-                    ct,
-                    validatePing: false);
+                await forum.ValidateForumAsync(settings.GuildId, settings.ForumId, ct);
 
             SylvanMailContent.Validate(message);
 
@@ -189,7 +184,7 @@ public sealed class SylvanMailWorkflow(
 
             NextStage("resolve_conversation");
             if (toStaff)
-                conversation = await conversations.ResolveAsync(db, settings, message, operation, ct);
+                conversation = await conversations.GetOrCreateAsync(db, settings, message, operation, conversation, ct);
 
             if (conversation is not { ThreadId: { } threadId })
                 throw new BotCommandException("The mapped post is unavailable. This message was not sent.");

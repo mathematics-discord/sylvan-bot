@@ -32,8 +32,26 @@ least three hours triggers a fresh notification.
 When tickets are enabled, the new staff post can also include the member’s
 [recent ticket history](../../staff/tickets/find-a-ticket/#in-a-modmail-conversation).
 
-Anyone with access to write in the post can reply. The notification role
-doesn't decide who can answer.
+Anyone with access to write in the post can reply and use the ModMail commands.
+
+### Manage a conversation
+
+Every new DM marks the post 🔘 **Unread**. If it was resolved, the DM cancels
+the closure and reopens the same post. A new message from staff changes an
+unread post to ❌ **Unresolved**, including ordinary private discussion and
+new reply drafts.
+
+When you're done, run `/modmail resolve` in the post. Sylvan applies
+✅ **Resolved** and posts who resolved it and when it will close. You can still
+discuss the case during the grace period. Running the command again keeps the
+same closing time. At the deadline Sylvan locks and archives the post.
+
+Run `/modmail unresolve` to cancel closure, unlock and reopen the post, and
+mark it ❌ **Unresolved**. Sylvan posts who changed it. Both commands keep
+the update in the staff post.
+
+Sylvan keeps open cases visible, including during the grace period. Cases
+stay open until staff resolve them and the deadline passes.
 
 ### Prepare a reply
 
@@ -76,5 +94,5 @@ and interactive content aren't supported. Long text is split into messages.
 If a reply reports a delivery problem, follow its explanation. For partial
 or uncertain delivery, check what arrived before sending again. Messages
 interrupted by a shutdown aren't automatically replayed. <RoleMention id="administrators" />
-can choose the forum and notification role with
+can choose the forum, notification role, and closing delay with
 [/config sylvanmail](../../commands/sylvanmail/#administrator-configuration).

@@ -16,7 +16,7 @@ partial class BotDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261209215055_RemoveWorkingHoursEligibleRoles";
+    public override string LastMigrationId => "20261213221545_AddSylvanMailLifecycle";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -620,6 +620,12 @@ partial class BotDbContextModelSnapshot : ModelSnapshot
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid");
 
+                b.Property<bool>("Closed")
+                    .HasColumnType("boolean");
+
+                b.Property<DateTimeOffset?>("ClosesAt")
+                    .HasColumnType("timestamp with time zone");
+
                 b.Property<bool>("CreationStarted")
                     .HasColumnType("boolean");
 
@@ -628,6 +634,9 @@ partial class BotDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<long>("GuildId")
                     .HasColumnType("bigint");
+
+                b.Property<DateTimeOffset?>("NextRefreshAt")
+                    .HasColumnType("timestamp with time zone");
 
                 b.Property<long?>("NoticeMessageId")
                     .HasColumnType("bigint");
@@ -642,6 +651,12 @@ partial class BotDbContextModelSnapshot : ModelSnapshot
                 NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(number);
 
                 b.Property<bool>("Retired")
+                    .HasColumnType("boolean");
+
+                b.Property<int?>("Status")
+                    .HasColumnType("integer");
+
+                b.Property<bool>("StatusPending")
                     .HasColumnType("boolean");
 
                 b.Property<long?>("ThreadId")
@@ -737,6 +752,11 @@ partial class BotDbContextModelSnapshot : ModelSnapshot
             {
                 b.Property<long>("GuildId")
                     .HasColumnType("bigint");
+
+                b.Property<int>("CloseAfterHours")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer")
+                    .HasDefaultValue(24);
 
                 b.Property<long>("ForumId")
                     .HasColumnType("bigint");

@@ -18,28 +18,40 @@ public sealed partial class ConfigModule(
     SylvanBot.Features.Tickets.TicketWorker ticketWorker
 ) : SlashCommandBase
 {
-    [SlashCommand("sylvanmail", "Enable private SylvanMail in a forum and select its ping role")]
+    [SlashCommand("sylvanmail", "Configure the private ModMail forum, notification role and closing delay")]
     public async Task SylvanMailAsync(
         [Summary("enable", "The private forum for SylvanMail")] [ChannelTypes(ChannelType.Forum)]
-        IChannel enable,
+        IChannel? enable = null,
         [Summary("role", "The role to ping for new cases and after an inbound gap of three hours")]
-        IRole role)
+        IRole? role = null,
+        [Summary("close-after", "Hours to wait after resolving a post")]
+        [Choice("6 hours", 6)]
+        [Choice("12 hours", 12)]
+        [Choice("24 hours", 24)]
+        [Choice("36 hours", 36)]
+        [Choice("48 hours", 48)]
+        [Choice("72 hours", 72)]
+        int? closeAfter = null)
     {
-        // Keep the whole group protected by its runtime precondition, and check at this write boundary too.
-        if (Context.User is not SocketGuildUser { GuildPermissions.Administrator: true })
-            throw new BotCommandException("Only administrators can use /config.");
-
         await DeferAsync(ephemeral: true);
 
-        if (enable is not IForumChannel forum || forum.GuildId != Context.Guild.Id || role.Guild.Id != Context.Guild.Id)
+        var invalidForum = enable is not null && (enable is not IForumChannel forum || forum.GuildId != Context.Guild.Id);
+        var invalidRole = role is not null && role.Guild.Id != Context.Guild.Id;
+
+        if (invalidForum || invalidRole)
             throw new BotCommandException("Choose a forum and a ping role from this guild. No settings changed.");
 
-        await workflow.ConfigureAsync(guildId: Context.Guild.Id, forumId: forum.Id, roleId: role.Id, ct: lifetime.ApplicationStopping);
+        (SylvanMailSettings settings, var tagsReady) = await workflow.ConfigureAsync(
+            guildId: Context.Guild.Id,
+            forumId: enable is null ? default : new DotNext.Optional<ulong>(enable.Id),
+            roleId: role is null ? default : new DotNext.Optional<ulong>(role.Id),
+            closeAfterHours: closeAfter is null ? default : new DotNext.Optional<int>(closeAfter.Value),
+            ct: lifetime.ApplicationStopping);
 
         await ModifyOriginalResponseAsync(properties =>
         {
-            properties.Content =
-                $"SylvanMail enabled in <#{forum.Id}> for <@&{role.Id}>. Changes apply immediately; previous posts and mappings are retained.";
+            properties.Content = $"ModMail uses <#{settings.ForumId}> and notifies <@&{settings.RoleId}>. Newly resolved posts close after {settings.CloseAfterHours} hours."
+                + (tagsReady ? "" : " Sylvan could not set up the status tags and will retry. Check that the forum has room for all three tags.");
 
             properties.AllowedMentions = AllowedMentions.None;
         });

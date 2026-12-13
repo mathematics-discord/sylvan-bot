@@ -13,33 +13,19 @@ public sealed class SylvanMailDraftWorkflow(
     SylvanMailWorkflow relay,
     ILogger<SylvanMailDraftWorkflow> logger)
 {
-    public async Task<Optional<ulong>> ConversationUserAsync(ulong threadId, CancellationToken ct)
-    {
-        await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
-        SylvanMailConversation? conversation = await ActiveConversationAsync(db, threadId, ct);
-
-        return conversation is null ? default : new Optional<ulong>(conversation.UserId);
-    }
-
     public async Task HandleDraftAsync(ulong threadId, ulong messageId, ulong authorId, SylvanMailDraftAction action, CancellationToken ct)
     {
         if (action is not (Update or SendAnonymous or SendSigned or Cancel))
             throw new ArgumentOutOfRangeException(nameof(action));
 
         await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
-        SylvanMailConversation? original = await ActiveConversationAsync(db, threadId, ct);
-
-        if (original is null)
-            return;
-
-        await SylvanMailSerialisation.EnterConversationAsync(db, original.UserId, logger, ct);
         Optional<SylvanMailMessage> observed = default;
 
         try
         {
             SylvanMailConversation? conversation = await ActiveConversationAsync(db: db, threadId: threadId, ct: ct);
 
-            if (conversation is null || conversation.Id != original.Id)
+            if (conversation is null)
                 return;
 
             var readStarted = Stopwatch.GetTimestamp();
@@ -108,10 +94,6 @@ public sealed class SylvanMailDraftWorkflow(
             if (exception is not BotCommandException)
                 throw;
         }
-        finally
-        {
-            await SylvanMailSerialisation.ExitConversationAsync(db, original.UserId);
-        }
     }
 
     public async Task RefuseConfirmationAsync(ulong threadId, ulong messageId, ulong authorId, SylvanMailDraftAction action, CancellationToken ct)
@@ -149,11 +131,9 @@ public sealed class SylvanMailDraftWorkflow(
     }
 
     private static Task<SylvanMailConversation?> ActiveConversationAsync(BotDbContext db, ulong threadId, CancellationToken ct) =>
-        db.SylvanMailConversations
+        SylvanMailConversations.CurrentPosts(db)
             .AsNoTracking()
-            .Where(item => item.ThreadId == threadId && !item.Retired)
-            .Where(item => db.SylvanMailSettings.Any(settings => settings.GuildId == item.GuildId && settings.ForumId == item.ForumId))
-            .SingleOrDefaultAsync(ct);
+            .SingleOrDefaultAsync(item => item.ThreadId == threadId, ct);
 
     private async Task ProcessDraftAsync(BotDbContext db, SylvanMailMessage message, SylvanMailDraftAction action, CancellationToken ct)
     {

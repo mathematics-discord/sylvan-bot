@@ -14,6 +14,9 @@ public sealed class SylvanMailGatewayHandler(
     SylvanMailClient mail,
     SylvanMailWorkflow workflow,
     SylvanMailDraftWorkflow drafts,
+    SylvanMailConfiguration configuration,
+    SylvanMailLifecycle lifecycle,
+    SylvanMailLocks locks,
     ISylvanMailDiscord discord,
     ILogger logger) : BackgroundService, IDiscordGatewayHandler
 {
@@ -70,13 +73,13 @@ public sealed class SylvanMailGatewayHandler(
 
                     Optional<ulong> recipient = message is InboundMail inbound
                         ? new Optional<ulong>(inbound.AuthorId)
-                        : await drafts.ConversationUserAsync(message.ChannelId, routingTimeout.Token);
+                        : await lifecycle.ConversationUserAsync(message.ChannelId, routingTimeout.Token);
 
                     if (recipient is not { HasValue: true, Value: var userId })
                         continue;
 
                     Task previous = conversations.GetValueOrDefault(userId, Task.CompletedTask);
-                    Task task = ProcessAfterAsync(message, previous, workers, stoppingToken);
+                    Task task = ProcessAfterAsync(message, userId, previous, workers, stoppingToken);
                     conversations[userId] = task;
                     pending.Add(task);
                 }
@@ -109,7 +112,7 @@ public sealed class SylvanMailGatewayHandler(
         }
     }
 
-    private async Task ProcessAfterAsync(MailWork message, Task previous, SemaphoreSlim workers, CancellationToken stoppingToken)
+    private async Task ProcessAfterAsync(MailWork message, ulong userId, Task previous, SemaphoreSlim workers, CancellationToken stoppingToken)
     {
         using IDisposable sourceScope = Serilog.Context.LogContext.PushProperty("SourceId", message.MessageId);
         using IDisposable channelScope = Serilog.Context.LogContext.PushProperty("ChannelId", message.ChannelId);
@@ -129,12 +132,29 @@ public sealed class SylvanMailGatewayHandler(
             using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
             timeout.CancelAfter(TimeSpan.FromMinutes(3));
 
+            // The gateway orders events. This gate also excludes commands and maintenance for this user.
+            using IDisposable conversationLock = await locks.ConversationAsync(userId, timeout.Token);
             if (message is InboundMail inbound)
 
                 await workflow.RelayAsync(inbound.Message, timeout.Token);
 
             else
             {
+                if (message is DraftUpdated { NewMessage: true })
+                {
+                    try
+                    {
+                        await lifecycle.MarkReadAsync(message.ChannelId, timeout.Token);
+                    }
+                    catch (Exception exception) when (!timeout.IsCancellationRequested)
+                    {
+                        logger.Warning(exception, "ModMail could not update status for post {ThreadId}", message.ChannelId);
+                    }
+                }
+
+                if (message is DraftUpdated { PrepareDraft: false })
+                    return;
+
                 SylvanMailDraftAction action = message switch
                 {
                     DraftConfirmed confirmation => confirmation.Action,
@@ -217,7 +237,7 @@ public sealed class SylvanMailGatewayHandler(
 
     private Task QueueDraftAsync(IUserMessage message, bool edited)
     {
-        if (message.Channel is not IThreadChannel)
+        if (!IsStaffPost(message.Channel))
             return Task.CompletedTask;
 
         var hasBodyMention =
@@ -226,14 +246,22 @@ public sealed class SylvanMailGatewayHandler(
 
         var hasReplyPing = message.Type == MessageType.Reply && message.MentionedUserIds.Contains(client.CurrentUser.Id);
 
-        if (!edited && !hasBodyMention && !hasReplyPing)
+        // New discussion counts even when it would never prepare a reply.
+        DraftUpdated work = new DraftUpdated(
+            message.Channel.Id,
+            message.Id,
+            message.Author.Id,
+            NewMessage: !edited,
+            PrepareDraft: edited || hasBodyMention || hasReplyPing);
+
+        if (_messages.Writer.TryWrite(work) || edited)
             return Task.CompletedTask;
 
-        // The workflow checks the mapped forum before fetching any content.
-        _messages.Writer.TryWrite(new DraftUpdated(ChannelId: message.Channel.Id, MessageId: message.Id, AuthorId: message.Author.Id));
-
-        return Task.CompletedTask;
+        return _messages.Writer.WriteAsync(work).AsTask();
     }
+
+    private bool IsStaffPost(IChannel? channel) =>
+        channel is SocketThreadChannel thread && configuration.IsDestination(thread.Guild.Id, thread.ParentChannel.Id);
 
     private Task ReactionAddedAsync(Cacheable<IUserMessage, ulong> message, Cacheable<IMessageChannel, ulong> channel, SocketReaction reaction)
     {
@@ -242,7 +270,8 @@ public sealed class SylvanMailGatewayHandler(
         var signed = reaction.Emote is Emoji && string.Equals(name, SignedEmoji, Ordinal);
         var cancel = string.Equals(reaction.Emote.Name, CancelEmoji, Ordinal);
 
-        if (reaction.UserId == client.CurrentUser.Id || (!anonymous && !signed && !cancel))
+        if (reaction.UserId == client.CurrentUser.Id || (!anonymous && !signed && !cancel)
+            || !IsStaffPost(channel.HasValue ? channel.Value : client.GetChannel(channel.Id)))
             return Task.CompletedTask;
 
         MailWork work = cancel
@@ -350,7 +379,7 @@ public sealed class SylvanMailGatewayHandler(
         MessageId: Message.SourceMessageId,
         AuthorId: Message.AuthorId);
 
-    private sealed record DraftUpdated(ulong ChannelId, ulong MessageId, ulong AuthorId)
+    private sealed record DraftUpdated(ulong ChannelId, ulong MessageId, ulong AuthorId, bool NewMessage, bool PrepareDraft)
         : MailWork(ChannelId: ChannelId, MessageId: MessageId, AuthorId: AuthorId);
 
     private sealed record DraftConfirmed(ulong ChannelId, ulong MessageId, ulong AuthorId, SylvanMailDraftAction Action)

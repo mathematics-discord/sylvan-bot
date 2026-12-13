@@ -1,55 +1,47 @@
-﻿using Microsoft.EntityFrameworkCore;
-using SylvanBot.Application.Infrastructure.Data;
+﻿using SylvanBot.Application.Infrastructure.Data;
 
 namespace SylvanBot.Application.Features.SylvanMail;
 
-public sealed class SylvanMailConversations(ISylvanMailForum forum)
+public sealed class SylvanMailConversations(ISylvanMailForum forum, SylvanMailLifecycle lifecycle)
 {
-    public async Task<SylvanMailConversation> ResolveAsync(
+    public async Task<SylvanMailConversation> GetOrCreateAsync(
         BotDbContext db,
         SylvanMailSettings settings,
         SylvanMailMessage message,
         SylvanMailOperation operation,
+        SylvanMailConversation? conversation,
         CancellationToken ct)
     {
-        SylvanMailConversation? conversation = await db.SylvanMailConversations
-            .SingleOrDefaultAsync(
-                item => item.GuildId == settings.GuildId && item.ForumId == settings.ForumId && item.UserId == message.AuthorId && !item.Retired,
-                cancellationToken: ct);
-
-        if (conversation?.ThreadId is { } existingThread)
+        if (conversation?.ThreadId is not null)
         {
-            var accessible = await forum.OpenPostAsync(
-                guildId: conversation.GuildId,
-                forumId: conversation.ForumId,
-                threadId: existingThread,
-                ct: ct);
+            if (await lifecycle.SyncAsync(db, conversation, ct) != PostUpdateOutcome.Missing)
+                return conversation;
 
-            if (!accessible)
-            {
-                conversation.Retired = true;
-                await db.SaveChangesAsync(ct);
-                conversation = null;
-            }
+            conversation.Retired = true;
+            await db.SaveChangesAsync(ct);
+            conversation = null;
         }
 
         if (conversation is null)
         {
             conversation = new SylvanMailConversation { GuildId = settings.GuildId, ForumId = settings.ForumId, UserId = message.AuthorId };
 
+            conversation.ReceiveMail();
             db.SylvanMailConversations.Add(conversation);
         }
 
         operation.ConversationId = conversation.Id;
         await db.SaveChangesAsync(ct);
 
-        if (conversation.ThreadId is not null)
-            return conversation;
-
         await CreateOrRecoverPostAsync(db: db, conversation: conversation, roleId: settings.RoleId, username: message.Username, ct: ct);
 
         return conversation;
     }
+
+    internal static IQueryable<SylvanMailConversation> CurrentPosts(BotDbContext db) =>
+        db.SylvanMailConversations
+            .Where(item => item.ThreadId != null && !item.Retired)
+            .Where(item => db.SylvanMailSettings.Any(settings => settings.GuildId == item.GuildId && settings.ForumId == item.ForumId));
 
     private async Task CreateOrRecoverPostAsync(
         BotDbContext db,
@@ -101,13 +93,7 @@ public sealed class SylvanMailConversations(ISylvanMailForum forum)
 
         await db.SaveChangesAsync(ct);
 
-        var accessible = await forum.OpenPostAsync(
-            guildId: conversation.GuildId,
-            forumId: conversation.ForumId,
-            conversation.ThreadId.GetValueOrDefault(),
-            ct: ct);
-
-        if (!accessible)
+        if (await lifecycle.SyncAsync(db, conversation, ct) == PostUpdateOutcome.Missing)
             throw new BotCommandException("The post disappeared before relay. This message was not sent.");
     }
 }

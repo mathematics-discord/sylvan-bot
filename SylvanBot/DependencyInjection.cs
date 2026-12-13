@@ -104,13 +104,18 @@ public static class DependencyInjection
             services.AddSingleton<ISylvanMailDrafts, SylvanMailDrafts>();
             services.AddSingleton<ISylvanMailForum, SylvanMailForum>();
             services.AddSingleton<SylvanMailReporting>();
+            services.AddSingleton<SylvanMailLocks>();
             services.AddSingleton<SylvanMailConfiguration>();
             services.AddSingleton<SylvanMailDraftWorkflow>();
             services.AddSingleton<SylvanMailConversations>();
             services.AddSingleton<SylvanMailWorkflow>();
+            services.AddSingleton<SylvanMailLifecycle>();
 
             if (enableMail)
             {
+                services.AddSingleton<SylvanMailMaintenance>();
+                services.AddSingleton<IDiscordGatewayHandler>(sp => sp.GetRequiredService<SylvanMailMaintenance>());
+                services.AddHostedService(sp => sp.GetRequiredService<SylvanMailMaintenance>());
                 services.AddSingleton<SylvanMailGatewayHandler>();
                 services.AddSingleton<IDiscordGatewayHandler>(sp => sp.GetRequiredService<SylvanMailGatewayHandler>());
                 services.AddHostedService(sp => sp.GetRequiredService<SylvanMailGatewayHandler>());

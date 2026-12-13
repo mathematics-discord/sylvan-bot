@@ -1,6 +1,6 @@
 ---
 title: /config sylvanmail
-description: Choose the private mail forum and notification role.
+description: Set the private mail forum, notification role, and closing delay.
 ---
 
 import RoleMention from '../../../components/RoleMention.astro';
@@ -17,7 +17,13 @@ Read the [ModMail guide](../../features/sylvanmail/) for contacting staff and se
 /config sylvanmail enable:<forum-channel> role:<ping-role>
 ```
 
-Both options are required.
+The forum and role are required the first time. After that, supply only the
+settings you want to change.
+
+Use `close-after` to choose how long a resolved post stays open. The choices are
+6, 12, 24, 36, 48, and 72 hours. The default is 24 hours. For example, run
+`/config sylvanmail close-after:12 hours` to change the delay on its own. Posts
+that are already scheduled to close keep their deadlines.
 
 ### Set forum access
 
@@ -25,16 +31,23 @@ Explicitly deny **View Channel** to `@everyone` on the mail forum, then grant
 the staff roles or members who should read and answer mail the access they
 need. Selecting a notification role does not grant forum permissions.
 
-If the forum requires tags, Sylvan uses the first available tag.
+Sylvan sets up the 🔘 **Unread**, ❌ **Unresolved**, and ✅ **Resolved** tags
+automatically. New posts start with **Unread**, including in forums that require
+a tag. If setup fails, check that the forum has room for all three tags. Sylvan
+retries automatically.
 
 The notification role can be any server role, including a managed role or
 `@everyone`.
 
 ### Change the destination
 
-Settings take effect immediately. Changing the forum leaves old case posts
-in place and stops replies being sent from them. Subsequent DMs use the new
-forum; old messages are not moved or replayed.
+New mail uses the new forum immediately. A delivery or post update already
+in progress can finish in the old forum. Keep that forum private during the
+switch. Sylvan leaves old posts in place and stops processing new replies and
+scheduled closures there.
+
+Sylvan marks active, unlocked posts in the selected forum **Unresolved** if
+they belong to existing ModMail conversations with no managed status yet.
 
 Only one server can configure ModMail for a bot database. There is no
 disable command. Without a configured destination, DM senders receive an
