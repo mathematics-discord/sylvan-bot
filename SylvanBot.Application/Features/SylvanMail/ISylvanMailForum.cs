@@ -6,8 +6,6 @@ public interface ISylvanMailForum
 
     Task<bool> EnsureStatusTagsAsync(ulong guildId, ulong forumId, CancellationToken ct);
 
-    Task<ulong[]> ActivePostsAsync(ulong guildId, ulong forumId, CancellationToken ct);
-
     Task<Optional<ulong>> FindPostAsync(ulong guildId, ulong forumId, long number, CancellationToken ct);
 
     Task<ulong> CreatePostAsync(SylvanMailPost post, ulong roleId, string username, CancellationToken ct);

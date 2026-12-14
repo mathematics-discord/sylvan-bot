@@ -32,6 +32,13 @@ public sealed class SylvanMailMaintenance(
         base.Dispose();
     }
 
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        await _ready.Task.WaitAsync(stoppingToken);
+        // Bulk forum updates must not delay the minute-by-minute closure check.
+        await Task.WhenAll(MaintainAsync(stoppingToken), CloseDueAsync(stoppingToken));
+    }
+
     private Task ReadyAsync()
     {
         _restoreRequested.Release();
@@ -40,13 +47,6 @@ public sealed class SylvanMailMaintenance(
     }
 
     private void DestinationChanged(object? sender, EventArgs args) => _restoreRequested.Release();
-
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        await _ready.Task.WaitAsync(stoppingToken);
-        // Bulk forum updates must not delay the minute-by-minute closure check.
-        await Task.WhenAll(MaintainAsync(stoppingToken), CloseDueAsync(stoppingToken));
-    }
 
     private async Task CloseDueAsync(CancellationToken ct)
     {
@@ -71,7 +71,6 @@ public sealed class SylvanMailMaintenance(
     private async Task MaintainAsync(CancellationToken stoppingToken)
     {
         var restore = false;
-        var adopt = false;
         DateTimeOffset checkTagsAt = DateTimeOffset.MinValue;
 
         while (!stoppingToken.IsCancellationRequested)
@@ -104,18 +103,10 @@ public sealed class SylvanMailMaintenance(
                 if (restore)
                 {
                     await lifecycle.RestoreOpenPostsAsync(stoppingToken);
-                    adopt = true;
                     restore = false;
                 }
 
                 await lifecycle.MaintainAsync(stoppingToken);
-
-                // A failed Discord listing retries adoption alone, after ordinary maintenance.
-                if (adopt)
-                {
-                    await lifecycle.AdoptExistingPostsAsync(settings, stoppingToken);
-                    adopt = false;
-                }
             }
             catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
             {

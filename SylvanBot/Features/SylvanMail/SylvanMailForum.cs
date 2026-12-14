@@ -10,9 +10,9 @@ public sealed class SylvanMailForum(DiscordSocketClient client, ILogger logger) 
 {
     private static readonly (SylvanMailStatus Status, string Emoji)[] StatusTags =
     [
-        (SylvanMailStatus.Unread, "??"),
-        (SylvanMailStatus.Unresolved, "?"),
-        (SylvanMailStatus.Resolved, "?"),
+        (SylvanMailStatus.Unread, "\U0001F518"),
+        (SylvanMailStatus.Unresolved, "\u274C"),
+        (SylvanMailStatus.Resolved, "\u2705"),
     ];
 
     private readonly SemaphoreSlim _tagSetup = new SemaphoreSlim(1, 1);
@@ -95,17 +95,6 @@ public sealed class SylvanMailForum(DiscordSocketClient client, ILogger logger) 
         {
             _tagSetup.Release();
         }
-    }
-
-    public async Task<ulong[]> ActivePostsAsync(ulong guildId, ulong forumId, CancellationToken ct)
-    {
-        IForumChannel forum = await GetForumAsync(guildId, forumId, ct);
-        IReadOnlyCollection<IThreadChannel> posts = await forum.GetActiveThreadsAsync(Options(ct));
-
-        return posts
-            .Where(post => !post.IsArchived && !post.IsLocked)
-            .Select(post => post.Id)
-            .ToArray();
     }
 
     public async Task<DotNext.Optional<ulong>> FindPostAsync(ulong guildId, ulong forumId, long number, CancellationToken ct)
@@ -258,6 +247,12 @@ public sealed class SylvanMailForum(DiscordSocketClient client, ILogger logger) 
         await AcceptedAsync(() => thread.SendMessageAsync(content, options: Options(ct), allowedMentions: AllowedMentions.None));
     }
 
+    private static ForumTag? FindStatusTag(IForumChannel forum, SylvanMailStatus status) =>
+        forum.Tags
+            .Where(tag => string.Equals(tag.Name, status.ToString(), StringComparison.Ordinal))
+            .Select(tag => (ForumTag?)tag)
+            .FirstOrDefault();
+
     private async Task<bool> ApplyStatusAsync(RestThreadChannel thread, SylvanMailStatus status, bool close, CancellationToken ct)
     {
         try
@@ -299,12 +294,6 @@ public sealed class SylvanMailForum(DiscordSocketClient client, ILogger logger) 
             return false;
         }
     }
-
-    private static ForumTag? FindStatusTag(IForumChannel forum, SylvanMailStatus status) =>
-        forum.Tags
-            .Where(tag => string.Equals(tag.Name, status.ToString(), StringComparison.Ordinal))
-            .Select(tag => (ForumTag?)tag)
-            .FirstOrDefault();
 
     private async Task<ulong?> FindMatchingPostAsync(IEnumerable<IThreadChannel> posts, long number, CancellationToken ct)
     {

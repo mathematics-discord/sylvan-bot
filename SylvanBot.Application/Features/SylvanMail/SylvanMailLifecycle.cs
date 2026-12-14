@@ -65,7 +65,7 @@ public sealed class SylvanMailLifecycle(
         await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
         DateTimeOffset now = DateTimeOffset.UtcNow;
 
-        IOrderedQueryable<SylvanMailConversation> due = CurrentPosts(db)
+        IOrderedQueryable<SylvanMailConversation> due = ManagedPosts(db)
             .Where(post => !post.Closed && post.ClosesAt <= now)
             .OrderBy(post => post.ClosesAt);
 
@@ -77,8 +77,7 @@ public sealed class SylvanMailLifecycle(
         await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
         DateTimeOffset now = DateTimeOffset.UtcNow;
 
-        IQueryable<SylvanMailConversation> pending = CurrentPosts(db)
-            .Where(post => post.Status != null)
+        IQueryable<SylvanMailConversation> pending = ManagedPosts(db)
             .Where(post => post.Closed || post.ClosesAt == null || post.ClosesAt > now)
             .Where(post => post.StatusPending || (!post.Closed && (post.NextRefreshAt == null || post.NextRefreshAt <= now)));
 
@@ -90,23 +89,11 @@ public sealed class SylvanMailLifecycle(
         await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
         DateTimeOffset now = DateTimeOffset.UtcNow;
 
-        IQueryable<SylvanMailConversation> open = CurrentPosts(db)
-            .Where(post => post.Status != null && !post.Closed)
+        IQueryable<SylvanMailConversation> open = ManagedPosts(db)
+            .Where(post => !post.Closed)
             .Where(post => post.ClosesAt == null || post.ClosesAt > now);
 
         await ForEachEligiblePostAsync(db, open, RestorePostAsync, ct);
-    }
-
-    public async Task AdoptExistingPostsAsync(SylvanMailSettings settings, CancellationToken ct)
-    {
-        var active = await forum.ActivePostsAsync(settings.GuildId, settings.ForumId, ct);
-        await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
-
-        IQueryable<SylvanMailConversation> legacy = CurrentPosts(db)
-            .Where(post => post.GuildId == settings.GuildId && post.ForumId == settings.ForumId)
-            .Where(post => post.Status == null && active.Contains(post.ThreadId!.Value));
-
-        await ForEachEligiblePostAsync(db, legacy, RestorePostAsync, ct);
     }
 
     internal async Task<PostUpdateOutcome> SyncAsync(BotDbContext db, SylvanMailConversation post, CancellationToken ct)
@@ -129,6 +116,10 @@ public sealed class SylvanMailLifecycle(
         return outcome;
     }
 
+    private static IQueryable<SylvanMailConversation> ManagedPosts(BotDbContext db) =>
+        CurrentPosts(db)
+            .Where(post => post.Status != null && post.Status != SylvanMailStatus.LegacyUnresolved);
+
     private static BotCommandException NotMapped() => new BotCommandException("Use this command in a mapped post in the current ModMail forum.");
 
     private async Task<PostUpdateOutcome> SaveResolutionAsync(BotDbContext db, SylvanMailConversation post, CancellationToken ct)
@@ -148,11 +139,7 @@ public sealed class SylvanMailLifecycle(
 
     private async Task<PostUpdateOutcome> RestorePostAsync(BotDbContext db, SylvanMailConversation post, CancellationToken ct)
     {
-        if (post.Status is null)
-            post.Unresolve();
-        else
-            post.StatusPending = true;
-
+        post.StatusPending = true;
         await db.SaveChangesAsync(ct);
         return await SyncAsync(db, post, ct);
     }
