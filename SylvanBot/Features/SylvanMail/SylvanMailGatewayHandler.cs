@@ -7,8 +7,6 @@ using static SylvanBot.Features.SylvanMail.SylvanMailDrafts;
 
 namespace SylvanBot.Features.SylvanMail;
 
-using DotNext;
-
 public sealed class SylvanMailGatewayHandler(
     DiscordSocketClient client,
     SylvanMailClient mail,
@@ -45,123 +43,30 @@ public sealed class SylvanMailGatewayHandler(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        List<Task> pending = [];
-        Dictionary<ulong, Task> conversations = new Dictionary<ulong, Task>();
-        using SemaphoreSlim workers = new SemaphoreSlim(8, 8);
-
-        try
+        await foreach (MailWork message in _messages.Reader.ReadAllAsync(stoppingToken))
         {
-            await foreach (MailWork message in _messages.Reader.ReadAllAsync(stoppingToken))
-            {
-                if (pending.Count >= 64)
-                    await Task.WhenAny(pending).WaitAsync(stoppingToken);
-
-                pending.RemoveAll(task => task.IsCompleted);
-
-                var completed = conversations
-                    .Where(pair => pair.Value.IsCompleted)
-                    .Select(pair => pair.Key)
-                    .ToArray();
-
-                foreach (var user in completed)
-                    conversations.Remove(user);
-
-                try
-                {
-                    using CancellationTokenSource routingTimeout = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-                    routingTimeout.CancelAfter(TimeSpan.FromSeconds(10));
-
-                    Optional<ulong> recipient = message is InboundMail inbound
-                        ? new Optional<ulong>(inbound.AuthorId)
-                        : await lifecycle.ConversationUserAsync(message.ChannelId, routingTimeout.Token);
-
-                    if (recipient is not { HasValue: true, Value: var userId })
-                        continue;
-
-                    Task previous = conversations.GetValueOrDefault(userId, Task.CompletedTask);
-                    Task task = ProcessAfterAsync(message, userId, previous, workers, stoppingToken);
-                    conversations[userId] = task;
-                    pending.Add(task);
-                }
-                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-                {
-                    break;
-                }
-                catch (Exception exception)
-                {
-                    logger.Warning(
-                        "ModMail routing failed for source {SourceId} in channel {ChannelId} by author {AuthorId}: {ExceptionType}",
-                        message.MessageId,
-                        message.ChannelId,
-                        message.AuthorId,
-                        exception.GetType().Name);
-
-                    if (!stoppingToken.IsCancellationRequested && message is InboundMail inbound)
-                        await ReportFailureAsync(inbound.Message);
-                }
-            }
-        }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-        {
-            // Undelivered in-memory events are not replayed on startup. Saved attempts remain available for reconciliation.
-        }
-        finally
-        {
-            // Every dispatched operation remains owned through shutdown.
-            await Task.WhenAll(pending);
+            using IDisposable mailbox = await locks.MailboxAsync(stoppingToken);
+            await ProcessAsync(message, stoppingToken);
         }
     }
 
-    private async Task ProcessAfterAsync(MailWork message, ulong userId, Task previous, SemaphoreSlim workers, CancellationToken stoppingToken)
+    private async Task ProcessAsync(MailWork message, CancellationToken stoppingToken)
     {
         using IDisposable sourceScope = Serilog.Context.LogContext.PushProperty("SourceId", message.MessageId);
         using IDisposable channelScope = Serilog.Context.LogContext.PushProperty("ChannelId", message.ChannelId);
         using IDisposable operationScope = Serilog.Context.LogContext.PushProperty("MailOperation", message.GetType().Name);
         var started = Stopwatch.GetTimestamp();
-        var queueMs = 0.0;
-        var acquired = false;
         var outcome = "completed";
+
+        using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+        timeout.CancelAfter(TimeSpan.FromMinutes(3));
 
         try
         {
-            await previous;
-            await workers.WaitAsync(stoppingToken);
-            acquired = true;
-            queueMs = Stopwatch.GetElapsedTime(message.QueuedAt).TotalMilliseconds;
-            started = Stopwatch.GetTimestamp();
-            using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-            timeout.CancelAfter(TimeSpan.FromMinutes(3));
-
-            // The gateway orders events. This gate also excludes commands and maintenance for this user.
-            using IDisposable conversationLock = await locks.ConversationAsync(userId, timeout.Token);
             if (message is InboundMail inbound)
                 await workflow.RelayAsync(inbound.Message, timeout.Token);
             else
-            {
-                if (message is DraftUpdated { NewMessage: true })
-                {
-                    try
-                    {
-                        await lifecycle.MarkReadAsync(message.ChannelId, timeout.Token);
-                    }
-                    catch (Exception exception) when (!timeout.IsCancellationRequested)
-                    {
-                        logger.Warning(exception, "ModMail could not update status for post {ThreadId}", message.ChannelId);
-                    }
-                }
-
-                if (message is DraftUpdated { PrepareDraft: false })
-                    return;
-
-                SylvanMailDraftAction action = message switch
-                {
-                    DraftConfirmed confirmation => confirmation.Action,
-                    DraftCancelled => SylvanMailDraftAction.Cancel,
-                    _ => SylvanMailDraftAction.Update,
-                };
-
-                await drafts.HandleDraftAsync(message.ChannelId, message.MessageId, message.AuthorId, action, timeout.Token);
-            }
+                await ProcessStaffMessageAsync(message, timeout.Token);
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
@@ -183,19 +88,43 @@ public sealed class SylvanMailGatewayHandler(
         }
         finally
         {
-            if (acquired)
-                workers.Release();
-
             logger.Debug(
                 "ModMail {Operation} for source {SourceId} in channel {ChannelId}: {Outcome}; queue {QueueMs} ms, execution {ExecutionMs} ms, total {TotalMs} ms",
                 message.GetType().Name,
                 message.MessageId,
                 message.ChannelId,
                 outcome,
-                acquired ? queueMs : Stopwatch.GetElapsedTime(message.QueuedAt).TotalMilliseconds,
-                acquired ? Stopwatch.GetElapsedTime(started).TotalMilliseconds : 0,
+                Stopwatch.GetElapsedTime(message.QueuedAt, started).TotalMilliseconds,
+                Stopwatch.GetElapsedTime(started).TotalMilliseconds,
                 Stopwatch.GetElapsedTime(message.QueuedAt).TotalMilliseconds);
         }
+    }
+
+    private async Task ProcessStaffMessageAsync(MailWork message, CancellationToken ct)
+    {
+        if (message is DraftUpdated { NewMessage: true })
+        {
+            try
+            {
+                await lifecycle.MarkReadAsync(message.ChannelId, ct);
+            }
+            catch (Exception exception) when (!ct.IsCancellationRequested)
+            {
+                logger.Warning(exception, "ModMail could not update status for post {ThreadId}", message.ChannelId);
+            }
+        }
+
+        if (message is DraftUpdated { PrepareDraft: false })
+            return;
+
+        SylvanMailDraftAction action = message switch
+        {
+            DraftConfirmed confirmation => confirmation.Action,
+            DraftCancelled => SylvanMailDraftAction.Cancel,
+            _ => SylvanMailDraftAction.Update,
+        };
+
+        await drafts.HandleDraftAsync(message.ChannelId, message.MessageId, message.AuthorId, action, ct);
     }
 
     private static bool IsUserMessage(IUserMessage message) =>

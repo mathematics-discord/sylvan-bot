@@ -14,7 +14,7 @@ public sealed class ModMailModule(
     [SlashCommand("resolve", "Resolve this conversation and schedule it to close")]
     public async Task ResolveAsync()
     {
-        using IDisposable conversationLock = await AcquireConversationLockAsync();
+        using IDisposable mailbox = await AcquireMailboxAsync();
         (DateTimeOffset deadline, PostUpdateOutcome outcome) = await lifecycle.ResolveAsync(Context.Channel.Id, lifetime.ApplicationStopping);
         var timestamp = $"<t:{deadline.ToUnixTimeSeconds()}:R>";
 
@@ -30,12 +30,12 @@ public sealed class ModMailModule(
     [SlashCommand("unresolve", "Reopen this conversation and cancel any scheduled closure")]
     public async Task UnresolveAsync()
     {
-        using IDisposable conversationLock = await AcquireConversationLockAsync();
+        using IDisposable mailbox = await AcquireMailboxAsync();
         PostUpdateOutcome outcome = await lifecycle.UnresolveAsync(Context.Channel.Id, lifetime.ApplicationStopping);
         await AnnounceAsync(outcome, $"Marked unresolved by <@{Context.User.Id}>. This post will stay open.");
     }
 
-    private async Task<IDisposable> AcquireConversationLockAsync()
+    private async Task<IDisposable> AcquireMailboxAsync()
     {
         if (Context.Channel is not SocketThreadChannel thread
             || Context.User is not SocketGuildUser moderator
@@ -43,11 +43,7 @@ public sealed class ModMailModule(
             throw new BotCommandException("Use this command in a ModMail post where you can send replies.");
 
         await DeferAsync(ephemeral: true);
-        DotNext.Optional<ulong> userId = await lifecycle.ConversationUserAsync(thread.Id, lifetime.ApplicationStopping);
-        if (!userId.HasValue)
-            throw new BotCommandException("Use this command in a mapped post in the current ModMail forum.");
-
-        return await locks.ConversationAsync(userId.Value, lifetime.ApplicationStopping);
+        return await locks.MailboxAsync(lifetime.ApplicationStopping);
     }
 
     private async Task AnnounceAsync(PostUpdateOutcome outcome, string notice)

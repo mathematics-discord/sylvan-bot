@@ -11,18 +11,6 @@ public sealed class SylvanMailLifecycle(
     SylvanMailLocks locks,
     ILogger<SylvanMailLifecycle> logger)
 {
-    public async Task<Optional<ulong>> ConversationUserAsync(ulong threadId, CancellationToken ct)
-    {
-        await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
-
-        var userId = await CurrentPosts(db)
-            .Where(post => post.ThreadId == threadId)
-            .Select(post => (ulong?)post.UserId)
-            .SingleOrDefaultAsync(ct);
-
-        return userId.HasValue ? new Optional<ulong>(userId.Value) : default;
-    }
-
     public async Task MarkReadAsync(ulong threadId, CancellationToken ct)
     {
         await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
@@ -175,18 +163,19 @@ public sealed class SylvanMailLifecycle(
         Func<BotDbContext, SylvanMailConversation, CancellationToken, Task<PostUpdateOutcome>> update,
         CancellationToken ct)
     {
-        var keys = await candidates
-            .Select(post => new { post.Id, post.UserId })
+        Guid[] ids = await candidates
+            .Select(post => post.Id)
             .ToArrayAsync(ct);
 
-        foreach (var key in keys)
+        foreach (Guid id in ids)
         {
-            using IDisposable conversationLock = await locks.ConversationAsync(key.UserId, ct);
+            using IDisposable mailbox = await locks.MailboxAsync(ct);
 
             try
             {
-                // redo the eligibility query after waiting; incoming mail could cancel closure.
-                SylvanMailConversation? post = await candidates.SingleOrDefaultAsync(item => item.Id == key.Id, ct);
+                // A new DM or /modmail unresolve may have cancelled closure while we waited.
+                SylvanMailConversation? post = await candidates
+                    .SingleOrDefaultAsync(item => item.Id == id, ct);
 
                 if (post is null)
                     continue;
@@ -199,7 +188,7 @@ public sealed class SylvanMailLifecycle(
             }
             catch (Exception exception) when (!ct.IsCancellationRequested)
             {
-                logger.LogWarning(exception, "ModMail maintenance failed for conversation {ConversationId}", key.Id);
+                logger.LogWarning(exception, "ModMail maintenance failed for conversation {ConversationId}", id);
             }
             finally
             {
