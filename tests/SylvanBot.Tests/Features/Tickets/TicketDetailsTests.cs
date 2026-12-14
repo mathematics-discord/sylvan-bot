@@ -117,6 +117,7 @@ public sealed class TicketDetailsTests
         details.Comment.ShouldBeNull();
     }
 
+    [TestCase("3 days; reason", arg2: 259200L)]
     [TestCase("1 m, reason", arg2: 60L)]
     [TestCase("1 M, reason", arg2: 2592000L)]
     [TestCase("1 month, reason", arg2: 2592000L)]

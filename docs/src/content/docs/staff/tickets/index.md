@@ -5,7 +5,7 @@ sidebar:
   label: Ticket handbook
 ---
 
-If you’ve just taken a moderation action in Discord, open Sylvan’s DM and
+When Sylvan asks for a ticket comment, type it straight into the DM or
 choose **Edit**. If you already have the ticket message open, choose
 **Apps → Manage Ticket** to see its details and controls privately.
 

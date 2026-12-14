@@ -2,6 +2,14 @@
 
 Release notes are curated by hand with [Changie](https://changie.dev/).
 
+# v1.4.10 - 2026-12-14
+## General
+### Changed
+- [Issue #64](<https://github.com/mathematics-discord/sylvan-bot/issues/64>) (Add mod history overview to ticket fill in requests in dms) closed
+## Moderation
+### Added
+- <@&1328097118644338779> and above can now add comments to the current ticket by replying to Sylvan's DM, in the same way as the legacy bot.
+- Incomplete ticket DMs now show the member's other visible tickets in an orange box, including expired and reverted actions. Entries show the action, status, and whether a comment is missing, with a link to the ticket message where available.
 # v1.4.9 - 2026-12-14
 ## Internal
 ### Changed

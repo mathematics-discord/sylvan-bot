@@ -72,7 +72,7 @@ public sealed class TicketDmModule(
                 await interaction.ModifyOriginalResponseAsync(properties =>
                 {
                     properties.Content = result;
-                    properties.Embed = TicketPresentation.Describe(ticket);
+                    properties.Embeds = new[] { TicketPresentation.Describe(ticket) };
                     properties.Components = Buttons(ticket);
                     properties.AllowedMentions = AllowedMentions.None;
                 });

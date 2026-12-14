@@ -72,3 +72,8 @@ For Changie, write user-visible behaviour in ordinary language and put implement
 audience unless a different count is requested. Use the literal tier mention and “and above” where applicable. Role IDs are in
 `docs/src/data/roles.json`. Refer to Administrators by name. Release announcements ping each affected staff role once, including Moderators when
 moderators are affected.
+
+For each GitHub issue closed by a change, add a separate `General` Changie fragment with the exact body
+`[Issue #id](<github_url>) (GITHUB_ISSUE_TITLE) closed`, substituting the issue number, URL, and exact GitHub issue title.
+Preserve the angle brackets around the URL to suppress Discord link previews.
+Include `Closes #<id>` in the commit body for issues in this repository.

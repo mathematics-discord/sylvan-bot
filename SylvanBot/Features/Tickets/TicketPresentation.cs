@@ -1,5 +1,6 @@
 ﻿using System.Globalization;
 using SylvanBot.Application.Features.Tickets;
+using static System.StringComparison;
 
 namespace SylvanBot.Features.Tickets;
 
@@ -26,23 +27,21 @@ internal static class TicketPresentation
             builder.WithButton("Edit", $"ticket:edit:{ticket.Number}");
 
         if (!ticket.Hidden && (isNote || senior))
-
             builder.WithButton(
                 "Hide",
                 isNote ? $"ticket:hide:{ticket.Number}" : $"ticket:moderation-hide:{ticket.Number}:{ticket.Version}",
                 ButtonStyle.Danger);
 
+        if (isNote || !senior)
+            return builder.Build();
 
-        if (!isNote && senior)
-        {
-            var label = ticket.IsApproved ? "Approved" : "Approve";
+        var label = ticket.IsApproved ? "Approved" : "Approve";
 
-            builder.WithButton(
-                label,
-                $"ticket:approve:{ticket.Number}:{ticket.Version}",
-                ButtonStyle.Success,
-                disabled: ticket.IsApproved);
-        }
+        builder.WithButton(
+            label,
+            $"ticket:approve:{ticket.Number}:{ticket.Version}",
+            ButtonStyle.Success,
+            disabled: ticket.IsApproved);
 
         return builder.Build();
     }
@@ -64,20 +63,91 @@ internal static class TicketPresentation
         };
     }
 
+    internal static string PromptText(Ticket ticket)
+    {
+        if (ticket.Complete)
+            return "Use **Edit** to review or adjust this ticket.";
+
+        return ticket.Action == TicketAction.Kick
+            ? "Send a comment here or use **Edit**."
+            : "Send a comment here, optionally starting with a duration (e.g. `3 days, repeated spam`), or use **Edit**.";
+    }
+
+    internal static string RelatedTicket(
+        ulong guildId,
+        long number,
+        TicketMessage? post,
+        TicketAction action,
+        string role,
+        string status,
+        bool uncommented)
+    {
+        var label = post is null ? $"#{number}" : $"[#{number}]({Link(guildId, post.ChannelId, post.MessageId)})";
+
+        var description = action switch
+        {
+            TicketAction.Note => "Note",
+            TicketAction.Kick => "Kicked",
+            TicketAction.Ban => "Banned",
+            TicketAction.VoiceMute => "VC Muted",
+            TicketAction.VoiceDeafen => "VC Deafened",
+            TicketAction.Role => $"Role {Format.Sanitize(role)}",
+            TicketAction.Timeout => "Timed out",
+            _ => throw new ArgumentOutOfRangeException(nameof(action)),
+        };
+
+        var state = status switch
+        {
+            TicketStatus.Active or TicketStatus.Applied or TicketStatus.NotApplicable => "In Effect",
+            TicketStatus.Reverted => "Manually reverted",
+            _ => status,
+        };
+
+        if (uncommented)
+            state += ", Uncommented";
+
+        return $"{label}: **{description}** ({state})";
+    }
+
+    internal static IEnumerable<Embed> RelatedTickets(IEnumerable<string> entries)
+    {
+        var text = string.Empty;
+        var separator = "User has outstanding tickets: ";
+
+        foreach (var entry in entries)
+        {
+            if (text.Length + separator.Length + entry.Length > 2000)
+            {
+                yield return History(text);
+
+                text = string.Empty;
+                separator = string.Empty;
+            }
+
+            text += separator + entry;
+            separator = ", ";
+        }
+
+        if (text.Length > 0)
+            yield return History(text);
+    }
+
+    private static Embed History(string description) =>
+        new EmbedBuilder()
+            .WithColor(0xFF9900)
+            .WithDescription(description)
+            .Build();
+
     internal static Embed Describe(Ticket ticket)
     {
         var isNote = ticket.Action == TicketAction.Note;
         var description = ActionDescription(ticket);
         var status = string.Empty;
 
-        if (ticket.Status == TicketStatus.Reverted)
-
+        if (string.Equals(ticket.Status, TicketStatus.Reverted, Ordinal))
             status = " (REVERTED)";
-
         else if (!isNote && !ticket.IsApproved)
-
             status = " (UNAPPROVED)";
-
 
         EmbedBuilder embed = new EmbedBuilder()
             .WithAuthor($"Ticket #{ticket.Number}")
@@ -88,23 +158,21 @@ internal static class TicketPresentation
         if (ticket.Action == TicketAction.Ban)
             embed.WithThumbnailUrl("https://media.tenor.com/PHREyAefRckAAAAM/packwatch.gif");
 
-        if (ticket.Comment.Length > InlineCommentLimit)
-
-            description += "\n\nThe full comment is attached.";
-
-        else if (ticket.Comment.Length > 0)
-
-            description += $"\n\n{ticket.Comment}";
-
-
-        string FormatId(ulong id) => id.ToString(CultureInfo.InvariantCulture);
+        switch (ticket.Comment.Length)
+        {
+            case > InlineCommentLimit:
+                description += "\n\nThe full comment is attached.";
+                break;
+            case > 0:
+                description += $"\n\n{ticket.Comment}";
+                break;
+        }
 
         embed.WithDescription(description);
         embed.AddField("User ID", FormatId(ticket.SubjectUserId), inline: true);
         embed.AddField("Moderator ID", FormatId(ticket.ModeratorUserId), inline: true);
 
         if (ticket.Action != TicketAction.Kick)
-
             embed.AddField(
                 "Duration",
                 ticket.DurationSeconds is { } seconds
@@ -112,36 +180,35 @@ internal static class TicketPresentation
                     : "**Permanent**",
                 inline: true);
 
-
         if (ticket.ExpiresAtUtc is { } expiry)
-
             embed.AddField(
                 ticket.Action is TicketAction.VoiceMute or TicketAction.VoiceDeafen ? "Descriptive end" : "Expires",
                 FormatExpiry(expiry),
                 inline: true);
 
-
-        if (ticket.Action is TicketAction.VoiceMute or TicketAction.VoiceDeafen)
-            embed.AddField("Voice restriction", "Use Revert Ticket to lift this restriction. Its duration is descriptive.");
-
-        if (ticket.Action == TicketAction.Role)
-            embed.AddField("Role", $"<@&{ticket.RoleId}> (`{ticket.RoleId}`)", inline: true);
+        switch (ticket.Action)
+        {
+            case TicketAction.VoiceMute or TicketAction.VoiceDeafen:
+                embed.AddField("Voice restriction", "Use Revert Ticket to lift this restriction. Its duration is descriptive.");
+                break;
+            case TicketAction.Role:
+                embed.AddField("Role", $"<@&{ticket.RoleId}> (`{ticket.RoleId}`)", inline: true);
+                break;
+        }
 
         if (ticket.Pending is not null)
             embed.AddField("Pending", "Expiry or a Discord change is awaiting confirmation.");
 
-        if (ticket.ExpirySuspended
-            && ticket.Status == TicketStatus.Active
-            && ticket.Action is not (TicketAction.VoiceMute or TicketAction.VoiceDeafen))
-
+        if (ticket is { ExpirySuspended: true, Status: TicketStatus.Active, Action: not (TicketAction.VoiceMute or TicketAction.VoiceDeafen) })
             embed.AddField(
                 ticket.Action == TicketAction.Timeout ? "Enforcement paused" : "Expiry paused",
                 "Automatic changes are paused because the saved restriction could not be verified. Use Edit to set a new duration.");
 
-
         AddHistory(embed, ticket);
 
         return embed.Build();
+
+        string FormatId(ulong id) => id.ToString(CultureInfo.InvariantCulture);
     }
 
     internal static string OperationalDetails(Ticket ticket)
@@ -157,19 +224,17 @@ internal static class TicketPresentation
         if (ticket.Pending is not null)
             text += " A Discord change is awaiting reconciliation.";
 
-        if (ticket.ExpirySuspended && ticket.Action is not (TicketAction.VoiceMute or TicketAction.VoiceDeafen))
-
+        if (ticket is { ExpirySuspended: true, Action: not (TicketAction.VoiceMute or TicketAction.VoiceDeafen) })
             text += ticket.Action == TicketAction.Timeout
                 ? " Automatic timeout changes are paused. Use Edit to set a new duration."
                 : " Automatic expiry is paused. Use Edit to set a new duration.";
-
 
         return text;
     }
 
     internal static string? FormatHistory(TicketHistoryEntry entry)
     {
-        if (entry.Action == TicketHistoryAction.Historical)
+        if (string.Equals(entry.Action, TicketHistoryAction.Historical, Ordinal))
             return entry.Description ?? entry.HistoricalText;
 
         if (entry.ModeratorId is null or 0)
@@ -186,7 +251,7 @@ internal static class TicketPresentation
                 long seconds => "set duration to " + TimeSpan.FromSeconds(seconds).ToString(@"d\.hh\:mm\:ss", CultureInfo.InvariantCulture),
                 null => throw new InvalidOperationException("Duration history has no duration."),
             },
-            "HideRequested" => "requested hide", // Older tickets recorded the request separately.
+            "HideRequested" => "requested hide",
             TicketHistoryAction.Hidden => "hid",
             TicketHistoryAction.Unhidden => "unhid",
             TicketHistoryAction.StaffReverted => "reverted the action",

@@ -9,6 +9,20 @@ comment. Check what was recorded before adding anything else about the incident.
 
 ## Complete the record
 
+When Sylvan asks for a comment, type it straight into the DM. You don’t need
+to click **Reply**. To set a duration at the same time, send something like
+`3 days; repeated invite spam after a warning`. The three days run from the
+original action. A comment on its own keeps the current duration.
+
+Only the current prompt accepts a plain DM. The orange box below it lists
+the member’s other visible tickets, including expired and reverted actions.
+Click a ticket number to read the record.
+
+### Use the editor
+
+For an older ticket, a correction, or a ticket that already has a comment,
+use the editor.
+
 1. Choose **Edit** in Sylvan’s DM, or open the ticket message’s **Apps →
    Manage Ticket** menu and choose **Edit**. You can also open the editor by
    number with `/ticket edit id:1234`. Another moderator’s DM controls belong
@@ -50,8 +64,7 @@ been omitted.
 ## If the DM is missing
 
 Run [`/ticket top`](../../../commands/tickets/#ticket-top) in the server to
-request your newest outstanding prompt. Open **Edit** in the DM to complete
-it. Typing an ordinary DM reply leaves the ticket unchanged.
+request your newest outstanding prompt.
 
 Every captured human moderation action gets an initial DM, even when the
 audit reason supplied all the details or the action was automatically accepted.
