@@ -11,6 +11,4 @@ public interface ISylvanMailForum
     Task<ulong> CreatePostAsync(SylvanMailPost post, ulong roleId, string username, CancellationToken ct);
 
     Task<PostUpdateOutcome> SyncPostAsync(SylvanMailConversation conversation, bool close, bool refresh, CancellationToken ct);
-
-    Task SendStatusNoticeAsync(ulong threadId, string content, CancellationToken ct);
 }

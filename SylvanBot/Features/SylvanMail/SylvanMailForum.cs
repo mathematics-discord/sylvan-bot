@@ -1,7 +1,10 @@
-﻿using System.Net;
-using Discord.Net;
+﻿using Discord.Net;
 using Discord.Rest;
 using SylvanBot.Application.Features.SylvanMail;
+using static System.Net.HttpStatusCode;
+using static System.StringComparison;
+using static Discord.DiscordErrorCode;
+using static SylvanBot.Application.Features.SylvanMail.PostUpdateOutcome;
 using static SylvanBot.Features.SylvanMail.SylvanMailRequests;
 
 namespace SylvanBot.Features.SylvanMail;
@@ -52,7 +55,7 @@ public sealed class SylvanMailForum(DiscordSocketClient client, ILogger logger) 
 
             foreach ((SylvanMailStatus status, var emoji) in StatusTags)
             {
-                ForumTagBuilder? tag = tags.Find(item => string.Equals(item.Name, status.ToString(), StringComparison.Ordinal));
+                ForumTagBuilder? tag = tags.Find(item => string.Equals(item.Name, status.ToString(), Ordinal));
 
                 if (tag is null)
                 {
@@ -65,7 +68,7 @@ public sealed class SylvanMailForum(DiscordSocketClient client, ILogger logger) 
                     tags.Add(new ForumTagBuilder { Name = status.ToString(), Emoji = new Emoji(emoji) });
                     changed = true;
                 }
-                else if (tag.Emoji is not Emoji existing || !string.Equals(existing.Name, emoji, StringComparison.Ordinal))
+                else if (tag.Emoji is not Emoji existing || !string.Equals(existing.Name, emoji, Ordinal))
                 {
                     tag.Emoji = new Emoji(emoji);
                     changed = true;
@@ -191,13 +194,14 @@ public sealed class SylvanMailForum(DiscordSocketClient client, ILogger logger) 
     public async Task<PostUpdateOutcome> SyncPostAsync(SylvanMailConversation conversation, bool close, bool refresh, CancellationToken ct)
     {
         var threadId = conversation.ThreadId.GetValueOrDefault();
+        DotNext.Optional<DateTimeOffset> deadline = conversation.ClosesAt.ToOptional();
 
         try
         {
             IChannel? channel = await client.Rest.GetChannelAsync(threadId, Options(ct));
 
             if (channel is not RestThreadChannel thread || thread.GuildId != conversation.GuildId || thread.ParentChannelId != conversation.ForumId)
-                return PostUpdateOutcome.Missing;
+                return new Missing(deadline);
 
             if (!close && (refresh || thread.IsArchived || thread.IsLocked))
             {
@@ -217,39 +221,31 @@ public sealed class SylvanMailForum(DiscordSocketClient client, ILogger logger) 
 
             var statusApplied = await ApplyStatusAsync(thread, conversation.Status.GetValueOrDefault(), close, ct);
 
-            if (close && (!thread.IsArchived || !thread.IsLocked))
-            {
-                // An already archived but unlocked post needs to be active to change its lock.
-                if (thread.IsArchived)
-                    await thread.ModifyAsync(properties => properties.Archived = false, Options(ct));
+            if (!close || thread is { IsArchived: true, IsLocked: true })
+                return statusApplied ? new Updated(deadline) : new TagPending(deadline);
 
-                await thread.ModifyAsync(
-                    properties =>
-                    {
-                        properties.Archived = true;
-                        properties.Locked = true;
-                    },
-                    Options(ct));
-            }
+            if (thread.IsArchived)
+                await thread.ModifyAsync(properties => properties.Archived = false, Options(ct));
 
-            return statusApplied ? PostUpdateOutcome.Updated : PostUpdateOutcome.TagPending;
+            await thread.ModifyAsync(
+                properties =>
+                {
+                    properties.Archived = true;
+                    properties.Locked = true;
+                },
+                Options(ct));
+
+            return statusApplied ? new Updated(deadline) : new TagPending(deadline);
         }
-        catch (HttpException exception) when (exception.HttpCode == HttpStatusCode.NotFound
-                                              && exception.DiscordCode == DiscordErrorCode.UnknownChannel)
+        catch (HttpException exception) when (exception is { HttpCode: NotFound, DiscordCode: UnknownChannel })
         {
-            return PostUpdateOutcome.Missing;
+            return new Missing(deadline);
         }
-    }
-
-    public async Task SendStatusNoticeAsync(ulong threadId, string content, CancellationToken ct)
-    {
-        IMessageChannel thread = await MessageChannelAsync(client, threadId, ct);
-        await AcceptedAsync(() => thread.SendMessageAsync(content, options: Options(ct), allowedMentions: AllowedMentions.None));
     }
 
     private static ForumTag? FindStatusTag(IForumChannel forum, SylvanMailStatus status) =>
         forum.Tags
-            .Where(tag => string.Equals(tag.Name, status.ToString(), StringComparison.Ordinal))
+            .Where(tag => string.Equals(tag.Name, status.ToString(), Ordinal))
             .Select(tag => (ForumTag?)tag)
             .FirstOrDefault();
 
@@ -264,7 +260,7 @@ public sealed class SylvanMailForum(DiscordSocketClient client, ILogger logger) 
             ForumTag tag = FindStatusTag(forum, status) ?? throw new BotCommandException($"The {status} forum tag is unavailable.");
 
             HashSet<ulong> statusIds = forum.Tags
-                .Where(item => StatusTags.Any(pair => string.Equals(item.Name, pair.Status.ToString(), StringComparison.Ordinal)))
+                .Where(item => StatusTags.Any(pair => string.Equals(item.Name, pair.Status.ToString(), Ordinal)))
                 .Select(item => item.Id)
                 .ToHashSet();
 
@@ -311,9 +307,9 @@ public sealed class SylvanMailForum(DiscordSocketClient client, ILogger logger) 
                 continue;
 
             var matchesEmbed = starter.Embeds
-                .Any(embed => string.Equals(embed.Title, caseReference, StringComparison.Ordinal));
+                .Any(embed => string.Equals(embed.Title, caseReference, Ordinal));
 
-            var matches = matchesEmbed || starter.Content.EndsWith($"\n{caseReference}", StringComparison.Ordinal);
+            var matches = matchesEmbed || starter.Content.EndsWith($"\n{caseReference}", Ordinal);
 
             if (matches)
                 return post.Id;

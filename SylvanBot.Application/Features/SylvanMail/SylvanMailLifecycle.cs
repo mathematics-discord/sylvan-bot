@@ -25,7 +25,7 @@ public sealed class SylvanMailLifecycle(
         await SyncAsync(db, post, ct);
     }
 
-    public async Task<(DateTimeOffset Deadline, PostUpdateOutcome Outcome)> ResolveAsync(ulong threadId, CancellationToken ct)
+    public async Task<PostUpdateOutcome> ResolveAsync(ulong threadId, CancellationToken ct)
     {
         await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
 
@@ -41,11 +41,10 @@ public sealed class SylvanMailLifecycle(
         DateTimeOffset now = DateTimeOffset.UtcNow;
 
         if (current.Post.ClosesAt is { } existing && existing <= now)
-            return (existing, PostUpdateOutcome.AlreadyDue);
+            return new PostUpdateOutcome.AlreadyDue(existing);
 
-        DateTimeOffset deadline = current.Post.Resolve(now.AddHours(current.CloseAfterHours));
-        PostUpdateOutcome outcome = await SaveResolutionAsync(db, current.Post, ct);
-        return (deadline, outcome);
+        current.Post.Resolve(now.AddHours(current.CloseAfterHours));
+        return await SaveResolutionAsync(db, current.Post, ct);
     }
 
     public async Task<PostUpdateOutcome> UnresolveAsync(ulong threadId, CancellationToken ct)
@@ -103,11 +102,11 @@ public sealed class SylvanMailLifecycle(
         var refresh = !close && (post.NextRefreshAt is null || post.NextRefreshAt <= now);
         PostUpdateOutcome outcome = await forum.SyncPostAsync(post, close, refresh, ct);
 
-        if (outcome == PostUpdateOutcome.Missing)
+        if (outcome is PostUpdateOutcome.Missing)
             return outcome;
 
         post.Closed = close;
-        post.StatusPending = outcome == PostUpdateOutcome.TagPending;
+        post.StatusPending = outcome is PostUpdateOutcome.TagPending;
 
         if (refresh)
             post.NextRefreshAt = now.AddDays(1);
@@ -133,7 +132,7 @@ public sealed class SylvanMailLifecycle(
         catch (Exception exception) when (!ct.IsCancellationRequested)
         {
             logger.LogWarning(exception, "ModMail could not update post {ThreadId}", post.ThreadId);
-            return PostUpdateOutcome.Unconfirmed;
+            return new PostUpdateOutcome.Unconfirmed(post.ClosesAt.ToOptional());
         }
     }
 
@@ -161,13 +160,12 @@ public sealed class SylvanMailLifecycle(
             try
             {
                 // A new DM or /modmail unresolve may have cancelled closure while we waited.
-                SylvanMailConversation? post = await candidates
-                    .SingleOrDefaultAsync(item => item.Id == id, ct);
+                SylvanMailConversation? post = await candidates.SingleOrDefaultAsync(item => item.Id == id, ct);
 
                 if (post is null)
                     continue;
 
-                if (await update(db, post, ct) == PostUpdateOutcome.Missing)
+                if (await update(db, post, ct) is PostUpdateOutcome.Missing)
                 {
                     post.Retired = true;
                     await db.SaveChangesAsync(ct);

@@ -14,7 +14,7 @@ public sealed class SylvanMailConversations(ISylvanMailForum forum, SylvanMailLi
     {
         if (conversation?.ThreadId is not null)
         {
-            if (await lifecycle.SyncAsync(db, conversation, ct) != PostUpdateOutcome.Missing)
+            if (await lifecycle.SyncAsync(db, conversation, ct) is not PostUpdateOutcome.Missing)
                 return conversation;
 
             conversation.Retired = true;
@@ -93,7 +93,7 @@ public sealed class SylvanMailConversations(ISylvanMailForum forum, SylvanMailLi
 
         await db.SaveChangesAsync(ct);
 
-        if (await lifecycle.SyncAsync(db, conversation, ct) == PostUpdateOutcome.Missing)
+        if (await lifecycle.SyncAsync(db, conversation, ct) is PostUpdateOutcome.Missing)
             throw new BotCommandException("The post disappeared before relay. This message was not sent.");
     }
 }
