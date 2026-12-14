@@ -47,12 +47,21 @@ jobs:
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_PORT: ${{ secrets.VPS_PORT }}
-          VPS_USER: ${{ secrets.VPS_USER }}
-          VPS_SSH_PRIVATE_KEY: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+          DEPLOY_SSH_PRIVATE_KEY: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
           VPS_SSH_KNOWN_HOSTS: ${{ secrets.VPS_SSH_KNOWN_HOSTS }}
-          IMAGE_REF: ghcr.io/${{ github.repository }}:staging-${{ github.sha }}
+        shell: bash
         run: |
-          bash scripts/deploy-vps-stack.sh \
-            --project sylvan-bot-staging \
-            --remote-dir /opt/sylvan-bot/staging \
-            --image-ref "$IMAGE_REF"
+          set -euo pipefail
+          umask 077
+          ssh_dir=$(mktemp -d)
+          trap 'rm -rf -- "$ssh_dir"' EXIT
+          printf '%s\n' "${DEPLOY_SSH_PRIVATE_KEY:?Missing staging key}" > "$ssh_dir/key"
+          printf '%s\n' "${VPS_SSH_KNOWN_HOSTS:?Missing host keys}" > "$ssh_dir/known_hosts"
+          unset DEPLOY_SSH_PRIVATE_KEY
+
+          # The forced command on ratvps reads one commit SHA from stdin.
+          ssh -T -i "$ssh_dir/key" -p "${VPS_PORT:-22}" \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$ssh_dir/known_hosts" \
+            "${DEPLOY_USER:?Missing staging user}@${VPS_HOST:?Missing VPS host}" <<< "$GITHUB_SHA"
