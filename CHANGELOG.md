@@ -2,6 +2,10 @@
 
 Release notes are curated by hand with [Changie](https://changie.dev/).
 
+# v1.4.8 - 2026-12-14
+## Internal
+### Changed
+- Remove automatic adoption of legacy ModMail posts. Exclude v1.4.7 unresolved posts from maintenance until a new DM or an explicit status change, and use Unicode escapes for status-tag emoji.
 # v1.4.7 - 2026-12-14
 ## General
 ### Changed
