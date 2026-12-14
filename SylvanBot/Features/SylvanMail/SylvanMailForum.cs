@@ -201,7 +201,7 @@ public sealed class SylvanMailForum(DiscordSocketClient client, ILogger logger) 
             IChannel? channel = await client.Rest.GetChannelAsync(threadId, Options(ct));
 
             if (channel is not RestThreadChannel thread || thread.GuildId != conversation.GuildId || thread.ParentChannelId != conversation.ForumId)
-                return new Missing(deadline);
+                return new Missing { Deadline = deadline };
 
             if (!close && (refresh || thread.IsArchived || thread.IsLocked))
             {
@@ -221,8 +221,12 @@ public sealed class SylvanMailForum(DiscordSocketClient client, ILogger logger) 
 
             var statusApplied = await ApplyStatusAsync(thread, conversation.Status.GetValueOrDefault(), close, ct);
 
+            PostUpdateOutcome outcome = statusApplied
+                ? new Updated { Deadline = deadline }
+                : new TagPending { Deadline = deadline };
+
             if (!close || thread is { IsArchived: true, IsLocked: true })
-                return statusApplied ? new Updated(deadline) : new TagPending(deadline);
+                return outcome;
 
             if (thread.IsArchived)
                 await thread.ModifyAsync(properties => properties.Archived = false, Options(ct));
@@ -235,11 +239,11 @@ public sealed class SylvanMailForum(DiscordSocketClient client, ILogger logger) 
                 },
                 Options(ct));
 
-            return statusApplied ? new Updated(deadline) : new TagPending(deadline);
+            return outcome;
         }
         catch (HttpException exception) when (exception is { HttpCode: NotFound, DiscordCode: UnknownChannel })
         {
-            return new Missing(deadline);
+            return new Missing { Deadline = deadline };
         }
     }
 

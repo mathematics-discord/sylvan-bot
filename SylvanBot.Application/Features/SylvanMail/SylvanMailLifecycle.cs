@@ -132,7 +132,7 @@ public sealed class SylvanMailLifecycle(
         catch (Exception exception) when (!ct.IsCancellationRequested)
         {
             logger.LogWarning(exception, "ModMail could not update post {ThreadId}", post.ThreadId);
-            return new PostUpdateOutcome.Unconfirmed(post.ClosesAt.ToOptional());
+            return new PostUpdateOutcome.Unconfirmed { Deadline = post.ClosesAt.ToOptional() };
         }
     }
 

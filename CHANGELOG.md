@@ -2,6 +2,10 @@
 
 Release notes are curated by hand with [Changie](https://changie.dev/).
 
+# v1.4.9 - 2026-12-14
+## Internal
+### Changed
+- I LOVE UNION TYPES
 # v1.4.8 - 2026-12-14
 ## Internal
 ### Changed

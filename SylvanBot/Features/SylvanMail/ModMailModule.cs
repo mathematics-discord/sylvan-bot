@@ -17,21 +17,22 @@ public sealed class ModMailModule(
     [SlashCommand("unresolve", "Reopen this conversation and cancel any scheduled closure")]
     public Task UnresolveAsync() => UpdateStatusAsync(resolve: false);
 
-    private static string FormatReply(PostUpdateOutcome outcome, ulong moderatorId) =>
-        outcome switch
-        {
-            AlreadyDue due => $"This post was already scheduled to close <t:{due.Deadline.ToUnixTimeSeconds()}:R>.",
-            Updated updated => FormatNotice(moderatorId, updated.Deadline),
-            Missing missing => $"{FormatNotice(moderatorId, missing.Deadline)} The status was saved, but the mapped post is missing.",
-            Unconfirmed unconfirmed => $"{FormatNotice(moderatorId, unconfirmed.Deadline)
-            } The status was saved, but the post update could not be confirmed.",
-            TagPending pending => $"{FormatNotice(moderatorId, pending.Deadline)} Sylvan could not apply the tag and will retry.",
-        };
-
-    private static string FormatNotice(ulong moderatorId, DotNext.Optional<DateTimeOffset> deadline) =>
-        deadline is { HasValue: true, Value: var closesAt }
+    private static string FormatReply(PostUpdateOutcome outcome, ulong moderatorId)
+    {
+        DotNext.Optional<DateTimeOffset> deadline = outcome.Deadline;
+        var notice = deadline is { HasValue: true, Value: var closesAt }
             ? $"Resolved by <@{moderatorId}>. This post closes <t:{closesAt.ToUnixTimeSeconds()}:R>."
             : $"Marked unresolved by <@{moderatorId}>.";
+
+        return outcome switch
+        {
+            AlreadyDue => $"This post was already scheduled to close <t:{deadline.Value.ToUnixTimeSeconds()}:R>.",
+            Updated => notice,
+            Missing => $"{notice} The status was saved, but the mapped post is missing.",
+            Unconfirmed => $"{notice} The status was saved, but the post update could not be confirmed.",
+            TagPending => $"{notice} Sylvan could not apply the tag and will retry.",
+        };
+    }
 
     private async Task UpdateStatusAsync(bool resolve)
     {
