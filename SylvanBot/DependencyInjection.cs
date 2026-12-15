@@ -1,4 +1,6 @@
-﻿using Microsoft.EntityFrameworkCore;
+﻿using System.Diagnostics.CodeAnalysis;
+using Microsoft.EntityFrameworkCore;
+using StackExchange.Redis;
 using SylvanBot.Application.Features.MessageCache;
 using SylvanBot.Application.Features.Rps;
 using SylvanBot.Application.Features.SylvanMail;
@@ -24,6 +26,8 @@ using SylvanBot.Interactions;
 
 namespace SylvanBot;
 
+// shut UP i dont CARE
+[SuppressMessage("Design", "MA0051:Method is too long")]
 public static class DependencyInjection
 {
     extension(IServiceCollection services)
@@ -34,12 +38,35 @@ public static class DependencyInjection
 
             services.AddSingleton(TimeProvider.System);
             services.AddPersistence(configuration);
+
+            services.AddSingleton<IConnectionMultiplexer>(_ =>
+            {
+                IConfigurationSection valkey = configuration.GetSection("Valkey");
+                var host = valkey["Host"] ?? "127.0.0.1";
+                var port = valkey.GetValue("Port", 6379);
+
+                if (Uri.CheckHostName(host) == UriHostNameType.Unknown || port is < 1 or > 65535)
+                    throw new InvalidOperationException("Invalid Valkey host or port.");
+
+                return ConnectionMultiplexer.Connect(
+                    new ConfigurationOptions
+                    {
+                        EndPoints = { { host, port } },
+                        Password = valkey["Password"],
+                        AbortOnConnectFail = false,
+                        ConnectRetry = 1,
+                        ConnectTimeout = 1000,
+                        SyncTimeout = 1000,
+                        BacklogPolicy = BacklogPolicy.FailFast,
+                    });
+            });
+
             services.AddDiscord(configuration);
             IConfigurationSection mail = configuration.GetSection(SylvanMailOptions.SectionName);
 
             var enableMail = !environment.IsStaging()
-                             || !string.IsNullOrWhiteSpace(mail[nameof(SylvanMailOptions.Token)])
-                             || !string.IsNullOrWhiteSpace(mail[nameof(SylvanMailOptions.BotId)]);
+                || !string.IsNullOrWhiteSpace(mail[nameof(SylvanMailOptions.Token)])
+                || !string.IsNullOrWhiteSpace(mail[nameof(SylvanMailOptions.BotId)]);
 
             services.AddFeatures(configuration, enableMail);
 

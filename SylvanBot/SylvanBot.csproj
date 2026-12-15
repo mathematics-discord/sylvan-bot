@@ -16,7 +16,7 @@
             BeforeTargets="Build"
             Condition="'$(BuildingInsideVisualStudio)' == 'true' and '$(Configuration)' == 'Debug' and '$(DesignTimeBuild)' != 'true'"
     >
-        <Exec Command="docker compose --env-file .env -f docker-compose.yml up -d --wait db" WorkingDirectory="$(MSBuildProjectDirectory)/.."/>
+        <Exec Command="docker compose --env-file .env -f docker-compose.yml up -d --wait db valkey" WorkingDirectory="$(MSBuildProjectDirectory)/.."/>
     </Target>
     <ItemGroup>
         <ProjectReference Include="..\SylvanBot.Application\SylvanBot.Application.csproj"/>
@@ -44,6 +44,7 @@
         <PackageReference Include="Serilog.Extensions.Hosting"/>
         <PackageReference Include="Serilog.Sinks.Console"/>
         <PackageReference Include="Serilog.Sinks.File"/>
+        <PackageReference Include="StackExchange.Redis"/>
     </ItemGroup>
     <ItemGroup>
         <None Update="Features/SealHunts/Assets/**" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

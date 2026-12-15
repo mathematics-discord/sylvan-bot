@@ -1,14 +1,17 @@
 #!/bin/bash
 set -eu
+stage=${1:?Expected production or staging}
+[[ "$stage" == production || "$stage" == staging ]] || exit 2
+
 exec 9>>/var/lib/sylvan-deploy/lock
-compose() { /usr/local/sbin/sylvan-compose production "$@"; }
+compose() { /usr/local/sbin/sylvan-compose "$stage" "$@"; }
 flock 9
 services=$(compose config --services)
 grep -qx valkey <<< "$services" || exit 0
 while true; do
     if [[ ! -e /run/sylvan-encryption-maintenance ]]; then
         /usr/local/sbin/sylvan-storage-check
-        status=$(docker inspect --format '{{.State.Status}} {{.State.Health.Status}}' sylvan-bot-production-valkey-1 || true)
+        status=$(docker inspect --format '{{.State.Status}} {{.State.Health.Status}}' "sylvan-bot-${stage}-valkey-1" || true)
         case "$status" in
             "running unhealthy") compose restart --no-deps valkey ;;
             "running "*) ;;

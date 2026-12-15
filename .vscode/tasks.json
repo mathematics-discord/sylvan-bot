@@ -5,7 +5,18 @@
             "label": "Start local database",
             "type": "process",
             "command": "docker",
-            "args": ["compose", "--env-file", ".env", "-f", "docker-compose.yml", "up", "-d", "--wait", "db"],
+          "args": [
+            "compose",
+            "--env-file",
+            ".env",
+            "-f",
+            "docker-compose.yml",
+            "up",
+            "-d",
+            "--wait",
+            "db",
+            "valkey"
+          ],
             "options": {
                 "cwd": "${workspaceFolder}"
             },

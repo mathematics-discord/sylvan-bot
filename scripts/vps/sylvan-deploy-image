@@ -95,7 +95,6 @@ def deploy(target, sha, baseline, digest, candidate):
             compose("config", "--quiet", **options)
             services = compose("config", "--services", **options).decode().split()
             require("bot" in services and "postgres" in services)
-            require(target == "production" or "valkey" not in services)
             db = ("config", "--hash", "postgres")
             if compose(*db) == compose(*db, **options):
                 services.remove("postgres")
@@ -109,7 +108,7 @@ def deploy(target, sha, baseline, digest, candidate):
                         "--wait-timeout", "120", *services, **options)
                 replace(BASE, candidate)
                 if "valkey" in services:
-                    run("systemctl", "start", "sylvan-valkey.service")
+                    run("systemctl", "start", f"sylvan-valkey@{target}.service")
             except Exception:
                 replace(BASE, old)
                 sys.exit("Apply incomplete. Previous template restored. Inspect containers before retry.")

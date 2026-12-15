@@ -14,6 +14,43 @@ services:
       timeout: 5s
       retries: 5
 
+  valkey:
+    image: valkey/valkey:9.2.2-alpine
+    restart: "no"
+    mem_limit: 128m
+    user: valkey
+    tmpfs: /data
+    ulimits:
+      core:
+        soft: 0
+        hard: 0
+    logging:
+      driver: syslog
+      options:
+        syslog-address: unixgram:///run/sylvan-log/syslog.sock
+        syslog-format: rfc5424micro
+        tag: "{{.Name}}"
+        cache-disabled: "true"
+    environment:
+      VALKEYCLI_AUTH: ${VALKEY__PASSWORD:?Set a staging Valkey password}
+    command:
+      - sh
+      - -ec
+      - |
+        digest=$$(printf '%s' "$$VALKEYCLI_AUTH" | sha256sum)
+        exec valkey-server - <<EOF
+        user default reset on #$${digest%% *} ~* &* +@all
+        maxmemory 64mb
+        maxmemory-policy volatile-ttl
+        save ""
+        appendonly no
+        EOF
+    healthcheck:
+      test: [ "CMD-SHELL", "valkey-cli ping | grep -qx PONG" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   bot:
     image: ${SYLVAN_BOT_IMAGE:?SYLVAN_BOT_IMAGE is required}
     pull_policy: always
@@ -22,6 +59,9 @@ services:
       DOTNET_ENVIRONMENT: Staging
       ASPNETCORE_ENVIRONMENT: Staging
       DISCORD__TOKEN: ${DISCORD__TOKEN}
+      VALKEY__HOST: valkey
+      VALKEY__PORT: "6379"
+      VALKEY__PASSWORD: ${VALKEY__PASSWORD:?Set a staging Valkey password}
       DB__HOST: postgres
       DB__PORT: "5432"
       DB__DATABASE: ${DB__DATABASE}

@@ -23,18 +23,18 @@ database, keep its `DB__DATABASE` value and set `SYLVAN_BOT_POSTGRES_VOLUME` to 
 | VS Code       | Install the recommended **C# Dev Kit** extension and launch **Sylvan Bot Local with database**.                                   |
 | Visual Studio | Open `SylvanBot.slnx`, set `SylvanBot` as the startup project, and run **Debug / SylvanBot.Local** with build-before-run enabled. |
 
-These configurations start PostgreSQL and wait for it to be ready. Visual Studio also starts the database during
-ordinary Debug builds.
+These configurations start PostgreSQL and Valkey and wait for PostgreSQL. Visual Studio also starts both during
+ordinary Debug builds. Existing local environments use passwordless Valkey on 127.0.0.1 by default.
 
 To run from a terminal:
 
 ```sh
-docker compose --env-file .env -f docker-compose.yml up -d --wait db
+docker compose --env-file .env -f docker-compose.yml up -d --wait db valkey
 dotnet run --project SylvanBot --launch-profile SylvanBot.Local
 ```
 
-The bot applies database migrations and registers commands on startup. Stopping it leaves PostgreSQL running.
-`docker compose down` stops the local stack and preserves its data.
+The bot applies database migrations and registers commands on startup. Stopping it leaves both containers running.
+`docker compose down` preserves PostgreSQL data and discards the Valkey cache.
 
 [ModMail](docs/src/content/docs/commands/sylvanmail.mdx) relays DMs to a private staff forum. Configure it with
 `/config sylvanmail enable:<forum-channel> role:<role>` (Administrator only). The role is a ping target; anyone with thread

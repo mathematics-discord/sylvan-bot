@@ -18,6 +18,13 @@ services:
     networks:
       - bot-network
 
+  valkey:
+    image: valkey/valkey:9.2.2-alpine
+    ports:
+      - "127.0.0.1:${VALKEY__PORT:-6379}:6379"
+    command: [ "valkey-server", "--save", "", "--appendonly", "no", "--protected-mode", "no" ]
+    tmpfs: /data
+
 volumes:
   postgres_data:
     name: ${SYLVAN_BOT_POSTGRES_VOLUME:-sylvan-bot-postgres-data}
