@@ -12,6 +12,7 @@ import tempfile
 
 def ssh(request):
     env = os.environ
+    os.umask(0o077)
     with tempfile.TemporaryDirectory() as directory:
         key = Path(directory, "key")
         hosts = Path(directory, "known_hosts")
@@ -82,4 +83,7 @@ def main(action):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    try:
+        main(sys.argv[1])
+    except subprocess.CalledProcessError as error:
+        sys.exit(f"{error.cmd[0]} failed with status {error.returncode}")
