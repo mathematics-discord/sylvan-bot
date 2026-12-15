@@ -262,8 +262,6 @@ public static class DependencyInjection
             services.AddSingleton<IDiscordGatewayHandler>(sp => sp.GetRequiredService<DiscordInteractionHandler>());
             services.AddSingleton<HttpClient>();
             services.AddSingleton<IDiscordClient>(sp => sp.GetRequiredService<DiscordSocketClient>());
-            // Subscribe to readiness before the gateway starts.
-            services.AddHostedService<MessageCacheSamplingWorker>();
         }
     }
 }

@@ -5,9 +5,6 @@ namespace SylvanBot.Features.MessageCache;
 public sealed class MessageCacheMaintenanceWorker(MessageSnapshotCache cache, ILogger logger) : BackgroundService
 {
     private readonly ILogger _logger = logger.ForContext<MessageCacheMaintenanceWorker>();
-    private long _failures;
-
-    public long Failures => Interlocked.Read(ref _failures);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -33,7 +30,6 @@ public sealed class MessageCacheMaintenanceWorker(MessageSnapshotCache cache, IL
                 }
                 catch (Exception exception)
                 {
-                    Interlocked.Increment(ref _failures);
                     _logger.Warning("Message-cache maintenance failed: {ExceptionType}", propertyValue: exception.GetType().Name);
                 }
             }

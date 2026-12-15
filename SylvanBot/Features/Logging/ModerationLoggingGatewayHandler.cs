@@ -23,9 +23,6 @@ public sealed class ModerationLoggingGatewayHandler(
         new BoundedChannelOptions(128) { SingleReader = true, SingleWriter = false, FullMode = BoundedChannelFullMode.Wait });
 
     private CancellationToken _stoppingToken;
-    private long _failures;
-
-    public long Failures => Interlocked.Read(ref _failures);
 
     public Task InitializeAsync(CancellationToken ct)
     {
@@ -75,8 +72,6 @@ public sealed class ModerationLoggingGatewayHandler(
                 }
                 catch (OperationCanceledException) when (timeout.IsCancellationRequested)
                 {
-                    Interlocked.Increment(ref _failures);
-
                     _logger.Warning(
                         "Logging work {WorkKind} timed out for guild {GuildId}, channel {ChannelId}",
                         work.GetType().Name,
@@ -85,8 +80,6 @@ public sealed class ModerationLoggingGatewayHandler(
                 }
                 catch (Exception exception)
                 {
-                    Interlocked.Increment(ref _failures);
-
                     _logger.Warning(
                         "Logging work {WorkKind} failed for guild {GuildId}, channel {ChannelId}, message {MessageId}: {ExceptionType}",
                         work.GetType().Name,
@@ -163,7 +156,7 @@ public sealed class ModerationLoggingGatewayHandler(
         var displayName = after.GlobalName ?? string.Empty;
 
         var namesUnchanged = string.Equals(previousUsername, username, StringComparison.Ordinal)
-                             && string.Equals(previousDisplayName, displayName, StringComparison.Ordinal);
+            && string.Equals(previousDisplayName, displayName, StringComparison.Ordinal);
 
         if (namesUnchanged)
             return Task.CompletedTask;
@@ -231,7 +224,6 @@ public sealed class ModerationLoggingGatewayHandler(
 
         if (!valid || message.Content is not { } content)
         {
-            Interlocked.Increment(ref _failures);
             _logger.Warning("Invalid received message metadata for {MessageId}; cache observation skipped", propertyValue: message.Id);
 
             return Task.CompletedTask;
@@ -268,7 +260,6 @@ public sealed class ModerationLoggingGatewayHandler(
 
         if (!matchesEvent)
         {
-            Interlocked.Increment(ref _failures);
             _logger.Warning("Message update field presence unavailable for {MessageId}; update skipped", propertyValue: after.Id);
 
             return Task.CompletedTask;
@@ -373,7 +364,7 @@ public sealed class ModerationLoggingGatewayHandler(
         var beforeContent = change.Before is { HasValue: true, Value: var before } ? before.Content : null;
 
         var contentChanged = edited.Content is { HasValue: true }
-                             && !string.Equals(a: beforeContent, b: after.Content, comparisonType: StringComparison.Ordinal);
+            && !string.Equals(a: beforeContent, b: after.Content, comparisonType: StringComparison.Ordinal);
 
         if (contentChanged)
 
