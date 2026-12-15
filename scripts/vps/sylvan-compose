@@ -1,0 +1,20 @@
+#!/usr/bin/python3 -I
+"""Local operational entry point. Never print expanded Compose credentials."""
+import os
+import subprocess
+import sys
+
+if len(sys.argv) < 3 or sys.argv[1] not in ['production', 'staging']:
+    sys.exit('Usage: sylvan-compose production|staging COMPOSE-ARGUMENTS...')
+subprocess.run(['/usr/local/sbin/sylvan-storage-check'], check=True)
+env = dict(os.environ)
+env['DOCKER_CONFIG'] = '/etc/sylvan-deploy/docker'
+env['TMPDIR'] = '/srv/sylvan/tmp'
+stage = sys.argv[1]
+root = '/opt/sylvan-bot/' + stage
+template = env.pop('SYLVAN_TEMPLATE', root + '/compose.yaml')
+command = ['docker', 'compose', '--project-directory', root, '-p', 'sylvan-bot-' + stage,
+           '--env-file', root + '/.env', '-f', template,
+           '-f', '/etc/sylvan-deploy/logging.yaml',
+           '-f', '/etc/sylvan-deploy/storage-' + stage + '.yaml', *sys.argv[2:]]
+os.execvpe(command[0], command, env)

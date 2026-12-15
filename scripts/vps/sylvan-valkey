@@ -1,0 +1,21 @@
+#!/bin/bash
+set -eu
+exec 9>>/var/lib/sylvan-deploy/lock
+compose() { /usr/local/sbin/sylvan-compose production "$@"; }
+flock 9
+services=$(compose config --services)
+grep -qx valkey <<< "$services" || exit 0
+while true; do
+    if [[ ! -e /run/sylvan-encryption-maintenance ]]; then
+        /usr/local/sbin/sylvan-storage-check
+        status=$(docker inspect --format '{{.State.Status}} {{.State.Health.Status}}' sylvan-bot-production-valkey-1 || true)
+        case "$status" in
+            "running unhealthy") compose restart --no-deps valkey ;;
+            "running "*) ;;
+            *) compose up -d --no-deps --pull never valkey ;;
+        esac
+    fi
+    flock -u 9
+    sleep 10
+    flock 9
+done

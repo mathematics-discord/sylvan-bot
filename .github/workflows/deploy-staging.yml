@@ -13,9 +13,8 @@ concurrency:
   queue: max
 
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
-    environment: staging
     permissions:
       contents: read
       packages: write
@@ -43,25 +42,10 @@ jobs:
           push: true
           tags: ghcr.io/${{ github.repository }}:staging-${{ github.sha }}
 
-      - name: Deploy staging
-        env:
-          VPS_HOST: ${{ secrets.VPS_HOST }}
-          VPS_PORT: ${{ secrets.VPS_PORT }}
-          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
-          DEPLOY_SSH_PRIVATE_KEY: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
-          VPS_SSH_KNOWN_HOSTS: ${{ secrets.VPS_SSH_KNOWN_HOSTS }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          umask 077
-          ssh_dir=$(mktemp -d)
-          trap 'rm -rf -- "$ssh_dir"' EXIT
-          printf '%s\n' "${DEPLOY_SSH_PRIVATE_KEY:?Missing staging key}" > "$ssh_dir/key"
-          printf '%s\n' "${VPS_SSH_KNOWN_HOSTS:?Missing host keys}" > "$ssh_dir/known_hosts"
-          unset DEPLOY_SSH_PRIVATE_KEY
-
-          # The forced command on ratvps reads one commit SHA from stdin.
-          ssh -T -i "$ssh_dir/key" -p "${VPS_PORT:-22}" \
-            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
-            -o UserKnownHostsFile="$ssh_dir/known_hosts" \
-            "${DEPLOY_USER:?Missing staging user}@${VPS_HOST:?Missing VPS host}" <<< "$GITHUB_SHA"
+  deploy:
+    needs: build
+    uses: ./.github/workflows/deploy-stack.yml
+    secrets: inherit
+    with:
+      target: staging
+      source_sha: ${{ github.sha }}

@@ -1,0 +1,21 @@
+[Unit]
+Description=Sylvan production Valkey
+Requires=docker.service srv-sylvan.mount sylvan-log.service sylvan-encrypted-swap.service
+After=docker.service srv-sylvan.mount sylvan-log.service sylvan-encrypted-swap.service sylvan@production.service
+BindsTo=srv-sylvan.mount
+PartOf=sylvan.target
+
+[Service]
+ExecStartPre=/usr/local/sbin/sylvan-storage-check
+ExecStart=/usr/local/sbin/sylvan-valkey
+ExecStop=-/usr/bin/docker stop --time 45 sylvan-bot-production-valkey-1
+Restart=on-failure
+RestartSec=15
+TimeoutStopSec=90
+UMask=0077
+LimitCORE=0
+StandardOutput=null
+StandardError=null
+
+[Install]
+WantedBy=sylvan.target

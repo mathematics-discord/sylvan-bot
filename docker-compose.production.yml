@@ -18,6 +18,63 @@ services:
     networks:
       - app_internal
 
+  valkey:
+    image: valkey/valkey:9.2.2-alpine
+    restart: "no"
+    user: valkey
+    mem_limit: 512m
+    stop_grace_period: 30s
+    ulimits:
+      core:
+        soft: 0
+        hard: 0
+    logging:
+      driver: syslog
+      options:
+        syslog-address: unixgram:///run/sylvan-log/syslog.sock
+        syslog-format: rfc5424micro
+        tag: "{{.Name}}"
+        cache-disabled: "true"
+    environment:
+      VALKEYCLI_AUTH: ${VALKEY__PASSWORD:?Valkey password must be provisioned in the server environment file}
+    command:
+      - sh
+      - -ec
+      - |
+        digest=$$(printf '%s' "$$VALKEYCLI_AUTH" | sha256sum)
+        exec valkey-server - "$$@" <<EOF
+        user default reset on #$${digest%% *} ~* &* +@all
+        EOF
+      - valkey
+      - --maxmemory
+      - 256mb
+      - --maxmemory-policy
+      - volatile-ttl
+      - --save
+      - "300 1"
+      - --rdbcompression
+      - "yes"
+      - --appendonly
+      - "no"
+      # Keep accepting cache writes if a background save fails.
+      - --stop-writes-on-bgsave-error
+      - "no"
+      - --dir
+      - /data
+    volumes:
+      - type: bind
+        source: /srv/sylvan/production/valkey
+        target: /data
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: [ "CMD-SHELL", "valkey-cli ping | grep -qx PONG" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - app_internal
+
   bot:
     image: ${SYLVAN_BOT_IMAGE:-sylvan-bot:production}
     pull_policy: always
@@ -29,6 +86,9 @@ services:
       SYLVANMAIL__BOTID: ${SYLVANMAIL__BOTID:?ModMail bot ID must be configured}
       DISCORD__MESSAGECACHESIZE: ${DISCORD__MESSAGECACHESIZE:-0}
       EMOJIANALYTICS__ENABLEDGUILDIDS__0: ${EMOJIANALYTICS__ENABLEDGUILDIDS__0}
+      VALKEY__HOST: valkey
+      VALKEY__PORT: "6379"
+      VALKEY__PASSWORD: ${VALKEY__PASSWORD:?Valkey password must be provisioned in the server environment file}
       DB__HOST: postgres
       DB__PORT: "5432"
       DB__DATABASE: ${DB__DATABASE}

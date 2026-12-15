@@ -1,6 +1,7 @@
 name: Deploy Sylvan Bot to VPS
 
 on:
+  workflow_dispatch:
   push:
     branches: [master]
 
@@ -13,7 +14,17 @@ concurrency:
   queue: max
 
 jobs:
+  configure-production:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'
+    uses: ./.github/workflows/deploy-stack.yml
+    secrets: inherit
+    with:
+      target: production
+      source_sha: ${{ github.sha }}
+      config_only: true
+
   release:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     outputs:
       has_release: ${{ steps.detect.outputs.has_release }}
@@ -87,30 +98,17 @@ jobs:
     needs:
       - release
       - build-and-push
-    runs-on: ubuntu-latest
-    environment: production
-    steps:
-      - name: Check out release commit
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.release.outputs.source_sha }}
-
-      - name: Deploy production
-        shell: bash
-        env:
-          VPS_HOST: ${{ secrets.VPS_HOST }}
-          VPS_PORT: ${{ secrets.VPS_PORT }}
-          VPS_USER: ${{ secrets.VPS_USER }}
-          VPS_SSH_PRIVATE_KEY: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
-          VPS_SSH_KNOWN_HOSTS: ${{ secrets.VPS_SSH_KNOWN_HOSTS }}
-          IMAGE_REF: ghcr.io/${{ github.repository }}:sha-${{ needs.release.outputs.source_sha }}
-        run: |
-          bash scripts/deploy-vps-stack.sh \
-            --project sylvan-bot-production \
-            --remote-dir /opt/sylvan-bot/production \
-            --image-ref "$IMAGE_REF"
+    uses: ./.github/workflows/deploy-stack.yml
+    secrets: inherit
+    with:
+      target: production
+      source_sha: ${{ needs.release.outputs.source_sha }}
 
   announce-release:
+    if: >-
+      !cancelled() && needs.release.result == 'success' &&
+      needs.deploy-production.result == 'success' &&
+      needs.deploy-production.outputs.completed == 'true'
     needs:
       - release
       - deploy-production

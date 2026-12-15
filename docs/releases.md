@@ -30,6 +30,62 @@ keeps its original push range and batch SHA; it does not pick up the latest
 master. A rerun can redeploy that older release, and rerunning a successful
 announcement can post it again. There is no manual arbitrary-image route.
 
+## Reviewing a deployment
+
+Staging selects the pushed commit. Production selects the batch commit.
+To apply production configuration without publishing a release, run **Deploy
+Sylvan Bot to VPS** manually on master. This keeps the installed image and
+does not announce a release. A configuration change can reconnect the bot.
+
+The plan compares the selected Git template with the installed base on
+ratvps. Identical templates proceed automatically. For a change, open the
+plan summary and check the target, selected SHA, hashes, and diff. Keep
+templates free of secrets. If the installed blob is absent from Git, inspect
+the drift privately on ratvps before retrying.
+
+Only a human reviewer should approve **infrastructure**. Its key can control
+the host through Compose. Inspect the caller, deploy-stack.yml, checkout
+revision, scripts/deploy.py, and any other code with key access at the **run
+commit**, which may differ from the selected commit. Check the proposed
+images, mounts, privileges, logging, and data paths. Reject unexpected changes
+or requests, even on an allowed branch. Never bypass the gate.
+
+The host checks the baseline under the deployment lock, validates with the
+private environment and overrides, and applies before replacing the base.
+An image update requires the installed digest to match. Rerun all jobs for
+a fresh comparison after drift or refusal. Inspect partial failures first.
+Retrying the same approved template is safe if already installed.
+
+## Host recovery
+
+On ratvps, check `sylvan-storage-check` and the maintenance guard first.
+Use `sudo sylvan-compose production ps` and `config --quiet` (or staging).
+Never log expanded configuration. During repairs pause deployments and
+hold `/var/lib/sylvan-deploy/lock` with flock. In the stack directory under
+`/opt/sylvan-bot`, compare the installed base with the reviewed revision.
+Failed apply can leave containers ahead of the file. Reconcile the installed
+version with `sylvan-compose production up -d --no-deps --pull never bot`.
+For a completed promotion, prefer reverting the template in Git and repeating
+review. Emergency recovery can validate `.deploy-state/previous-compose.yaml`
+via the absolute SYLVAN_TEMPLATE path, then restore it atomically with the
+original base ownership and mode. For image rollback use the previous image
+from `.deploy-state/previous-image.txt` in the protected .env and reconcile
+the bot and image history. Check gateway connection and database health.
+
+Production Valkey has its own sylvan-valkey.service. Keep the main supervisor
+startup limited to postgres and bot. Stop the Valkey unit and container when
+rolling back to a base without Valkey. Leave encrypted data in place.
+Check authenticated health and RDB save status after recovery.
+
+Keep the old deploy login and helper for historical runs until staging, an
+approved promotion, and a real production image release have succeeded.
+The old workflow only accepts its matching installed template. Before
+authorised retirement check queued and active runs and organisation secret
+consumers. Remove obsolete login access, sudo rules, helpers, and the legacy
+client and solution entry. Revoke this repository's old VPS_USER and
+VPS_SSH_PRIVATE_KEY access while preserving shared host settings, documentation
+deployment, and recovery access.
+
 Verify release tooling locally with:
 
 ```sh
