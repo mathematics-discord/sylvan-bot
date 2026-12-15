@@ -2,6 +2,10 @@
 
 Release notes are curated by hand with [Changie](https://changie.dev/).
 
+# v1.4.11 - 2026-12-15
+## Internal
+### Changed
+- When you look up a ticket by ID or message link, `/ticket show` now displays the same embed and comment attachment as the tickets thread, without Edit or Hide buttons.
 # v1.4.10 - 2026-12-14
 ## General
 ### Changed

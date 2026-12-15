@@ -1,4 +1,5 @@
 ﻿using System.Globalization;
+using System.Text;
 using SylvanBot.Application.Features.Tickets;
 using static System.StringComparison;
 
@@ -137,6 +138,24 @@ internal static class TicketPresentation
             .WithColor(0xFF9900)
             .WithDescription(description)
             .Build();
+
+    internal static async Task ShowAsync(Ticket ticket, Func<Action<MessageProperties>, Task> update)
+    {
+        await using MemoryStream? stream = ticket.Comment.Length > InlineCommentLimit
+            ? new MemoryStream(Encoding.UTF8.GetBytes(ticket.Comment))
+            : null;
+
+        await update(properties =>
+        {
+            properties.Content = string.Empty;
+            properties.Embeds = new[] { Describe(ticket) };
+            properties.Components = new ComponentBuilder().Build();
+            properties.Attachments = stream is null
+                ? Array.Empty<FileAttachment>()
+                : new[] { new FileAttachment(stream, $"{ticket.Number}-comment.txt") };
+            properties.AllowedMentions = AllowedMentions.None;
+        });
+    }
 
     internal static Embed Describe(Ticket ticket)
     {

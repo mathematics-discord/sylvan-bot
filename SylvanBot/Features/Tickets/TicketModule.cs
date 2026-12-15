@@ -346,7 +346,12 @@ public sealed class TicketModule(
         {
             TicketReference reference = number is { } id ? id : TicketReference.ParseMessageLink(message!, actor.GuildId);
             Ticket? ticket = await coordinator.ShowAsync(actor, reference, hidden, token);
-            await DisplayAsync(actor, ticket, ephemeral: false);
+
+            if (hidden || ticket is null)
+                await DisplayAsync(actor, ticket, ephemeral: false);
+            else
+                await TicketPresentation.ShowAsync(ticket, properties => ModifyOriginalResponseAsync(properties));
+
             return;
         }
 
