@@ -77,15 +77,6 @@ startup limited to postgres and bot. Stop the Valkey unit and container when
 rolling back to a base without Valkey. Leave encrypted data in place.
 Check authenticated health and RDB save status after recovery.
 
-Keep the old deploy login and helper for historical runs until staging, an
-approved promotion, and a real production image release have succeeded.
-The old workflow only accepts its matching installed template. Before
-authorised retirement check queued and active runs and organisation secret
-consumers. Remove obsolete login access, sudo rules, helpers, and the legacy
-client and solution entry. Revoke this repository's old VPS_USER and
-VPS_SSH_PRIVATE_KEY access while preserving shared host settings, documentation
-deployment, and recovery access.
-
 Verify release tooling locally with:
 
 ```sh
