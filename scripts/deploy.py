@@ -1,5 +1,6 @@
 """Run from the workflow revision. Read the deployment template as Git data."""
 import difflib
+import base64
 import hashlib
 import html
 import os
@@ -30,6 +31,12 @@ def git(*args):
     return subprocess.check_output(["git", *args])
 
 
+def public_hash(digest):
+    # A numeric SSH port can match substrings of hex job outputs. Encode
+    # only the public Git template checksums, never deployment credentials.
+    return base64.b64encode(digest.encode("ascii")).decode("ascii")
+
+
 def plan(target, sha, path, candidate, digest):
     response = ssh(b"check\n").decode().strip()
     match = re.fullmatch(rf"ok {target} ([a-f0-9]{{64}}) ([a-f0-9]{{40}})", response)
@@ -51,7 +58,9 @@ def plan(target, sha, path, candidate, digest):
         else:
             print("\nTemplate unchanged.", file=summary)
     with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-        print(f"changed={str(changed).lower()}\nbaseline={baseline}\ndigest={digest}", file=output)
+        print(f"changed={str(changed).lower()}", file=output)
+        print("baseline=" + public_hash(baseline), file=output)
+        print("digest=" + public_hash(digest), file=output)
 
 
 def main(action):
@@ -64,10 +73,10 @@ def main(action):
     digest = hashlib.sha256(candidate).hexdigest()
     if action == "plan":
         return plan(target, sha, path, candidate, digest)
-    if digest != os.environ["DIGEST"]:
+    if public_hash(digest) != os.environ["DIGEST"]:
         sys.exit("Candidate changed")
     if action == "apply":
-        baseline = os.environ["BASELINE"]
+        baseline = base64.b64decode(os.environ["BASELINE"], validate=True).decode("ascii")
         request = f"apply {target} {sha} {baseline} {digest}\n".encode() + candidate
     elif action == "verify":
         if not ssh(b"check\n").startswith(f"ok {target} {digest} ".encode()):
