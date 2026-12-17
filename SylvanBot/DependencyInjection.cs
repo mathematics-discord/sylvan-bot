@@ -2,6 +2,7 @@
 using Microsoft.EntityFrameworkCore;
 using StackExchange.Redis;
 using SylvanBot.Application.Features.MessageCache;
+using SylvanBot.Application.Features.Polls;
 using SylvanBot.Application.Features.Rps;
 using SylvanBot.Application.Features.SylvanMail;
 using SylvanBot.Application.Infrastructure.Data;
@@ -12,6 +13,7 @@ using SylvanBot.Features.EmojiYoink;
 using SylvanBot.Features.Logging;
 using SylvanBot.Features.MessageCache;
 using SylvanBot.Features.Moderation;
+using SylvanBot.Features.Polls;
 using SylvanBot.Features.RoleColours;
 using SylvanBot.Features.RolePersistence;
 using SylvanBot.Features.RoleReactions;
@@ -79,6 +81,10 @@ public static class DependencyInjection
 
         private void AddFeatures(IConfiguration configuration, bool enableMail)
         {
+            services.AddSingleton<PollService>();
+            services.AddSingleton<PollRuntime>();
+            services.AddHostedService(sp => sp.GetRequiredService<PollRuntime>());
+
             services.AddSingleton<RpsGames>();
             services.AddHostedService<RpsExpiryWorker>();
 

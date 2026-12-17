@@ -16,7 +16,7 @@ partial class BotDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261213221545_AddSylvanMailLifecycle";
+    public override string LastMigrationId => "20261217001447_AddStaffPolls";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -405,6 +405,76 @@ partial class BotDbContextModelSnapshot : ModelSnapshot
 
                         t.HasCheckConstraint("CK_ImageSpamSettings_RequiredChannelCount_Positive", "\"RequiredChannelCount\" > 0");
                     });
+            });
+
+        modelBuilder.Entity("SylvanBot.Application.Features.Polls.PollVote", b =>
+            {
+                b.Property<int>("PollId")
+                    .HasColumnType("integer");
+
+                b.Property<long>("UserId")
+                    .HasColumnType("bigint");
+
+                b.Property<int>("Choice")
+                    .HasColumnType("integer");
+
+                b.Property<string>("Comment")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)");
+
+                b.Property<DateTimeOffset>("VotedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.HasKey("PollId", "UserId");
+
+                b.ToTable("poll_votes");
+            });
+
+        modelBuilder.Entity("SylvanBot.Application.Features.Polls.StaffPoll", b =>
+            {
+                var id = b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<long>("AuthorId")
+                    .HasColumnType("bigint");
+
+                b.Property<long>("ChannelId")
+                    .HasColumnType("bigint");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<DateTimeOffset>("EndsAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<long>("GuildId")
+                    .HasColumnType("bigint");
+
+                b.Property<long>("MessageId")
+                    .HasColumnType("bigint");
+
+                b.Property<string>("Question")
+                    .IsRequired()
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)");
+
+                b.Property<int>("Status")
+                    .HasColumnType("integer");
+
+                b.Property<int>("Type")
+                    .HasColumnType("integer");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MessageId")
+                    .IsUnique();
+
+                b.HasIndex("Status");
+
+                b.ToTable("polls");
             });
 
         modelBuilder.Entity("SylvanBot.Application.Features.RoleColours.RoleColourOption", b =>
@@ -1041,6 +1111,15 @@ partial class BotDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("SylvanBot.Application.Features.Polls.PollVote", b =>
+            {
+                b.HasOne("SylvanBot.Application.Features.Polls.StaffPoll", null)
+                    .WithMany("Votes")
+                    .HasForeignKey("PollId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("SylvanBot.Application.Features.RolePersistence.PendingRole", b =>
             {
                 b.HasOne("SylvanBot.Application.Features.RolePersistence.PersistentRole", null)
@@ -1183,6 +1262,11 @@ partial class BotDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Pending");
 
                 b.Navigation("Publications");
+            });
+
+        modelBuilder.Entity("SylvanBot.Application.Features.Polls.StaffPoll", b =>
+            {
+                b.Navigation("Votes");
             });
 
         modelBuilder.Entity("SylvanBot.Application.Features.SylvanMail.SylvanMailOperation", b =>

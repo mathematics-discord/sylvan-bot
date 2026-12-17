@@ -5,6 +5,7 @@ using SylvanBot.Application.Features.Automod;
 using SylvanBot.Application.Features.Logging;
 using SylvanBot.Application.Features.MessageCache;
 using SylvanBot.Application.Features.Moderation;
+using SylvanBot.Application.Features.Polls;
 using SylvanBot.Application.Features.RoleColours;
 using SylvanBot.Application.Features.RolePersistence;
 using SylvanBot.Application.Features.RoleReactions;
@@ -67,6 +68,9 @@ public sealed class BotDbContext(DbContextOptions<BotDbContext> options) : DbCon
     public DbSet<PersistentRole> PersistentRoles => Set<PersistentRole>();
 
     public DbSet<PendingRole> PendingRoles => Set<PendingRole>();
+
+    public DbSet<StaffPoll> Polls => Set<StaffPoll>();
+    public DbSet<PollVote> PollVotes => Set<PollVote>();
 
     public DbSet<RpsMatch> RpsMatches => Set<RpsMatch>();
     public DbSet<RpsPlayer> RpsPlayers => Set<RpsPlayer>();

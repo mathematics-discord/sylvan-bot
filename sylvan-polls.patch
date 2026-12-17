@@ -1,0 +1,2240 @@
+diff --git a/SylvanBot.Application/Features/Polls/PollChoice.cs b/SylvanBot.Application/Features/Polls/PollChoice.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..35ab8079173145f88c64c03253fec309e7c8d11e
+--- /dev/null
++++ b/SylvanBot.Application/Features/Polls/PollChoice.cs
+@@ -0,0 +1,8 @@
++namespace SylvanBot.Application.Features.Polls;
++
++public enum PollChoice
++{
++    Yea = 0,
++    Nay = 1,
++    Abstain = 2,
++}
+diff --git a/SylvanBot.Application/Features/Polls/PollService.cs b/SylvanBot.Application/Features/Polls/PollService.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..2546fc5bdf6eba29f2a194654509b30e8c9d3d60
+--- /dev/null
++++ b/SylvanBot.Application/Features/Polls/PollService.cs
+@@ -0,0 +1,82 @@
++using Microsoft.EntityFrameworkCore;
++using SylvanBot.Application.Infrastructure.Data;
++
++namespace SylvanBot.Application.Features.Polls;
++
++public sealed class PollService(IDbContextFactory<BotDbContext> contexts, TimeProvider clock)
++{
++    public async Task<StaffPoll> CreateAsync(
++        ulong guildId,
++        ulong channelId,
++        ulong messageId,
++        ulong authorId,
++        string question,
++        PollType type,
++        DateTimeOffset publishedAt,
++        TimeSpan duration,
++        CancellationToken ct)
++    {
++        StaffPoll poll = new StaffPoll
++        {
++            GuildId = guildId,
++            ChannelId = channelId,
++            MessageId = messageId,
++            AuthorId = authorId,
++            Question = question,
++            Type = type,
++            CreatedAt = publishedAt,
++            EndsAt = publishedAt + duration,
++        };
++
++        await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
++        db.Polls.Add(poll);
++        await db.SaveChangesAsync(ct);
++
++        return poll;
++    }
++
++    public async Task<StaffPoll> GetAsync(ulong guildId, ulong messageId, CancellationToken ct)
++    {
++        await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
++        return await LoadAsync(db.Polls.AsNoTracking(), guildId, messageId, ct);
++    }
++
++    public async Task<StaffPoll> VoteAsync(
++        ulong guildId,
++        ulong messageId,
++        ulong userId,
++        PollChoice choice,
++        Optional<string> comment,
++        CancellationToken ct)
++    {
++        await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
++        StaffPoll poll = await LoadAsync(db.Polls, guildId, messageId, ct);
++        poll.CastVote(userId, choice, comment, clock.GetUtcNow());
++        await db.SaveChangesAsync(ct);
++
++        return poll;
++    }
++
++    public async Task<IReadOnlyList<StaffPoll>> GetOpenAsync(CancellationToken ct)
++    {
++        await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
++        return await db.Polls
++            .AsNoTracking()
++            .Where(poll => poll.Status == PollStatus.Open)
++            .ToArrayAsync(ct);
++    }
++
++    public async Task SaveStatusAsync(StaffPoll poll, CancellationToken ct)
++    {
++        await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
++        await db.Polls
++            .Where(row => row.Id == poll.Id && row.GuildId == poll.GuildId)
++            .ExecuteUpdateAsync(update => update.SetProperty(row => row.Status, poll.Status), ct);
++    }
++
++    private static async Task<StaffPoll> LoadAsync(IQueryable<StaffPoll> polls, ulong guildId, ulong messageId, CancellationToken ct) =>
++        await polls
++            .Include(poll => poll.Votes)
++            .SingleOrDefaultAsync(poll => poll.GuildId == guildId && poll.MessageId == messageId && poll.Status != PollStatus.Deleted, ct)
++        ?? throw new BotCommandException("This poll no longer exists.");
++}
+diff --git a/SylvanBot.Application/Features/Polls/PollStatus.cs b/SylvanBot.Application/Features/Polls/PollStatus.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..4e966d238e312a2532f069b1bcbba57fcd74de24
+--- /dev/null
++++ b/SylvanBot.Application/Features/Polls/PollStatus.cs
+@@ -0,0 +1,8 @@
++namespace SylvanBot.Application.Features.Polls;
++
++public enum PollStatus
++{
++    Open = 0,
++    Closed = 1,
++    Deleted = 2,
++}
+diff --git a/SylvanBot.Application/Features/Polls/PollType.cs b/SylvanBot.Application/Features/Polls/PollType.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..9501a7811a3445a155d0a7ea7993a720b118ce03
+--- /dev/null
++++ b/SylvanBot.Application/Features/Polls/PollType.cs
+@@ -0,0 +1,8 @@
++namespace SylvanBot.Application.Features.Polls;
++
++public enum PollType
++{
++    Public = 0,
++    PublicWithComments = 1,
++    Anonymous = 2,
++}
+diff --git a/SylvanBot.Application/Features/Polls/PollVote.cs b/SylvanBot.Application/Features/Polls/PollVote.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..5b8ff8f698a3b127061bb251f6138e9a66d043a8
+--- /dev/null
++++ b/SylvanBot.Application/Features/Polls/PollVote.cs
+@@ -0,0 +1,20 @@
++using System.ComponentModel.DataAnnotations;
++using System.ComponentModel.DataAnnotations.Schema;
++using Microsoft.EntityFrameworkCore;
++
++namespace SylvanBot.Application.Features.Polls;
++
++[Table("poll_votes")]
++[PrimaryKey(nameof(PollId), nameof(UserId))]
++public sealed class PollVote
++{
++    public const int CommentLimit = 200;
++
++    public int PollId { get; init; }
++    public ulong UserId { get; init; }
++    public PollChoice Choice { get; set; }
++    public DateTimeOffset VotedAt { get; set; }
++
++    [MaxLength(CommentLimit)]
++    public string? Comment { get; set; }
++}
+diff --git a/SylvanBot.Application/Features/Polls/StaffPoll.cs b/SylvanBot.Application/Features/Polls/StaffPoll.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..2d62b47d7b4307de808c3e2a22d2beb6f36d38f5
+--- /dev/null
++++ b/SylvanBot.Application/Features/Polls/StaffPoll.cs
+@@ -0,0 +1,56 @@
++using System.ComponentModel.DataAnnotations;
++using System.ComponentModel.DataAnnotations.Schema;
++using Microsoft.EntityFrameworkCore;
++
++namespace SylvanBot.Application.Features.Polls;
++
++[Table("polls")]
++[Index(nameof(MessageId), IsUnique = true)]
++[Index(nameof(Status))]
++public sealed class StaffPoll
++{
++    public const int QuestionLimit = 1000;
++
++    public int Id { get; init; }
++    public ulong GuildId { get; init; }
++    public ulong ChannelId { get; init; }
++    public ulong MessageId { get; init; }
++    public ulong AuthorId { get; init; }
++    public PollType Type { get; init; }
++    public PollStatus Status { get; set; }
++    public DateTimeOffset CreatedAt { get; init; }
++    public DateTimeOffset EndsAt { get; init; }
++
++    [MaxLength(QuestionLimit)]
++    public required string Question { get; init; }
++
++    [ForeignKey(nameof(PollVote.PollId))]
++    public ICollection<PollVote> Votes { get; } = new List<PollVote>();
++
++    public void EnsureOpen(DateTimeOffset now)
++    {
++        if (Status != PollStatus.Open || now >= EndsAt)
++            throw new BotCommandException("Voting has ended.");
++    }
++
++    public void CastVote(ulong userId, PollChoice choice, Optional<string> comment, DateTimeOffset now)
++    {
++        EnsureOpen(now);
++
++        if (comment.HasValue != (Type == PollType.PublicWithComments))
++            throw new BotCommandException("Use the voting buttons on this poll.");
++
++        string? text = comment.ValueOrDefault?.ReplaceLineEndings(" ").Trim();
++        PollVote? vote = Votes.SingleOrDefault(v => v.UserId == userId);
++
++        if (vote is null)
++        {
++            vote = new PollVote { PollId = Id, UserId = userId };
++            Votes.Add(vote);
++        }
++
++        vote.Choice = choice;
++        vote.Comment = string.IsNullOrEmpty(text) ? null : text;
++        vote.VotedAt = now;
++    }
++}
+diff --git a/SylvanBot.Application/Infrastructure/Data/BotDbContext.cs b/SylvanBot.Application/Infrastructure/Data/BotDbContext.cs
+index 769477d05dbe2a9d045dddefc6bf7e6a2c392e43..5a8a5ca4538031ef7e0162143b2e0840788ec784 100644
+--- a/SylvanBot.Application/Infrastructure/Data/BotDbContext.cs
++++ b/SylvanBot.Application/Infrastructure/Data/BotDbContext.cs
+@@ -5,6 +5,7 @@ using SylvanBot.Application.Features.Automod;
+ using SylvanBot.Application.Features.Logging;
+ using SylvanBot.Application.Features.MessageCache;
+ using SylvanBot.Application.Features.Moderation;
++using SylvanBot.Application.Features.Polls;
+ using SylvanBot.Application.Features.RoleColours;
+ using SylvanBot.Application.Features.RolePersistence;
+ using SylvanBot.Application.Features.RoleReactions;
+@@ -68,6 +69,9 @@ public sealed class BotDbContext(DbContextOptions<BotDbContext> options) : DbCon
+ 
+     public DbSet<PendingRole> PendingRoles => Set<PendingRole>();
+ 
++    public DbSet<StaffPoll> Polls => Set<StaffPoll>();
++    public DbSet<PollVote> PollVotes => Set<PollVote>();
++
+     public DbSet<RpsMatch> RpsMatches => Set<RpsMatch>();
+     public DbSet<RpsPlayer> RpsPlayers => Set<RpsPlayer>();
+ 
+diff --git a/SylvanBot/DependencyInjection.cs b/SylvanBot/DependencyInjection.cs
+index 8fb7e43464040d48e34c8206b0cce09abca23922..adbb9bcc5c6d051b729cc78e35fea340d1e3c869 100644
+--- a/SylvanBot/DependencyInjection.cs
++++ b/SylvanBot/DependencyInjection.cs
+@@ -2,6 +2,7 @@
+ using Microsoft.EntityFrameworkCore;
+ using StackExchange.Redis;
+ using SylvanBot.Application.Features.MessageCache;
++using SylvanBot.Application.Features.Polls;
+ using SylvanBot.Application.Features.Rps;
+ using SylvanBot.Application.Features.SylvanMail;
+ using SylvanBot.Application.Infrastructure.Data;
+@@ -12,6 +13,7 @@ using SylvanBot.Features.EmojiYoink;
+ using SylvanBot.Features.Logging;
+ using SylvanBot.Features.MessageCache;
+ using SylvanBot.Features.Moderation;
++using SylvanBot.Features.Polls;
+ using SylvanBot.Features.RoleColours;
+ using SylvanBot.Features.RolePersistence;
+ using SylvanBot.Features.RoleReactions;
+@@ -79,6 +81,10 @@ public static class DependencyInjection
+ 
+         private void AddFeatures(IConfiguration configuration, bool enableMail)
+         {
++            services.AddSingleton<PollService>();
++            services.AddSingleton<PollRuntime>();
++            services.AddHostedService(sp => sp.GetRequiredService<PollRuntime>());
++
+             services.AddSingleton<RpsGames>();
+             services.AddHostedService<RpsExpiryWorker>();
+ 
+diff --git a/SylvanBot/Features/Polls/PollCommentModal.cs b/SylvanBot/Features/Polls/PollCommentModal.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..ed50af104ca2fda38e0b19943ea893bc797d2471
+--- /dev/null
++++ b/SylvanBot/Features/Polls/PollCommentModal.cs
+@@ -0,0 +1,13 @@
++using SylvanBot.Application.Features.Polls;
++
++namespace SylvanBot.Features.Polls;
++
++public sealed class PollCommentModal : IModal
++{
++    public string Title { get; set; } = "Cast vote";
++
++    [InputLabel("Comment", "Leave blank to vote without a comment.")]
++    [ModalTextInput("comment", TextInputStyle.Paragraph, minLength: 0, maxLength: PollVote.CommentLimit)]
++    [RequiredInput(false)]
++    public string Comment { get; set; } = string.Empty;
++}
+diff --git a/SylvanBot/Features/Polls/PollModule.cs b/SylvanBot/Features/Polls/PollModule.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..5c30b7eb703a189331f52f96190e5c06b38fde4d
+--- /dev/null
++++ b/SylvanBot/Features/Polls/PollModule.cs
+@@ -0,0 +1,113 @@
++using SylvanBot.Application.Features.Polls;
++using SylvanBot.Interactions;
++
++namespace SylvanBot.Features.Polls;
++
++[CommandContextType(InteractionContextType.Guild)]
++[RequireContext(ContextType.Guild)]
++public sealed class PollModule(PollService polls, PollRuntime runtime, TimeProvider clock, IHostApplicationLifetime lifetime) : SlashCommandBase
++{
++    private CancellationToken Stopping => lifetime.ApplicationStopping;
++
++    [SlashCommand("poll", "Create a YEA, NAY, or ABSTAIN poll in this channel.")]
++    [DefaultMemberPermissions(GuildPermission.ModerateMembers)]
++    public Task PollAsync(
++        [Choice("Public", (int)PollType.Public)]
++        [Choice("Public with comments", (int)PollType.PublicWithComments)]
++        [Choice("Anonymous", (int)PollType.Anonymous)]
++        int type,
++        [Choice("12 hours", 12)]
++        [Choice("24 hours", 24)]
++        [Choice("2 days", 48)]
++        [Choice("3 days", 72)]
++        [Choice("5 days", 120)]
++        int duration) =>
++        RespondWithModalAsync<PollQuestionModal>($"poll:create:{(PollType)type}:{duration}");
++
++    [ModalInteraction("poll:create:*:*")]
++    public async Task CreateAsync(PollType type, int hours, PollQuestionModal modal)
++    {
++        if (string.IsNullOrWhiteSpace(modal.Question))
++            throw new BotCommandException("Enter a poll question.");
++
++        await DeferAsync(ephemeral: true);
++
++        // Reserve a real message ID before saving. Voting is only enabled after the insert succeeds.
++        IUserMessage post = await Context.Channel.SendMessageAsync(
++            components: new ComponentBuilderV2().WithTextDisplay("Creating poll…").Build(),
++            flags: MessageFlags.ComponentsV2,
++            allowedMentions: AllowedMentions.None,
++            options: new RequestOptions { CancelToken = Stopping, RetryMode = RetryMode.RetryRatelimit });
++
++        StaffPoll poll;
++        try
++        {
++            poll = await polls.CreateAsync(
++                guildId: Context.Guild.Id,
++                channelId: Context.Channel.Id,
++                messageId: post.Id,
++                authorId: Context.User.Id,
++                question: modal.Question.Trim(),
++                type: type,
++                publishedAt: post.CreatedAt,
++                duration: TimeSpan.FromHours(hours),
++                ct: Stopping);
++        }
++        catch (Exception) when (!Stopping.IsCancellationRequested)
++        {
++            await post.DeleteAsync();
++            throw;
++        }
++
++        try
++        {
++            await PollRuntime.RenderAsync(post, poll, 1, Stopping);
++        }
++        catch (Exception ex) when (!Stopping.IsCancellationRequested)
++        {
++            throw new BotCommandException(
++                $"Poll #{poll.Id:D3} was saved. Check the post before trying again. If it still says “Creating poll…”, delete it.", ex);
++        }
++
++        await ModifyOriginalResponseAsync(response => response.Content = $"Poll #{poll.Id:D3} created.");
++    }
++
++    [ComponentInteraction("poll:comment:*")]
++    public async Task CommentAsync(PollChoice choice)
++    {
++        SocketMessageComponent click = (SocketMessageComponent)Context.Interaction;
++        StaffPoll poll = await polls.GetAsync(Context.Guild.Id, click.Message.Id, Stopping);
++        poll.EnsureOpen(clock.GetUtcNow());
++        PollVote? previous = poll.Votes.SingleOrDefault(vote => vote.UserId == Context.User.Id);
++
++        await RespondWithModalAsync($"poll:submit:{choice}", new PollCommentModal
++        {
++            Title = $"Poll #{poll.Id:D3} — {choice.ToString().ToUpperInvariant()}",
++            Comment = previous?.Comment ?? string.Empty,
++        });
++    }
++
++    [ComponentInteraction("poll:vote:*")]
++    public async Task VoteAsync(PollChoice choice)
++    {
++        SocketMessageComponent click = (SocketMessageComponent)Context.Interaction;
++        await click.DeferAsync();
++        await runtime.VoteAsync(click.Message, Context.Guild.Id, Context.User.Id, choice, default, Stopping);
++    }
++
++    [ModalInteraction("poll:submit:*")]
++    public async Task SubmitAsync(PollChoice choice, PollCommentModal modal)
++    {
++        SocketModal submission = (SocketModal)Context.Interaction;
++        await submission.DeferAsync();
++        await runtime.VoteAsync(submission.Message, Context.Guild.Id, Context.User.Id, choice, modal.Comment ?? string.Empty, Stopping);
++    }
++
++    [ComponentInteraction("poll:page:*")]
++    public async Task PageAsync(int page)
++    {
++        SocketMessageComponent click = (SocketMessageComponent)Context.Interaction;
++        await click.DeferAsync();
++        await runtime.ShowPageAsync(click.Message, Context.Guild.Id, page, Stopping);
++    }
++}
+diff --git a/SylvanBot/Features/Polls/PollPresentation.cs b/SylvanBot/Features/Polls/PollPresentation.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..e4d2e1d7e4a7b54ab7dbfc7e66324c4a181f5724
+--- /dev/null
++++ b/SylvanBot/Features/Polls/PollPresentation.cs
+@@ -0,0 +1,89 @@
++using SylvanBot.Application.Features.Polls;
++
++namespace SylvanBot.Features.Polls;
++
++internal static class PollPresentation
++{
++    // Ten full comments plus the longest question fit without splitting a voter across pages.
++    private static int PageSize(StaffPoll poll) => poll.Type == PollType.PublicWithComments ? 10 : 50;
++
++    internal static int PageCount(StaffPoll poll) => Math.Max(1, (poll.Votes.Count + PageSize(poll) - 1) / PageSize(poll));
++
++    internal static MessageComponent Build(StaffPoll poll, int page = 1)
++    {
++        var closed = poll.Status == PollStatus.Closed;
++        var verb = closed ? "ended" : "ends";
++        var heading = $"### Poll #{poll.Id:D3} by <@{poll.AuthorId}> — {verb} <t:{poll.EndsAt.ToUnixTimeSeconds()}:R>";
++        ComponentBuilderV2 card = new ComponentBuilderV2()
++            .WithTextDisplay($"{heading}\n{poll.Question}\n\n{Counts(poll)}")
++            .WithSeparator();
++
++        var action = poll.Type == PollType.PublicWithComments ? "comment" : "vote";
++        ActionRowBuilder buttons = new ActionRowBuilder()
++            .WithButton("YEA", $"poll:{action}:Yea", ButtonStyle.Success, disabled: closed)
++            .WithButton("NAY", $"poll:{action}:Nay", ButtonStyle.Danger, disabled: closed)
++            .WithButton("ABSTAIN", $"poll:{action}:Abstain", ButtonStyle.Primary, disabled: closed);
++
++        if (poll.Type != PollType.Anonymous)
++        {
++            var pages = PageCount(poll);
++            page = Math.Clamp(page, 1, pages);
++            card.WithTextDisplay(VoterList(poll, page))
++                .WithSeparator()
++                .WithTextDisplay($"-# Page {page}/{pages}");
++
++            buttons.WithButton(null, $"poll:page:{page - 1}", ButtonStyle.Secondary, new Emoji("⬅️"), disabled: page == 1);
++            buttons.WithButton(null, $"poll:page:{page + 1}", ButtonStyle.Secondary, new Emoji("➡️"), disabled: page == pages);
++        }
++
++        return card.WithActionRow(buttons).Build();
++    }
++
++    internal static string ClosingAnnouncement(StaffPoll poll)
++    {
++        var result = $"Poll #{poll.Id:D3} ended. {Counts(poll)}";
++        if (poll.Type == PollType.Anonymous || poll.Votes.Count == 0)
++            return result;
++
++        return result + "\nVoters: " + string.Join(", ", poll.Votes.Select(vote => $"<@{vote.UserId}>"));
++    }
++
++    private static string Counts(StaffPoll poll)
++    {
++        var yea = poll.Votes.Count(vote => vote.Choice == PollChoice.Yea);
++        var nay = poll.Votes.Count(vote => vote.Choice == PollChoice.Nay);
++        var abstain = poll.Votes.Count(vote => vote.Choice == PollChoice.Abstain);
++
++        return $"✅: {yea} / ❌: {nay} / 🔘: {abstain}";
++    }
++
++    private static string VoterList(StaffPoll poll, int page)
++    {
++        if (poll.Votes.Count == 0)
++            return "No votes yet.";
++
++        var size = PageSize(poll);
++        IEnumerable<string> lines = poll.Votes
++            .OrderBy(vote => vote.VotedAt)
++            .ThenBy(vote => vote.UserId)
++            .Skip((page - 1) * size)
++            .Take(size)
++            .Select(VoterLine);
++
++        return string.Join("\n", lines);
++    }
++
++    private static string VoterLine(PollVote vote)
++    {
++        var icon = vote.Choice switch
++        {
++            PollChoice.Yea => "✅",
++            PollChoice.Nay => "❌",
++            PollChoice.Abstain => "🔘",
++            _ => throw new ArgumentOutOfRangeException(nameof(vote)),
++        };
++
++        var comment = vote.Comment is null ? string.Empty : $": {vote.Comment}";
++        return $"- {icon} - <@{vote.UserId}>{comment}";
++    }
++}
+diff --git a/SylvanBot/Features/Polls/PollQuestionModal.cs b/SylvanBot/Features/Polls/PollQuestionModal.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..bf7de9d0637a5deb9934b8ffb7fc4594a60f351a
+--- /dev/null
++++ b/SylvanBot/Features/Polls/PollQuestionModal.cs
+@@ -0,0 +1,12 @@
++using SylvanBot.Application.Features.Polls;
++
++namespace SylvanBot.Features.Polls;
++
++public sealed class PollQuestionModal : IModal
++{
++    public string Title => "Create a poll";
++
++    [InputLabel("Question")]
++    [ModalTextInput("question", TextInputStyle.Paragraph, minLength: 1, maxLength: StaffPoll.QuestionLimit)]
++    public string Question { get; set; } = string.Empty;
++}
+diff --git a/SylvanBot/Features/Polls/PollRuntime.cs b/SylvanBot/Features/Polls/PollRuntime.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..ad10bd1de97fc533e0dcfab7a8e037c60bb13cf6
+--- /dev/null
++++ b/SylvanBot/Features/Polls/PollRuntime.cs
+@@ -0,0 +1,157 @@
++using Discord.Net;
++using SylvanBot.Application.Features.Polls;
++
++namespace SylvanBot.Features.Polls;
++
++public sealed class PollRuntime(DiscordSocketClient client, PollService polls, TimeProvider clock, ILogger logger) : BackgroundService
++{
++    // Keep database changes and message edits in the same order, even for simultaneous votes.
++    private readonly SemaphoreSlim _edits = new SemaphoreSlim(1, 1);
++
++    public Task VoteAsync(
++        IUserMessage post,
++        ulong guildId,
++        ulong userId,
++        PollChoice choice,
++        DotNext.Optional<string> comment,
++        CancellationToken ct) =>
++        EditAsync(async () =>
++        {
++            StaffPoll poll = await polls.VoteAsync(guildId, post.Id, userId, choice, comment, ct);
++
++            try
++            {
++                await RenderAsync(post, poll, PollPresentation.PageCount(poll), ct);
++            }
++            catch (Exception ex) when (!ct.IsCancellationRequested)
++            {
++                throw new BotCommandException("Your vote was saved, but I couldn't update the poll message.", ex);
++            }
++        }, ct);
++
++    public Task ShowPageAsync(IUserMessage post, ulong guildId, int page, CancellationToken ct) =>
++        EditAsync(async () =>
++        {
++            StaffPoll poll = await polls.GetAsync(guildId, post.Id, ct);
++            await RenderAsync(post, poll, page, ct);
++        }, ct);
++
++    internal static Task RenderAsync(IUserMessage post, StaffPoll poll, int page, CancellationToken ct) =>
++        post.ModifyAsync(message =>
++        {
++            message.Components = PollPresentation.Build(poll, page);
++            message.AllowedMentions = AllowedMentions.None;
++        }, new RequestOptions { CancelToken = ct });
++
++    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
++    {
++        using PeriodicTimer timer = new PeriodicTimer(TimeSpan.FromMinutes(1), clock);
++
++        do
++        {
++            try
++            {
++                await CheckOpenPollsAsync(stoppingToken);
++            }
++            catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
++            {
++                logger.Error(ex, "Could not load open polls");
++            }
++        }
++        while (await timer.WaitForNextTickAsync(stoppingToken));
++    }
++
++    private async Task CheckOpenPollsAsync(CancellationToken ct)
++    {
++        foreach (StaffPoll poll in await polls.GetOpenAsync(ct))
++        {
++            if (client.GetGuild(poll.GuildId)?.IsConnected != true)
++                continue;
++
++            try
++            {
++                await CheckAsync(poll, ct);
++            }
++            catch (Exception ex) when (!ct.IsCancellationRequested)
++            {
++                logger.Warning(ex, "Could not check poll {PollId}", poll.Id);
++            }
++        }
++    }
++
++    private async Task CheckAsync(StaffPoll poll, CancellationToken ct)
++    {
++        try
++        {
++            // A cached message cannot tell us whether someone deleted the poll.
++            RequestOptions options = new RequestOptions { CancelToken = ct };
++            IMessageChannel? channel = (IMessageChannel?)await client.Rest.GetChannelAsync(poll.ChannelId, options);
++            IMessage? message = channel is null ? null : await channel.GetMessageAsync(poll.MessageId, options: options);
++
++            if (message is not null && clock.GetUtcNow() < poll.EndsAt)
++                return;
++
++            // A failed publication leaves only a placeholder, with no buttons and no result to announce.
++            if (message is IUserMessage post && post.Components.OfType<ActionRowComponent>().Any())
++            {
++                await EditAsync(() => CloseAsync(post, poll.GuildId, ct), ct);
++                return;
++            }
++        }
++        catch (HttpException ex) when (ex.DiscordCode is DiscordErrorCode.UnknownMessage or DiscordErrorCode.UnknownChannel)
++        {
++            // The post can disappear between the read and the closing edit.
++        }
++
++        poll.Status = PollStatus.Deleted;
++        await polls.SaveStatusAsync(poll, ct);
++    }
++
++    private async Task CloseAsync(IUserMessage post, ulong guildId, CancellationToken ct)
++    {
++        StaffPoll poll = await polls.GetAsync(guildId, post.Id, ct);
++        poll.Status = PollStatus.Closed;
++        await RenderAsync(post, poll, 1, ct);
++        await polls.SaveStatusAsync(poll, ct);
++
++        await AnnounceAsync(post.Channel, poll, ct);
++    }
++
++    private static async Task AnnounceAsync(IMessageChannel channel, StaffPoll poll, CancellationToken ct)
++    {
++        AllowedMentions mentions = poll.Type == PollType.Anonymous
++            ? AllowedMentions.None
++            : new AllowedMentions { UserIds = [.. poll.Votes.Select(vote => vote.UserId)] };
++
++        try
++        {
++            await channel.SendMessageAsync(
++                PollPresentation.ClosingAnnouncement(poll),
++                allowedMentions: mentions,
++                options: new RequestOptions { CancelToken = ct, RetryMode = RetryMode.RetryRatelimit });
++        }
++        catch (Exception) when (!ct.IsCancellationRequested)
++        {
++            // Closing announcements are best effort. Never repeat a voter ping.
++        }
++    }
++
++    private async Task EditAsync(Func<Task> edit, CancellationToken ct)
++    {
++        await _edits.WaitAsync(ct);
++        try
++        {
++            await edit();
++        }
++        finally
++        {
++            _edits.Release();
++        }
++    }
++
++    public override void Dispose()
++    {
++        base.Dispose();
++        _edits.Dispose();
++    }
++}
+diff --git a/SylvanBot/Infrastructure/Migrations/20261217001447_AddStaffPolls.Designer.cs b/SylvanBot/Infrastructure/Migrations/20261217001447_AddStaffPolls.Designer.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..42668c9bb356e2e0219d1c68191265514b9bab1f
+--- /dev/null
++++ b/SylvanBot/Infrastructure/Migrations/20261217001447_AddStaffPolls.Designer.cs
+@@ -0,0 +1,1276 @@
++// <auto-generated />
++using System;
++using Microsoft.EntityFrameworkCore;
++using Microsoft.EntityFrameworkCore.Infrastructure;
++using Microsoft.EntityFrameworkCore.Migrations;
++using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
++using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
++using SylvanBot.Application.Infrastructure.Data;
++
++#nullable disable
++
++namespace SylvanBot.Infrastructure.Migrations;
++
++[DbContext(typeof(BotDbContext))]
++[Migration("20261217001447_AddStaffPolls")]
++partial class _20261217001447_AddStaffPolls
++{
++    /// <inheritdoc />
++    protected override void BuildTargetModel(ModelBuilder modelBuilder)
++    {
++#pragma warning disable 612, 618
++        modelBuilder
++            .HasAnnotation("ProductVersion", "11.0.0")
++            .HasAnnotation("Relational:MaxIdentifierLength", 63);
++
++        NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
++
++        modelBuilder.HasSequence("ticket_numbers");
++
++        modelBuilder.Entity("SylvanBot.Application.Features.Activity.ActivityAward", b =>
++            {
++                b.Property<long>("GuildId")
++                    .HasColumnType("bigint");
++
++                b.Property<long>("MessageId")
++                    .HasColumnType("bigint");
++
++                b.Property<DateTimeOffset>("AwardedAt")
++                    .HasColumnType("timestamp with time zone");
++
++                b.Property<long>("UserId")
++                    .HasColumnType("bigint");
++
++                b.Property<decimal>("Xp")
++                    .HasColumnType("numeric");
++
++                b.HasKey("GuildId", "MessageId");
++
++                b.HasIndex("AwardedAt");
++
++                b.HasIndex("GuildId", "UserId", "AwardedAt");
++
++                b.ToTable("activity_awards", t =>
++                    {
++                        t.HasCheckConstraint("CK_activity_award", "\"Xp\" > 0");
++                    });
++            });
++
++        modelBuilder.Entity("SylvanBot.Application.Features.Activity.ActivityMember", b =>
++            {
++                b.Property<long>("GuildId")
++                    .HasColumnType("bigint");
++
++                b.Property<long>("UserId")
++                    .HasColumnType("bigint");
++
++                b.Property<long>("AssignedRoleId")
++                    .HasColumnType("bigint");
++
++                b.Property<bool>("OptedOut")
++                    .HasColumnType("boolean");
++
++                b.Property<DateTimeOffset>("ResetAt")
++                    .HasColumnType("timestamp with time zone");
++
++                b.Property<decimal>("Xp")
++                    .HasColumnType("numeric");
++
++                b.HasKey("GuildId", "UserId");
++
++                b.ToTable("activity_members", t =>
++                    {
++                        t.HasCheckConstraint("CK_activity_xp", "\"Xp\" >= 0 AND (NOT \"OptedOut\" OR \"Xp\" = 0)");
++                    });
++            });
++
++        modelBuilder.Entity("SylvanBot.Application.Features.Activity.ActivitySettings", b =>
++            {
++                b.Property<long>("GuildId")
++                    .HasColumnType("bigint");
++
++                b.Property<long>("MaxDaily")
++                    .HasColumnType("bigint");
++
++                b.Property<long>("Role1Id")
++                    .HasColumnType("bigint");
++
++                b.Property<long>("Role1Score")
++                    .HasColumnType("bigint");
++
++                b.Property<long>("Role2Id")
++                    .HasColumnType("bigint");
++
++                b.Property<long>("Role2Score")
++                    .HasColumnType("bigint");
++
++                b.HasKey("GuildId");
++
++                b.ToTable("activity_settings", t =>
++                    {
++                        t.HasCheckConstraint("CK_activity_cap", "\"MaxDaily\" >= 0");
++
++                        t.HasCheckConstraint("CK_activity_scores", "(\"Role1Id\" = 0 AND \"Role2Id\" = 0 AND \"Role1Score\" = 0 AND \"Role2Score\" = 0) OR (\"Role1Id\" <> 0 AND \"Role2Id\" <> 0 AND \"Role1Id\" <> \"Role2Id\" AND \"Role1Score\" > \"Role2Score\" AND \"Role2Score\" > 1000)");
++                    });
++            });
++
++        modelBuilder.Entity("SylvanBot.Application.Features.Activity.ActivityWeight", b =>
++            {
++                b.Property<long>("GuildId")
++                    .HasColumnType("bigint");
++
++                b.Property<long>("ChannelId")
++                    .HasColumnType("bigint");
++
++                b.Property<decimal>("Weight")
++                    .HasColumnType("numeric");
++
++                b.HasKey("GuildId", "ChannelId");
++
++                b.ToTable("activity_weights", t =>
++                    {
++                        t.HasCheckConstraint("CK_activity_weight", "\"Weight\" >= 0 AND \"Weight\" <= 100");
++                    });
++            });
++
++        modelBuilder.Entity("SylvanBot.Application.Features.Announcements.AnnouncementSettings", b =>
++            {
++                b.Property<long>("GuildId")
++                    .HasColumnType("bigint");
++
++                b.Property<long>("ChannelId")
++                    .HasColumnType("bigint");
++
++                b.Property<long>("MessageId")
++                    .HasColumnType("bigint");
++
++                b.Property<long>("RoleId")
++                    .HasColumnType("bigint");
++
++                b.HasKey("GuildId");
++
++                b.ToTable("AnnouncementSettings");
++            });
++
++        modelBuilder.Entity("SylvanBot.Application.Features.Automod.AutomodBan", b =>
++            {
++                b.Property<Guid>("Id")
++                    .ValueGeneratedOnAdd()
++                    .HasColumnType("uuid");
++
++                b.Property<string>("ActionReason")
++                    .HasColumnType("text");
++
++                b.Property<long>("AuditId")
++                    .HasColumnType("bigint");
++
++                b.Property<DateTimeOffset>("CheckedAt")
++                    .HasColumnType("timestamp with time zone");
++
++                b.Property<DateTimeOffset?>("ExpiresAtUtc")
++                    .HasColumnType("timestamp with time zone");
++
++                b.Property<long>("GuildId")
++                    .HasColumnType("bigint");
++
++                b.Property<DateTimeOffset>("LastAttemptAt")
++                    .HasColumnType("timestamp with time zone");
++
++                b.Property<long>("MessageId")
++                    .HasColumnType("bigint");
++
++                b.Property<DateTimeOffset>("NextCheckAt")
++                    .HasColumnType("timestamp with time zone");
++
++                b.Property<DateTimeOffset>("RequestedAt")
++                    .HasColumnType("timestamp with time zone");
++
++                b.Property<long>("RuleId")
++                    .HasColumnType("bigint");
++
++                b.Property<string>("Status")
++                    .IsRequired()
++                    .HasMaxLength(32)
++                    .HasColumnType("character varying(32)");
++
++                b.Property<long>("UserId")
++                    .HasColumnType("bigint");
++
++                b.HasKey("Id");
++
++                b.HasIndex("GuildId", "UserId")
++                    .IsUnique()
++                    .HasFilter("\"Status\" IN ('Pending', 'Active', 'Removing')");
++
++                b.HasIndex("Status", "NextCheckAt");
++
++                b.ToTable("automod_bans");
++            });
++
++        modelBuilder.Entity("SylvanBot.Application.Features.Automod.AutomodExemptRole", b =>
++            {
++                b.Property<long>("GuildId")
++                    .HasColumnType("bigint");
++
++                b.Property<long>("RoleId")
++                    .HasColumnType("bigint");
++
++                b.HasKey("GuildId", "RoleId");
++
++                b.ToTable("automod_exempt_roles");
++            });
++
++        modelBuilder.Entity("SylvanBot.Application.Features.Automod.AutomodRule", b =>
++            {
++                var id = b.Property<long>("Id")
++                    .ValueGeneratedOnAdd()
++                    .HasColumnType("bigint");
++
++                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
++
++                b.Property<int>("Action")
++                    .HasColumnType("integer");
++
++                b.Property<bool>("Disabled")
++                    .ValueGeneratedOnAdd()
++                    .HasColumnType("boolean")
++                    .HasDefaultValue(false);
++
++                b.Property<long?>("DurationSeconds")
++                    .HasColumnType("bigint");
++
++                b.Property<long>("GuildId")
++                    .HasColumnType("bigint");
++
++                b.Property<int>("MatchType")
++                    .HasColumnType("integer");
++
++                b.Property<string>("Pattern")
++                    .IsRequired()
++                    .HasColumnType("text");
++
++                b.HasKey("Id");
++
++                b.HasIndex("GuildId");
++
++                b.ToTable("automod_rules", t =>
++                    {
++                        t.HasCheckConstraint("CK_automod_rules_action_duration", "(\"Action\" IN (0, 1) AND \"DurationSeconds\" IS NULL) OR (\"Action\" = 2 AND \"DurationSeconds\" IS NOT NULL AND \"DurationSeconds\" BETWEEN 1 AND 2419200) OR (\"Action\" = 3 AND (\"DurationSeconds\" IS NULL OR \"DurationSeconds\" > 0))");
++
++                        t.HasCheckConstraint("CK_automod_rules_match_type", "\"MatchType\" IN (0, 1)");
++                    });
++            });
++
++        modelBuilder.Entity("SylvanBot.Application.Features.Automod.AutomodSettings", b =>
++            {
++                b.Property<long>("GuildId")
++                    .HasColumnType("bigint");
++
++                b.Property<int>("Action")
++                    .HasColumnType("integer");
++
++                b.Property<bool>("Enabled")
++                    .HasColumnType("boolean");
++
++                b.HasKey("GuildId", "Action");
++
++                b.ToTable("automod_settings");
++            });
++
++        modelBuilder.Entity("SylvanBot.Application.Features.Logging.LoggingConfiguration", b =>
++            {
++                b.Property<long>("GuildId")
++                    .HasColumnType("bigint")
++                    .HasColumnName("guild_id");
++
++                b.Property<long?>("DeleteLogChannelId")
++                    .HasColumnType("bigint")
++                    .HasColumnName("delete_log_channel_id");
++
++                b.Property<long?>("EditLogChannelId")
++                    .HasColumnType("bigint")
++                    .HasColumnName("edit_log_channel_id");
++
++                b.Property<bool>("Enabled")
++                    .HasColumnType("boolean")
++                    .HasColumnName("enabled");
++
++                b.Property<TimeSpan>("LegacyEvidenceRetentionPeriod")
++                    .HasColumnType("interval")
++                    .HasColumnName("evidence_retention_period");
++
++                b.Property<long?>("MemberLogChannelId")
++                    .HasColumnType("bigint")
++                    .HasColumnName("member_log_channel_id");
++
++                b.HasKey("GuildId");
++
++                b.ToTable("logging_configurations");
++            });
++
++        modelBuilder.Entity("SylvanBot.Application.Features.Logging.LoggingExcludedChannel", b =>
++            {
++                b.Property<long>("GuildId")
++                    .HasColumnType("bigint")
++                    .HasColumnName("guild_id");
++
++                b.Property<long>("ChannelId")
++                    .HasColumnType("bigint")
++                    .HasColumnName("channel_id");
++
++                b.Property<DateTimeOffset>("ExcludedAtUtc")
++                    .HasColumnType("timestamp with time zone")
++                    .HasColumnName("excluded_at_utc");
++
++                b.HasKey("GuildId", "ChannelId");
++
++                b.ToTable("logging_excluded_channels");
++            });
++
++        modelBuilder.Entity("SylvanBot.Application.Features.MessageCache.CachedMessage", b =>
++            {
++                b.Property<long>("BotId")
++                    .HasColumnType("bigint")
++                    .HasColumnName("bot_id");
++
++                b.Property<long>("GuildId")
++                    .HasColumnType("bigint")
++                    .HasColumnName("guild_id");
++
++                b.Property<long>("MessageId")
++                    .HasColumnType("bigint")
++                    .HasColumnName("message_id");
++
++                b.Property<DateTimeOffset>("CreatedAtUtc")
++                    .HasColumnType("timestamp with time zone")
++                    .HasColumnName("created_at_utc");
++
++                b.Property<DateTimeOffset>("ExpiresAtUtc")
++                    .HasColumnType("timestamp with time zone")
++                    .HasColumnName("expires_at_utc");
++
++                b.Property<string>("SnapshotJson")
++                    .IsRequired()
++                    .HasColumnType("jsonb")
++                    .HasColumnName("snapshot");
++
++                b.HasKey("BotId", "GuildId", "MessageId");
++
++                b.HasIndex("ExpiresAtUtc");
++
++                b.HasIndex("BotId", "GuildId", "ExpiresAtUtc");
++
++                b.ToTable("cached_messages", t =>
++                    {
++                        t.HasCheckConstraint("ck_cached_messages_expiry", "expires_at_utc = created_at_utc + interval '24 hours'");
++                    });
++            });
++
++        modelBuilder.Entity("SylvanBot.Application.Features.Moderation.ImageSpamSettings", b =>
++            {
++                b.Property<long>("GuildId")
++                    .HasColumnType("bigint");
++
++                b.Property<int>("BurstDurationSeconds")
++                    .HasColumnType("integer");
++
++                b.Property<int>("EditWindowSeconds")
++                    .ValueGeneratedOnAdd()
++                    .HasColumnType("integer")
++                    .HasDefaultValue(4);
++
++                b.Property<int>("EditedMessageCount")
++                    .ValueGeneratedOnAdd()
++                    .HasColumnType("integer")
++                    .HasDefaultValue(3);
++
++                b.Property<bool>("IsEnabled")
++                    .HasColumnType("boolean");
++
++                b.Property<int>("RequiredAttachmentCount")
++                    .HasColumnType("integer");
++
++                b.Property<int>("RequiredChannelCount")
++                    .HasColumnType("integer");
++
++                b.HasKey("GuildId");
++
++                b.ToTable("ImageSpamSettings", t =>
++                    {
++                        t.HasCheckConstraint("CK_ImageSpamSettings_BurstDurationSeconds_Positive", "\"BurstDurationSeconds\" > 0");
++
++                        t.HasCheckConstraint("CK_ImageSpamSettings_RequiredAttachmentCount_Positive", "\"RequiredAttachmentCount\" > 0");
++
++                        t.HasCheckConstraint("CK_ImageSpamSettings_RequiredChannelCount_Positive", "\"RequiredChannelCount\" > 0");
++                    });
++            });
++
++        modelBuilder.Entity("SylvanBot.Application.Features.Polls.PollVote", b =>
++            {
++                b.Property<int>("PollId")
++                    .HasColumnType("integer");
++
++                b.Property<long>("UserId")
++                    .HasColumnType("bigint");
++
++                b.Property<int>("Choice")
++                    .HasColumnType("integer");
++
++                b.Property<string>("Comment")
++                    .HasMaxLength(200)
++                    .HasColumnType("character varying(200)");
++
++                b.Property<DateTimeOffset>("VotedAt")
++                    .HasColumnType("timestamp with time zone");
++
++                b.HasKey("PollId", "UserId");
++
++                b.ToTable("poll_votes");
++            });
++
++        modelBuilder.Entity("SylvanBot.Application.Features.Polls.StaffPoll", b =>
++            {
++                var id = b.Property<int>("Id")
++                    .ValueGeneratedOnAdd()
++                    .HasColumnType("integer");
++
++                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
++
++                b.Property<long>("AuthorId")
++                    .HasColumnType("bigint");
++
++                b.Property<long>("ChannelId")
++                    .HasColumnType("bigint");
++
++                b.Property<DateTimeOffset>("CreatedAt")
++                    .HasColumnType("timestamp with time zone");
++
++                b.Property<DateTimeOffset>("EndsAt")
++                    .HasColumnType("timestamp with time zone");
++
++                b.Property<long>("GuildId")
++                    .HasColumnType("bigint");
++
++                b.Property<long>("MessageId")
++                    .HasColumnType("bigint");
++
++                b.Property<string>("Question")
++                    .IsRequired()
++                    .HasMaxLength(1000)
++                    .HasColumnType("character varying(1000)");
++
++                b.Property<int>("Status")
++                    .HasColumnType("integer");
++
++                b.Property<int>("Type")
++                    .HasColumnType("integer");
++
++                b.HasKey("Id");
++
++                b.HasIndex("MessageId")
++                    .IsUnique();
++
++                b.HasIndex("Status");
++
++                b.ToTable("polls");
++            });
++
++        modelBuilder.Entity("SylvanBot.Application.Features.RoleColours.RoleColourOption", b =>
++            {
++                var optionId = b.Property<long>("OptionId")
++                    .ValueGeneratedOnAdd()
++                    .HasColumnType("bigint");
++
++                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(optionId);
++
++                b.Property<DateTimeOffset>("CreatedAtUtc")
++                    .HasColumnType("timestamp with time zone");
++
++                b.Property<long>("DisplayRoleId")
++                    .HasColumnType("bigint");
++
++                b.Property<long>("GuildId")
++                    .HasColumnType("bigint");
++
++                b.Property<long>("SourceRoleId")
++                    .HasColumnType("bigint");
++
++                b.Property<DateTimeOffset>("UpdatedAtUtc")
++                    .HasColumnType("timestamp with time zone");
++
++                b.HasKey("OptionId");
++
++                b.HasIndex("GuildId", "SourceRoleId", "DisplayRoleId")
++                    .IsUnique();
++
++                b.ToTable("RoleColourOptions", t =>
++                    {
++                        t.HasCheckConstraint("CK_RoleColourOptions_DifferentRoles", "\"SourceRoleId\" <> \"DisplayRoleId\"");
++                    });
++            });
++
++        modelBuilder.Entity("SylvanBot.Application.Features.RolePersistence.PendingRole", b =>
++            {
++                b.Property<long>("GuildId")
++                    .HasColumnType("bigint");
++
++                b.Property<long>("UserId")
++                    .HasColumnType("bigint");
++
++                b.Property<long>("RoleId")
++                    .HasColumnType("bigint");
++
++                b.HasKey("GuildId", "UserId", "RoleId");
++
++                b.HasIndex("GuildId", "RoleId");
++
++                b.ToTable("PendingRoles");
++            });
++
++        modelBuilder.Entity("SylvanBot.Application.Features.RolePersistence.PersistentRole", b =>
++            {
++                b.Property<long>("GuildId")
++                    .HasColumnType("bigint");
++
++                b.Property<long>("RoleId")
++                    .HasColumnType("bigint");
++
++                b.HasKey("GuildId", "RoleId");
++
++                b.ToTable("PersistentRoles");
++            });
++
++        modelBuilder.Entity("SylvanBot.Application.Features.RoleReactions.RoleReaction", b =>
++            {
++                b.Property<long>("GuildId")
++                    .HasColumnType("bigint");
++
++                b.Property<long>("MessageId")
++                    .HasColumnType("bigint");
++
++                b.Property<string>("EmojiKey")
++                    .HasMaxLength(256)
++                    .HasColumnType("character varying(256)");
++
++                b.Property<long>("ChannelId")
++                    .HasColumnType("bigint");
++
++                b.Property<string>("EmojiText")
++                    .IsRequired()
++                    .HasMaxLength(256)
++                    .HasColumnType("character varying(256)");
++
++                b.Property<long>("RoleId")
++                    .HasColumnType("bigint");
++
++                b.HasKey("GuildId", "MessageId", "EmojiKey");
++
++                b.ToTable("RoleReactions");
++            });
++
++        modelBuilder.Entity("SylvanBot.Application.Features.Rps.RpsMatch", b =>
++            {
++                b.Property<long>("Id")
++                    .HasColumnType("bigint");
++
++                b.Property<int?>("AllegedPlay")
++                    .HasColumnType("integer");
++
++                b.Property<bool>("CardClosed")
++                    .HasColumnType("boolean");
++
++                b.Property<int>("ChallengerBefore")
++                    .HasColumnType("integer");
++
++                b.Property<long>("ChallengerId")
++                    .HasColumnType("bigint");
++
++                b.Property<int>("ChallengerMove")
++                    .HasColumnType("integer");
++
++                b.Property<string>("ChallengerName")
++                    .IsRequired()
++                    .HasColumnType("text");
++
++                b.Property<int>("Change")
++                    .HasColumnType("integer");
++
++                b.Property<long>("ChannelId")
++                    .HasColumnType("bigint");
++
++                b.Property<DateTimeOffset>("ExpiresAt")
++                    .HasColumnType("timestamp with time zone");
++
++                b.Property<long>("GuildId")
++                    .HasColumnType("bigint");
++
++                b.Property<long?>("MessageId")
++                    .HasColumnType("bigint");
++
++                b.Property<int>("OpeningRating")
++                    .HasColumnType("integer");
++
++                b.Property<int>("OpponentBefore")
++                    .HasColumnType("integer");
++
++                b.Property<long?>("OpponentId")
++                    .HasColumnType("bigint");
++
++                b.Property<int?>("OpponentMove")
++                    .HasColumnType("integer");
++
++                b.Property<string>("OpponentName")
++                    .HasColumnType("text");
++
++                b.Property<int>("Status")
++                    .HasColumnType("integer");
++
++                b.HasKey("Id");
++
++                b.HasIndex("CardClosed", "Status", "ExpiresAt");
++
++                b.HasIndex("GuildId", "ChallengerId", "Status");
++
++                b.ToTable("rps_matches");
++            });
++
++        modelBuilder.Entity("SylvanBot.Application.Features.Rps.RpsPlayer", b =>
++            {
++                b.Property<long>("UserId")
++                    .HasColumnType("bigint");
++
++                b.Property<int>("Games")
++                    .HasColumnType("integer");
++
++                b.Property<int>("Rating")
++                    .HasColumnType("integer");
++
++                b.HasKey("UserId");
++
++                b.ToTable("rps_players");
++            });
++
++        modelBuilder.Entity("SylvanBot.Application.Features.SealHunts.SealDestination", b =>
++            {
++                b.Property<long>("GuildId")
++                    .HasColumnType("bigint")
++                    .HasColumnName("guild_id");
++
++                b.Property<long>("DestinationId")
++                    .HasColumnType("bigint")
++                    .HasColumnName("destination_id");
++
++                b.HasKey("GuildId", "DestinationId")
++                    .HasName("seal_destinations_pkey");
++
++                b.ToTable("seal_destinations");
++            });
++
++        modelBuilder.Entity("SylvanBot.Application.Features.SealHunts.SealHunt", b =>
++            {
++                b.Property<long>("GuildId")
++                    .HasColumnType("bigint")
++                    .HasColumnName("guild_id");
++
++                b.Property<long?>("RoleId")
++                    .HasColumnType("bigint")
++                    .HasColumnName("role_id");
++
++                b.HasKey("GuildId")
++                    .HasName("seal_hunts_pkey");
++
++                b.ToTable("seal_hunts");
++            });
++
++        modelBuilder.Entity("SylvanBot.Application.Features.SylvanMail.SylvanMailConversation", b =>
++            {
++                b.Property<Guid>("Id")
++                    .ValueGeneratedOnAdd()
++                    .HasColumnType("uuid");
++
++                b.Property<bool>("Closed")
++                    .HasColumnType("boolean");
++
++                b.Property<DateTimeOffset?>("ClosesAt")
++                    .HasColumnType("timestamp with time zone");
++
++                b.Property<bool>("CreationStarted")
++                    .HasColumnType("boolean");
++
++                b.Property<long>("ForumId")
++                    .HasColumnType("bigint");
++
++                b.Property<long>("GuildId")
++                    .HasColumnType("bigint");
++
++                b.Property<DateTimeOffset?>("NextRefreshAt")
++                    .HasColumnType("timestamp with time zone");
++
++                b.Property<long?>("NoticeMessageId")
++                    .HasColumnType("bigint");
++
++                b.Property<bool>("NoticeStarted")
++                    .HasColumnType("boolean");
++
++                var number = b.Property<long>("Number")
++                    .ValueGeneratedOnAdd()
++                    .HasColumnType("bigint");
++
++                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(number);
++
++                b.Property<bool>("Retired")
++                    .HasColumnType("boolean");
++
++                b.Property<int?>("Status")
++                    .HasColumnType("integer");
++
++                b.Property<bool>("StatusPending")
++                    .HasColumnType("boolean");
++
++                b.Property<long?>("ThreadId")
++                    .HasColumnType("bigint");
++
++                b.Property<long>("UserId")
++                    .HasColumnType("bigint");
++
++                b.HasKey("Id");
++
++                b.HasIndex("Number")
++                    .IsUnique();
++
++                b.HasIndex("ThreadId")
++                    .IsUnique();
++
++                b.HasIndex("GuildId", "ForumId", "UserId")
++                    .IsUnique()
++                    .HasFilter("NOT \"Retired\"");
++
++                b.ToTable("sylvan_mail_conversations");
++            });
++
++        modelBuilder.Entity("SylvanBot.Application.Features.SylvanMail.SylvanMailDelivery", b =>
++            {
++                b.Property<long>("SourceMessageId")
++                    .HasColumnType("bigint");
++
++                b.Property<int>("Ordinal")
++                    .HasColumnType("integer");
++
++                b.Property<long?>("MessageId")
++                    .HasColumnType("bigint");
++
++                b.HasKey("SourceMessageId", "Ordinal");
++
++                b.ToTable("sylvan_mail_deliveries");
++            });
++
++        modelBuilder.Entity("SylvanBot.Application.Features.SylvanMail.SylvanMailOperation", b =>
++            {
++                b.Property<long>("SourceMessageId")
++                    .HasColumnType("bigint");
++
++                b.Property<long?>("AcknowledgementMessageId")
++                    .HasColumnType("bigint");
++
++                b.Property<bool>("AcknowledgementStarted")
++                    .HasColumnType("boolean");
++
++                b.Property<long>("AuthorId")
++                    .HasColumnType("bigint");
++
++                b.Property<Guid?>("ConversationId")
++                    .HasColumnType("uuid");
++
++                b.Property<DateTimeOffset>("CreatedAt")
++                    .HasColumnType("timestamp with time zone");
++
++                b.Property<long?>("DestinationChannelId")
++                    .HasColumnType("bigint");
++
++                b.Property<string>("Detail")
++                    .IsRequired()
++                    .HasMaxLength(500)
++                    .HasColumnType("character varying(500)");
++
++                b.Property<long>("GuildId")
++                    .HasColumnType("bigint");
++
++                b.Property<long?>("ReceiptMessageId")
++                    .HasColumnType("bigint");
++
++                b.Property<long>("SourceChannelId")
++                    .HasColumnType("bigint");
++
++                b.Property<string>("State")
++                    .IsRequired()
++                    .HasMaxLength(24)
++                    .HasColumnType("character varying(24)");
++
++                b.Property<bool>("ToStaff")
++                    .HasColumnType("boolean");
++
++                b.HasKey("SourceMessageId");
++
++                b.HasIndex("ConversationId");
++
++                b.ToTable("sylvan_mail_operations");
++            });
++
++        modelBuilder.Entity("SylvanBot.Application.Features.SylvanMail.SylvanMailSettings", b =>
++            {
++                b.Property<long>("GuildId")
++                    .HasColumnType("bigint");
++
++                b.Property<int>("CloseAfterHours")
++                    .ValueGeneratedOnAdd()
++                    .HasColumnType("integer")
++                    .HasDefaultValue(24);
++
++                b.Property<long>("ForumId")
++                    .HasColumnType("bigint");
++
++                b.Property<long>("RoleId")
++                    .HasColumnType("bigint");
++
++                b.Property<int>("Slot")
++                    .HasColumnType("integer");
++
++                b.HasKey("GuildId");
++
++                b.HasIndex("ForumId")
++                    .IsUnique();
++
++                b.HasIndex("Slot")
++                    .IsUnique();
++
++                b.ToTable("sylvan_mail_settings", t =>
++                    {
++                        t.HasCheckConstraint("CK_sylvan_mail_single_destination", "\"Slot\" = 1");
++                    });
++            });
++
++        modelBuilder.Entity("SylvanBot.Application.Features.Tickets.Ticket", b =>
++            {
++                var id = b.Property<long>("Id")
++                    .ValueGeneratedOnAdd()
++                    .HasColumnType("bigint");
++
++                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
++
++                b.Property<string>("Action")
++                    .IsRequired()
++                    .HasColumnType("text");
++
++                b.Property<DateTimeOffset?>("AppliedTimeoutUntilUtc")
++                    .HasColumnType("timestamp with time zone");
++
++                b.Property<DateTimeOffset?>("ApprovedAtUtc")
++                    .HasColumnType("timestamp with time zone");
++
++                b.Property<long?>("ApprovedByUserId")
++                    .HasColumnType("bigint");
++
++                b.Property<string>("AuditReason")
++                    .IsRequired()
++                    .HasMaxLength(512)
++                    .HasColumnType("character varying(512)");
++
++                b.Property<string>("Comment")
++                    .IsRequired()
++                    .HasMaxLength(3000)
++                    .HasColumnType("character varying(3000)");
++
++                b.Property<DateTimeOffset>("CreatedAtUtc")
++                    .HasColumnType("timestamp with time zone");
++
++                b.Property<long?>("DurationSeconds")
++                    .HasColumnType("bigint");
++
++                b.Property<DateTimeOffset?>("ExpiresAtUtc")
++                    .HasColumnType("timestamp with time zone");
++
++                b.Property<bool>("ExpirySuspended")
++                    .HasColumnType("boolean");
++
++                b.Property<long>("GuildId")
++                    .HasColumnType("bigint");
++
++                b.Property<bool>("Hidden")
++                    .HasColumnType("boolean");
++
++                b.Property<DateTimeOffset?>("InitialPromptAfterUtc")
++                    .HasColumnType("timestamp with time zone");
++
++                b.Property<long?>("LastAuditId")
++                    .HasColumnType("bigint");
++
++                b.Property<long>("ModeratorUserId")
++                    .HasColumnType("bigint");
++
++                var number = b.Property<long>("Number")
++                    .ValueGeneratedOnAdd()
++                    .HasColumnType("bigint")
++                    .HasDefaultValueSql("nextval('ticket_numbers')");
++
++                NpgsqlPropertyBuilderExtensions.UseSequence(number, "ticket_numbers");
++
++                b.Property<bool>("ReminderExempt")
++                    .HasColumnType("boolean");
++
++                b.Property<long?>("RoleId")
++                    .HasColumnType("bigint");
++
++                b.Property<bool>("SendUncertain")
++                    .HasColumnType("boolean");
++
++                b.Property<long?>("SourceAuditId")
++                    .HasColumnType("bigint");
++
++                b.Property<string>("Status")
++                    .IsRequired()
++                    .HasColumnType("text");
++
++                b.Property<long>("SubjectUserId")
++                    .HasColumnType("bigint");
++
++                b.Property<DateTimeOffset?>("TimeoutCheckAtUtc")
++                    .HasColumnType("timestamp with time zone");
++
++                b.Property<int>("Version")
++                    .IsConcurrencyToken()
++                    .HasColumnType("integer");
++
++                b.HasKey("Id");
++
++                b.HasIndex("GuildId", "Number")
++                    .IsUnique();
++
++                b.HasIndex("GuildId", "SourceAuditId", "Action")
++                    .IsUnique()
++                    .HasFilter("\"SourceAuditId\" IS NOT NULL AND \"RoleId\" IS NULL");
++
++                b.HasIndex("GuildId", "Status", "ExpiresAtUtc");
++
++                b.HasIndex("ModeratorUserId", "CreatedAtUtc", "Id");
++
++                b.HasIndex("GuildId", "SourceAuditId", "Action", "RoleId")
++                    .IsUnique()
++                    .HasFilter("\"SourceAuditId\" IS NOT NULL AND \"RoleId\" IS NOT NULL");
++
++                b.HasIndex("GuildId", "SubjectUserId", "Hidden", "Id");
++
++                b.ToTable("tickets", t =>
++                    {
++                        t.HasCheckConstraint("CK_tickets_approval", "\"ApprovedByUserId\" IS NULL OR \"ApprovedAtUtc\" IS NOT NULL");
++
++                        t.HasCheckConstraint("CK_tickets_audit", "\"SourceAuditId\" IS NULL OR (\"SourceAuditId\" > 0 AND \"LastAuditId\" IS NOT NULL AND \"LastAuditId\" >= \"SourceAuditId\")");
++
++                        t.HasCheckConstraint("CK_tickets_duration", "(\"DurationSeconds\" IS NULL OR \"DurationSeconds\" > 0 OR \"Status\" <> 'Active') AND (\"Action\" <> 'Timeout' OR (\"DurationSeconds\" IS NOT NULL AND \"ExpiresAtUtc\" IS NOT NULL))");
++
++                        t.HasCheckConstraint("CK_tickets_identity", "\"GuildId\" > 0 AND \"SubjectUserId\" > 0 AND \"ModeratorUserId\" > 0");
++
++                        t.HasCheckConstraint("CK_tickets_note_duration", "\"Action\" <> 'Note' OR \"DurationSeconds\" IS NULL");
++
++                        t.HasCheckConstraint("CK_tickets_number", "\"Number\" > 0");
++
++                        t.HasCheckConstraint("CK_tickets_role", "\"Action\" <> 'Role' OR (\"RoleId\" IS NOT NULL AND \"RoleId\" > 0)");
++                    });
++            });
++
++        modelBuilder.Entity("SylvanBot.Application.Features.Tickets.TicketConfiguration", b =>
++            {
++                b.Property<long>("GuildId")
++                    .HasColumnType("bigint");
++
++                b.Property<DateTimeOffset?>("CaptureFromUtc")
++                    .HasColumnType("timestamp with time zone");
++
++                b.Property<long?>("DestinationChannelId")
++                    .HasColumnType("bigint");
++
++                b.Property<bool>("Enabled")
++                    .HasColumnType("boolean");
++
++                b.Property<long?>("LastAuditId")
++                    .HasColumnType("bigint");
++
++                b.Property<DateTimeOffset?>("LastAuditScanAtUtc")
++                    .HasColumnType("timestamp with time zone");
++
++                b.Property<int>("ReminderIntervalSeconds")
++                    .ValueGeneratedOnAdd()
++                    .HasColumnType("integer")
++                    .HasDefaultValue(86400);
++
++                b.Property<long?>("ReviewSummaryChannelId")
++                    .HasColumnType("bigint");
++
++                b.Property<long?>("ReviewSummaryMessageId")
++                    .HasColumnType("bigint");
++
++                b.PrimitiveCollection<long[]>("TrackedRoleIds")
++                    .IsRequired()
++                    .HasColumnType("bigint[]");
++
++                b.HasKey("GuildId");
++
++                b.ToTable("ticket_configurations", t =>
++                    {
++                        t.HasCheckConstraint("CK_ticket_configurations_enabled_channel", "NOT \"Enabled\" OR \"DestinationChannelId\" IS NOT NULL");
++
++                        t.HasCheckConstraint("CK_ticket_configurations_reminder", "\"ReminderIntervalSeconds\" >= 60");
++                    });
++            });
++
++        modelBuilder.Entity("SylvanBot.Application.Features.Tickets.TicketModerator", b =>
++            {
++                b.Property<long>("UserId")
++                    .HasColumnType("bigint");
++
++                b.Property<long?>("ActiveTicketId")
++                    .HasColumnType("bigint");
++
++                b.Property<long?>("ChannelId")
++                    .HasColumnType("bigint");
++
++                b.Property<DateTimeOffset?>("NextDeliveryUtc")
++                    .HasColumnType("timestamp with time zone");
++
++                b.Property<long?>("PromptMessageId")
++                    .HasColumnType("bigint");
++
++                b.Property<int?>("PromptRevision")
++                    .HasColumnType("integer");
++
++                b.Property<int>("Version")
++                    .IsConcurrencyToken()
++                    .HasColumnType("integer");
++
++                b.HasKey("UserId");
++
++                b.ToTable("ticket_moderators");
++            });
++
++        modelBuilder.Entity("SylvanBot.Application.Features.WorkingHours.WorkingHoursPreference", b =>
++            {
++                b.Property<long>("GuildId")
++                    .HasColumnType("bigint");
++
++                b.Property<long>("MemberId")
++                    .HasColumnType("bigint");
++
++                b.Property<bool>("Enabled")
++                    .HasColumnType("boolean");
++
++                b.Property<string>("EndTime")
++                    .HasColumnType("text");
++
++                b.Property<int?>("OffsetMinutes")
++                    .HasColumnType("integer");
++
++                b.Property<string>("StartTime")
++                    .HasColumnType("text");
++
++                b.Property<string>("ZoneId")
++                    .HasColumnType("text");
++
++                b.HasKey("GuildId", "MemberId");
++
++                b.ToTable("working_hours", t =>
++                    {
++                        t.HasCheckConstraint("CK_working_hours_identity", "\"GuildId\" <> 0 AND \"MemberId\" <> 0");
++
++                        t.HasCheckConstraint("CK_working_hours_window", "(\"StartTime\" IS NULL AND \"EndTime\" IS NULL AND \"OffsetMinutes\" IS NULL AND \"ZoneId\" IS NULL AND NOT \"Enabled\") OR (\"StartTime\" IS NOT NULL AND \"EndTime\" IS NOT NULL AND ((\"OffsetMinutes\" IS NOT NULL AND \"OffsetMinutes\" BETWEEN -1439 AND 1439 AND \"ZoneId\" IS NULL) OR (\"OffsetMinutes\" IS NULL AND \"ZoneId\" IS NOT NULL AND length(\"ZoneId\") > 0)))");
++                    });
++            });
++
++        modelBuilder.Entity("SylvanBot.Application.Features.WorkingHours.WorkingHoursSettings", b =>
++            {
++                b.Property<long>("GuildId")
++                    .HasColumnType("bigint");
++
++                b.Property<bool>("Enabled")
++                    .ValueGeneratedOnAdd()
++                    .HasColumnType("boolean")
++                    .HasDefaultValue(false);
++
++                b.Property<long?>("PingRoleId")
++                    .HasColumnType("bigint");
++
++                b.HasKey("GuildId");
++
++                b.ToTable("working_hours_settings", t =>
++                    {
++                        t.HasCheckConstraint("CK_working_hours_settings_enabled", "NOT \"Enabled\" OR \"PingRoleId\" IS NOT NULL");
++
++                        t.HasCheckConstraint("CK_working_hours_settings_identity", "\"GuildId\" <> 0");
++
++                        t.HasCheckConstraint("CK_working_hours_settings_target", "\"PingRoleId\" IS NULL OR (\"PingRoleId\" <> 0 AND \"PingRoleId\" <> \"GuildId\")");
++                    });
++            });
++
++        modelBuilder.Entity("SylvanBot.Application.Features.Polls.PollVote", b =>
++            {
++                b.HasOne("SylvanBot.Application.Features.Polls.StaffPoll", null)
++                    .WithMany("Votes")
++                    .HasForeignKey("PollId")
++                    .OnDelete(DeleteBehavior.Cascade)
++                    .IsRequired();
++            });
++
++        modelBuilder.Entity("SylvanBot.Application.Features.RolePersistence.PendingRole", b =>
++            {
++                b.HasOne("SylvanBot.Application.Features.RolePersistence.PersistentRole", null)
++                    .WithMany()
++                    .HasForeignKey("GuildId", "RoleId")
++                    .OnDelete(DeleteBehavior.Cascade)
++                    .IsRequired();
++            });
++
++        modelBuilder.Entity("SylvanBot.Application.Features.SylvanMail.SylvanMailDelivery", b =>
++            {
++                b.HasOne("SylvanBot.Application.Features.SylvanMail.SylvanMailOperation", null)
++                    .WithMany("Deliveries")
++                    .HasForeignKey("SourceMessageId")
++                    .OnDelete(DeleteBehavior.Cascade)
++                    .IsRequired();
++            });
++
++        modelBuilder.Entity("SylvanBot.Application.Features.SylvanMail.SylvanMailOperation", b =>
++            {
++                b.HasOne("SylvanBot.Application.Features.SylvanMail.SylvanMailConversation", null)
++                    .WithMany()
++                    .HasForeignKey("ConversationId")
++                    .OnDelete(DeleteBehavior.Restrict);
++            });
++
++        modelBuilder.Entity("SylvanBot.Application.Features.Tickets.Ticket", b =>
++            {
++                b.OwnsMany("SylvanBot.Application.Features.Tickets.TicketHistoryEntry", "ModificationHistory", b1 =>
++                    {
++                        b1.Property<long>("TicketId")
++                            .HasColumnType("bigint");
++
++                        b1.Property<int>("Sequence")
++                            .HasColumnType("integer");
++
++                        b1.Property<string>("Action")
++                            .IsRequired()
++                            .HasColumnType("text");
++
++                        b1.Property<string>("Description")
++                            .HasColumnType("text");
++
++                        b1.Property<long?>("DurationSeconds")
++                            .HasColumnType("bigint");
++
++                        b1.Property<string>("HistoricalText")
++                            .HasColumnType("text");
++
++                        b1.Property<long?>("ModeratorId")
++                            .HasColumnType("bigint");
++
++                        b1.Property<DateTimeOffset?>("Timestamp")
++                            .HasColumnType("timestamp with time zone");
++
++                        b1.HasKey("TicketId", "Sequence");
++
++                        b1.ToTable("ticket_history");
++
++                        b1.WithOwner()
++                            .HasForeignKey("TicketId");
++                    });
++
++                b.OwnsOne("SylvanBot.Application.Features.Tickets.TicketOperation", "Pending", b1 =>
++                    {
++                        b1.Property<long>("TicketId")
++                            .HasColumnType("bigint");
++
++                        b1.Property<bool>("Attempted")
++                            .HasColumnType("boolean");
++
++                        b1.Property<DateTimeOffset?>("ExpiryUtc")
++                            .HasColumnType("timestamp with time zone");
++
++                        b1.Property<Guid>("Id")
++                            .HasColumnType("uuid");
++
++                        b1.Property<string>("Kind")
++                            .IsRequired()
++                            .HasColumnType("text");
++
++                        b1.Property<DateTimeOffset?>("NativeExpiryUtc")
++                            .HasColumnType("timestamp with time zone");
++
++                        b1.Property<DateTimeOffset>("RequestedAtUtc")
++                            .HasColumnType("timestamp with time zone");
++
++                        b1.Property<long?>("RequestedBy")
++                            .HasColumnType("bigint");
++
++                        b1.HasKey("TicketId");
++
++                        b1.ToTable("ticket_operations", t =>
++                            {
++                                t.HasCheckConstraint("CK_ticket_operations_command", "(\"Kind\" IN ('RemoveBan', 'RemoveRole') OR (\"Kind\" = 'SetTimeoutExpiry' AND \"ExpiryUtc\" IS NOT NULL)) AND \"Id\" <> '00000000-0000-0000-0000-000000000000'::uuid");
++                            });
++
++                        b1.WithOwner()
++                            .HasForeignKey("TicketId");
++                    });
++
++                b.OwnsMany("SylvanBot.Application.Features.Tickets.TicketPublication", "Publications", b1 =>
++                    {
++                        b1.Property<long>("TicketId")
++                            .HasColumnType("bigint");
++
++                        b1.Property<long>("ChannelId")
++                            .HasColumnType("bigint");
++
++                        b1.Property<long>("MessageId")
++                            .HasColumnType("bigint");
++
++                        b1.Property<bool>("ApprovalReactionCleanupPending")
++                            .HasColumnType("boolean");
++
++                        b1.Property<bool>("Current")
++                            .HasColumnType("boolean");
++
++                        b1.Property<int>("Format")
++                            .HasColumnType("integer");
++
++                        b1.Property<bool>("Removed")
++                            .HasColumnType("boolean");
++
++                        b1.Property<int>("Revision")
++                            .HasColumnType("integer");
++
++                        b1.HasKey("TicketId", "ChannelId", "MessageId");
++
++                        b1.HasIndex("ChannelId", "MessageId");
++
++                        b1.ToTable("ticket_publications");
++
++                        b1.WithOwner()
++                            .HasForeignKey("TicketId");
++                    });
++
++                b.Navigation("ModificationHistory");
++
++                b.Navigation("Pending");
++
++                b.Navigation("Publications");
++            });
++
++        modelBuilder.Entity("SylvanBot.Application.Features.Polls.StaffPoll", b =>
++            {
++                b.Navigation("Votes");
++            });
++
++        modelBuilder.Entity("SylvanBot.Application.Features.SylvanMail.SylvanMailOperation", b =>
++            {
++                b.Navigation("Deliveries");
++            });
++#pragma warning restore 612, 618
++    }
++}
+diff --git a/SylvanBot/Infrastructure/Migrations/20261217001447_AddStaffPolls.cs b/SylvanBot/Infrastructure/Migrations/20261217001447_AddStaffPolls.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..43f83cdd3687fceb9145ceda4cc75f6509d919c9
+--- /dev/null
++++ b/SylvanBot/Infrastructure/Migrations/20261217001447_AddStaffPolls.cs
+@@ -0,0 +1,78 @@
++using System;
++using Microsoft.EntityFrameworkCore.Migrations;
++using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
++
++#nullable disable
++
++namespace SylvanBot.Infrastructure.Migrations;
++
++/// <inheritdoc />
++public partial class _20261217001447_AddStaffPolls : Migration
++{
++    /// <inheritdoc />
++    protected override void Up(MigrationBuilder migrationBuilder)
++    {
++        migrationBuilder.CreateTable(
++            name: "polls",
++            columns: table => new
++            {
++                Id = table.Column<int>(type: "integer", nullable: false)
++                    .Annotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.IdentityByDefaultColumn),
++                GuildId = table.Column<long>(type: "bigint", nullable: false),
++                ChannelId = table.Column<long>(type: "bigint", nullable: false),
++                MessageId = table.Column<long>(type: "bigint", nullable: false),
++                AuthorId = table.Column<long>(type: "bigint", nullable: false),
++                Type = table.Column<int>(type: "integer", nullable: false),
++                Status = table.Column<int>(type: "integer", nullable: false),
++                CreatedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
++                EndsAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
++                Question = table.Column<string>(type: "character varying(1000)", maxLength: 1000, nullable: false)
++            },
++            constraints: table =>
++            {
++                table.PrimaryKey("PK_polls", x => x.Id);
++            });
++
++        migrationBuilder.CreateTable(
++            name: "poll_votes",
++            columns: table => new
++            {
++                PollId = table.Column<int>(type: "integer", nullable: false),
++                UserId = table.Column<long>(type: "bigint", nullable: false),
++                Choice = table.Column<int>(type: "integer", nullable: false),
++                VotedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
++                Comment = table.Column<string>(type: "character varying(200)", maxLength: 200, nullable: true)
++            },
++            constraints: table =>
++            {
++                table.PrimaryKey("PK_poll_votes", x => new { x.PollId, x.UserId });
++                table.ForeignKey(
++                    name: "FK_poll_votes_polls_PollId",
++                    column: x => x.PollId,
++                    principalTable: "polls",
++                    principalColumn: "Id",
++                    onDelete: ReferentialAction.Cascade);
++            });
++
++        migrationBuilder.CreateIndex(
++            name: "IX_polls_MessageId",
++            table: "polls",
++            column: "MessageId",
++            unique: true);
++
++        migrationBuilder.CreateIndex(
++            name: "IX_polls_Status",
++            table: "polls",
++            column: "Status");
++    }
++
++    /// <inheritdoc />
++    protected override void Down(MigrationBuilder migrationBuilder)
++    {
++        migrationBuilder.DropTable(
++            name: "poll_votes");
++
++        migrationBuilder.DropTable(
++            name: "polls");
++    }
++}
+diff --git a/SylvanBot/Infrastructure/Migrations/BotDbContextModelSnapshot.cs b/SylvanBot/Infrastructure/Migrations/BotDbContextModelSnapshot.cs
+index a0107fa233efc9f6763c856b4ee7fb307c910295..b3b6fb72651259589e9e94f633d8379dac46501c 100644
+--- a/SylvanBot/Infrastructure/Migrations/BotDbContextModelSnapshot.cs
++++ b/SylvanBot/Infrastructure/Migrations/BotDbContextModelSnapshot.cs
+@@ -16,7 +16,7 @@ partial class BotDbContextModelSnapshot : ModelSnapshot
+     // If you encounter a merge conflict in the line below, it means you need to
+     // discard one of the migration branches and recreate its migrations on top of
+     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
+-    public override string LastMigrationId => "20261213221545_AddSylvanMailLifecycle";
++    public override string LastMigrationId => "20261217001447_AddStaffPolls";
+ 
+     protected override void BuildModel(ModelBuilder modelBuilder)
+     {
+@@ -407,6 +407,76 @@ partial class BotDbContextModelSnapshot : ModelSnapshot
+                     });
+             });
+ 
++        modelBuilder.Entity("SylvanBot.Application.Features.Polls.PollVote", b =>
++            {
++                b.Property<int>("PollId")
++                    .HasColumnType("integer");
++
++                b.Property<long>("UserId")
++                    .HasColumnType("bigint");
++
++                b.Property<int>("Choice")
++                    .HasColumnType("integer");
++
++                b.Property<string>("Comment")
++                    .HasMaxLength(200)
++                    .HasColumnType("character varying(200)");
++
++                b.Property<DateTimeOffset>("VotedAt")
++                    .HasColumnType("timestamp with time zone");
++
++                b.HasKey("PollId", "UserId");
++
++                b.ToTable("poll_votes");
++            });
++
++        modelBuilder.Entity("SylvanBot.Application.Features.Polls.StaffPoll", b =>
++            {
++                var id = b.Property<int>("Id")
++                    .ValueGeneratedOnAdd()
++                    .HasColumnType("integer");
++
++                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
++
++                b.Property<long>("AuthorId")
++                    .HasColumnType("bigint");
++
++                b.Property<long>("ChannelId")
++                    .HasColumnType("bigint");
++
++                b.Property<DateTimeOffset>("CreatedAt")
++                    .HasColumnType("timestamp with time zone");
++
++                b.Property<DateTimeOffset>("EndsAt")
++                    .HasColumnType("timestamp with time zone");
++
++                b.Property<long>("GuildId")
++                    .HasColumnType("bigint");
++
++                b.Property<long>("MessageId")
++                    .HasColumnType("bigint");
++
++                b.Property<string>("Question")
++                    .IsRequired()
++                    .HasMaxLength(1000)
++                    .HasColumnType("character varying(1000)");
++
++                b.Property<int>("Status")
++                    .HasColumnType("integer");
++
++                b.Property<int>("Type")
++                    .HasColumnType("integer");
++
++                b.HasKey("Id");
++
++                b.HasIndex("MessageId")
++                    .IsUnique();
++
++                b.HasIndex("Status");
++
++                b.ToTable("polls");
++            });
++
+         modelBuilder.Entity("SylvanBot.Application.Features.RoleColours.RoleColourOption", b =>
+             {
+                 var optionId = b.Property<long>("OptionId")
+@@ -1041,6 +1111,15 @@ partial class BotDbContextModelSnapshot : ModelSnapshot
+                     });
+             });
+ 
++        modelBuilder.Entity("SylvanBot.Application.Features.Polls.PollVote", b =>
++            {
++                b.HasOne("SylvanBot.Application.Features.Polls.StaffPoll", null)
++                    .WithMany("Votes")
++                    .HasForeignKey("PollId")
++                    .OnDelete(DeleteBehavior.Cascade)
++                    .IsRequired();
++            });
++
+         modelBuilder.Entity("SylvanBot.Application.Features.RolePersistence.PendingRole", b =>
+             {
+                 b.HasOne("SylvanBot.Application.Features.RolePersistence.PersistentRole", null)
+@@ -1185,6 +1264,11 @@ partial class BotDbContextModelSnapshot : ModelSnapshot
+                 b.Navigation("Publications");
+             });
+ 
++        modelBuilder.Entity("SylvanBot.Application.Features.Polls.StaffPoll", b =>
++            {
++                b.Navigation("Votes");
++            });
++
+         modelBuilder.Entity("SylvanBot.Application.Features.SylvanMail.SylvanMailOperation", b =>
+             {
+                 b.Navigation("Deliveries");
+diff --git a/SylvanBot/Interactions/InteractionDiagnostics.cs b/SylvanBot/Interactions/InteractionDiagnostics.cs
+index 4bab4479c3d7541f55149b52928561226428523e..d6f769cce0c2c2bb4844dff30967d340e60837e6 100644
+--- a/SylvanBot/Interactions/InteractionDiagnostics.cs
++++ b/SylvanBot/Interactions/InteractionDiagnostics.cs
+@@ -84,6 +84,9 @@ public sealed class InteractionDiagnostics(ILogger logger)
+             SocketSlashCommand slashCommand => GetSlashCommandName(slashCommand),
+             SocketUserCommand userCommand => userCommand.Data.Name,
+             SocketMessageCommand messageCommand => messageCommand.Data.Name,
++            // Poll routes contain the choice. Never log it alongside the voter.
++            SocketMessageComponent component when component.Data.CustomId.StartsWith("poll:", StringComparison.Ordinal) => "poll",
++            SocketModal modal when modal.Data.CustomId.StartsWith("poll:", StringComparison.Ordinal) => "poll",
+             SocketMessageComponent component => component.Data.CustomId,
+             SocketModal modal => modal.Data.CustomId,
+             _ => interaction.Type.ToString(),
+diff --git a/tests/SylvanBot.Tests/Features/Polls/PollTests.cs b/tests/SylvanBot.Tests/Features/Polls/PollTests.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..c09336807add0b8cf69a48ad1fbe7fa387e6e387
+--- /dev/null
++++ b/tests/SylvanBot.Tests/Features/Polls/PollTests.cs
+@@ -0,0 +1,51 @@
++using SylvanBot.Application.Features.Polls;
++using SylvanBot.Features.Polls;
++
++namespace SylvanBot.Tests.Features.Polls;
++
++public sealed class PollTests
++{
++    private static readonly DateTimeOffset Deadline = DateTimeOffset.UnixEpoch.AddDays(1);
++
++    [Test]
++    public void RecastingUpdatesOneVoteAndAnEmptyCommentClearsIt()
++    {
++        StaffPoll poll = new StaffPoll { Question = "Tea?", Type = PollType.PublicWithComments, EndsAt = Deadline };
++        poll.CastVote(1, PollChoice.Yea, "Yes", Deadline.AddMinutes(-3));
++        poll.CastVote(1, PollChoice.Yea, "**Yes**\r\n<@2>", Deadline.AddMinutes(-2));
++
++        PollVote vote = poll.Votes.Single();
++        vote.Comment.ShouldBe("**Yes** <@2>");
++        vote.VotedAt.ShouldBe(Deadline.AddMinutes(-2));
++
++        poll.CastVote(1, PollChoice.Abstain, string.Empty, Deadline.AddMinutes(-1));
++
++        poll.Votes.Single().ShouldBeSameAs(vote);
++        vote.Choice.ShouldBe(PollChoice.Abstain);
++        vote.Comment.ShouldBeNull();
++        vote.VotedAt.ShouldBe(Deadline.AddMinutes(-1));
++    }
++
++    [Test]
++    public void ACommentSubmittedAtTheDeadlineCannotChangeTheVoteEvenBeforeMaintenanceRuns()
++    {
++        StaffPoll poll = new StaffPoll { Question = "Tea?", Type = PollType.PublicWithComments, EndsAt = Deadline };
++        poll.CastVote(1, PollChoice.Yea, "Yes", Deadline.AddSeconds(-1));
++
++        Should.Throw<BotCommandException>(() => poll.CastVote(1, PollChoice.Nay, "No", Deadline));
++
++        poll.Votes.Single().Choice.ShouldBe(PollChoice.Yea);
++    }
++
++    [Test]
++    public void AnonymousResultsDoNotIdentifyParticipantsEvenForAUnanimousVote()
++    {
++        StaffPoll poll = new StaffPoll { Id = 42, Question = "Tea?", Type = PollType.Anonymous, EndsAt = Deadline };
++        poll.CastVote(123456789, PollChoice.Yea, default, Deadline.AddMinutes(-1));
++
++        var result = PollPresentation.ClosingAnnouncement(poll);
++
++        result.ShouldNotContain("123456789");
++        result.ShouldContain("✅: 1");
++    }
++}

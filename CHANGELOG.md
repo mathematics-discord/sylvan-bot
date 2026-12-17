@@ -2,6 +2,10 @@
 
 Release notes are curated by hand with [Changie](https://changie.dev/).
 
+# v1.5.0 - 2026-12-17
+## Moderation
+### Added
+- <@&1522665207225127034> and above can now create polls with `/poll`. Choose between public voting, public voting with optional comments, and anonymous voting, with durations ranging from 12 hours to 5 days. Anyone who can see the poll can vote YEA, NAY, or ABSTAIN and change their vote until the poll closes. Sylvan announces the final results and pings voters unless the poll was anonymous.
 # v1.4.11 - 2026-12-15
 ## Internal
 ### Changed

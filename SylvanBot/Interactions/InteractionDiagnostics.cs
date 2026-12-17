@@ -84,6 +84,9 @@ public sealed class InteractionDiagnostics(ILogger logger)
             SocketSlashCommand slashCommand => GetSlashCommandName(slashCommand),
             SocketUserCommand userCommand => userCommand.Data.Name,
             SocketMessageCommand messageCommand => messageCommand.Data.Name,
+            // Poll routes contain the choice. Never log it alongside the voter.
+            SocketMessageComponent component when component.Data.CustomId.StartsWith("poll:", StringComparison.Ordinal) => "poll",
+            SocketModal modal when modal.Data.CustomId.StartsWith("poll:", StringComparison.Ordinal) => "poll",
             SocketMessageComponent component => component.Data.CustomId,
             SocketModal modal => modal.Data.CustomId,
             _ => interaction.Type.ToString(),
