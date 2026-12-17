@@ -62,3 +62,8 @@ configuration, failure behaviour and telemetry.
 See [CHANGELOG.md](CHANGELOG.md) for release history. Changie fragments describe user-visible changes; use the
 `Internal` component for maintenance. Internal entries appear in the full changelog and are linked from Discord
 announcements rather than listed as user-facing changes.
+
+## Dictionary
+
+`/dict` sends the search term to [FreeDictionaryAPI.com](https://freedictionaryapi.com/) and shows definitions from
+[Wiktionary](https://en.wiktionary.org/) under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
