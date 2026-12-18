@@ -1,5 +1,6 @@
 using SylvanBot.Application.Features.SylvanMail;
 using SylvanBot.Features.Announcements;
+using SylvanBot.Features.Crabs;
 using SylvanBot.Features.RoleReactions;
 using SylvanBot.Interactions;
 
@@ -13,11 +14,23 @@ public sealed partial class ConfigModule(
     SylvanMailConfiguration workflow,
     RoleReactionConfiguration roleReactions,
     AnnouncementRuntime announcements,
+    CrabLeaderboard crabs,
     IHostApplicationLifetime lifetime,
     SylvanBot.Features.Tickets.TicketCoordinator ticketCoordinator,
     SylvanBot.Features.Tickets.TicketWorker ticketWorker
 ) : SlashCommandBase
 {
+    [SlashCommand("crabs2", "Set the channel for the crab leaderboard")]
+    public async Task CrabsAsync([ChannelTypes(ChannelType.Text)] ITextChannel channel)
+    {
+        if (channel.GuildId != Context.Guild.Id)
+            throw new BotCommandException("Choose a text channel from this server.");
+
+        await DeferAsync(ephemeral: true);
+        await crabs.ConfigureAsync(channel, lifetime.ApplicationStopping);
+        await FollowupAsync($"Crab leaderboard configured in <#{channel.Id}>.", ephemeral: true);
+    }
+
     [SlashCommand("sylvanmail", "Configure the private ModMail forum, notification role and closing delay")]
     public async Task SylvanMailAsync(
         [Summary("enable", "The private forum for ModMail")] [ChannelTypes(ChannelType.Forum)]

@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using SylvanBot.Application.Features.Activity;
 using SylvanBot.Application.Features.Announcements;
 using SylvanBot.Application.Features.Automod;
+using SylvanBot.Application.Features.Crabs;
 using SylvanBot.Application.Features.Logging;
 using SylvanBot.Application.Features.MessageCache;
 using SylvanBot.Application.Features.Moderation;
@@ -36,6 +37,9 @@ public sealed class BotDbContext(DbContextOptions<BotDbContext> options) : DbCon
     public DbSet<AutomodRule> AutomodRules => Set<AutomodRule>();
 
     public DbSet<AutomodExemptRole> AutomodExemptRoles => Set<AutomodExemptRole>();
+
+    public DbSet<CrabPlayer> CrabPlayers => Set<CrabPlayer>();
+    public DbSet<CrabSettings> CrabSettings => Set<CrabSettings>();
 
     public DbSet<TicketConfiguration> TicketConfigurations => Set<TicketConfiguration>();
 

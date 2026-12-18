@@ -54,6 +54,9 @@ public sealed class AnnouncementRuntime(DiscordSocketClient client, IDbContextFa
         try
         {
             await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
+            if (await db.CrabSettings.AnyAsync(board => board.ChannelId == channel.Id, ct))
+                throw new BotCommandException("Choose a different channel. The crab leaderboard already occupies the last message here.");
+
             AnnouncementSettings? settings = await db.AnnouncementSettings.FindAsync([guild.Id], ct);
 
             if (settings is null)

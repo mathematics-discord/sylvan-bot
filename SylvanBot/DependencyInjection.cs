@@ -1,6 +1,7 @@
 ﻿using System.Diagnostics.CodeAnalysis;
 using Microsoft.EntityFrameworkCore;
 using StackExchange.Redis;
+using SylvanBot.Application.Features.Crabs;
 using SylvanBot.Application.Features.MessageCache;
 using SylvanBot.Application.Features.Polls;
 using SylvanBot.Application.Features.Rps;
@@ -9,6 +10,7 @@ using SylvanBot.Application.Infrastructure.Data;
 using SylvanBot.Features.Activity;
 using SylvanBot.Features.Announcements;
 using SylvanBot.Features.Automod;
+using SylvanBot.Features.Crabs;
 using SylvanBot.Features.EmojiYoink;
 using SylvanBot.Features.Logging;
 using SylvanBot.Features.MessageCache;
@@ -84,6 +86,11 @@ public static class DependencyInjection
             services.AddSingleton<PollService>();
             services.AddSingleton<PollRuntime>();
             services.AddHostedService(sp => sp.GetRequiredService<PollRuntime>());
+
+            services.AddSingleton<CrabGame>();
+            services.AddSingleton<CrabLeaderboard>();
+            services.AddSingleton<IDiscordGatewayHandler>(sp => sp.GetRequiredService<CrabLeaderboard>());
+            services.AddHostedService(sp => sp.GetRequiredService<CrabLeaderboard>());
 
             services.AddSingleton<RpsGames>();
             services.AddHostedService<RpsExpiryWorker>();

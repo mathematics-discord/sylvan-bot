@@ -16,7 +16,7 @@ partial class BotDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261217001447_AddStaffPolls";
+    public override string LastMigrationId => "20261218005137_AddCrabs";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -277,6 +277,41 @@ partial class BotDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("GuildId", "Action");
 
                 b.ToTable("automod_settings");
+            });
+
+        modelBuilder.Entity("SylvanBot.Application.Features.Crabs.CrabPlayer", b =>
+            {
+                b.Property<long>("GuildId")
+                    .HasColumnType("bigint");
+
+                b.Property<long>("UserId")
+                    .HasColumnType("bigint");
+
+                b.Property<DateTimeOffset>("LastInvokedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<int>("PersonalBest")
+                    .HasColumnType("integer");
+
+                b.HasKey("GuildId", "UserId");
+
+                b.ToTable("crab_players");
+            });
+
+        modelBuilder.Entity("SylvanBot.Application.Features.Crabs.CrabSettings", b =>
+            {
+                b.Property<long>("GuildId")
+                    .HasColumnType("bigint");
+
+                b.Property<long>("ChannelId")
+                    .HasColumnType("bigint");
+
+                b.Property<long>("MessageId")
+                    .HasColumnType("bigint");
+
+                b.HasKey("GuildId");
+
+                b.ToTable("crab_settings");
             });
 
         modelBuilder.Entity("SylvanBot.Application.Features.Logging.LoggingConfiguration", b =>

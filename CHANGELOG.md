@@ -2,6 +2,10 @@
 
 Release notes are curated by hand with [Changie](https://changie.dev/).
 
+# v1.6.1 - 2026-12-18
+## General
+### Added
+- We (ratgirl) am pleased to confirm that we have secured a contract with a paramilitary NGO (known as CRABS) which conducts covert Discord operations. Members may now use `/crab2` once every 6/7 minutes to request the aid of CRAB agents. We (ratgirl) didn't read the contract so we don't know what they actually _do_. Anyway, the leaderboard recognises the twenty members who have received the most CRABs in a single call. Where two or more members have received the same number of CRABs, we will recount them to two decimal places. We (ratgirl) are grateful to <@233993116418441216> for raising this suggestion and for arranging the CRABS contract. Blame her.
 # v1.6.0 - 2026-12-17
 ## General
 ### Added
