@@ -2,6 +2,11 @@ name: Deploy Sylvan Bot to VPS
 
 on:
   workflow_dispatch:
+    inputs:
+      deploy_image:
+        description: Deploy latest master image without a version change or Discord announcement
+        type: boolean
+        default: false
   push:
     branches: [master]
 
@@ -15,7 +20,7 @@ concurrency:
 
 jobs:
   configure-production:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && !inputs.deploy_image
     uses: ./.github/workflows/deploy-stack.yml
     secrets: inherit
     with:
@@ -24,22 +29,29 @@ jobs:
       config_only: true
 
   release:
-    if: github.event_name == 'push'
+    if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || inputs.deploy_image)
     runs-on: ubuntu-latest
     outputs:
       has_release: ${{ steps.detect.outputs.has_release }}
       version: ${{ steps.detect.outputs.version }}
       image_tag: ${{ steps.detect.outputs.image_tag }}
-      source_sha: ${{ steps.detect.outputs.source_sha }}
+      source_sha: ${{ steps.manual.outputs.source_sha || steps.detect.outputs.source_sha }}
       before_sha: ${{ steps.detect.outputs.before_sha }}
     steps:
+      - name: Select dispatched master commit
+        if: github.event_name == 'workflow_dispatch'
+        id: manual
+        run: echo "source_sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+
       - name: Check out pushed commit and history
+        if: github.event_name == 'push'
         uses: actions/checkout@v4
         with:
           ref: ${{ github.event.after }}
           fetch-depth: 0
 
       - name: Detect committed release batch
+        if: github.event_name == 'push'
         id: detect
         env:
           RELEASE_BEFORE: ${{ github.event.before }}
@@ -48,7 +60,7 @@ jobs:
 
   scan-release:
     needs: release
-    if: needs.release.outputs.has_release == 'true'
+    if: inputs.deploy_image || needs.release.outputs.has_release == 'true'
     permissions:
       contents: read
       security-events: write
@@ -66,7 +78,7 @@ jobs:
       contents: read
       packages: write
     steps:
-      - name: Check out release commit
+      - name: Check out selected commit
         uses: actions/checkout@v4
         with:
           ref: ${{ needs.release.outputs.source_sha }}
@@ -91,7 +103,7 @@ jobs:
           push: true
           tags: |
             ghcr.io/${{ github.repository }}:sha-${{ needs.release.outputs.source_sha }}
-            ghcr.io/${{ github.repository }}:${{ needs.release.outputs.image_tag }}
+            ${{ needs.release.outputs.image_tag && format('ghcr.io/{0}:{1}', github.repository, needs.release.outputs.image_tag) || '' }}
             ghcr.io/${{ github.repository }}:master
 
   deploy-production:
@@ -106,7 +118,7 @@ jobs:
 
   announce-release:
     if: >-
-      !cancelled() && needs.release.result == 'success' &&
+      !cancelled() && github.event_name == 'push' && needs.release.result == 'success' &&
       needs.deploy-production.result == 'success' &&
       needs.deploy-production.outputs.completed == 'true'
     needs:
