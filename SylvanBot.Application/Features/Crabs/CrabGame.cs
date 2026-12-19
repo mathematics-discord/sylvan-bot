@@ -13,9 +13,10 @@ public sealed class CrabGame(IDbContextFactory<BotDbContext> contexts, TimeProvi
     private static readonly double ContinueProbability = Math.Pow(Odds, -1.0 / FirstMessageLimit);
     private readonly SemaphoreSlim _calls = new SemaphoreSlim(1, 1);
 
-    public async Task<int> CallAsync(ulong guildId, ulong userId, CancellationToken ct)
+    public async Task<CrabCall> CallAsync(ulong guildId, ulong userId, CancellationToken ct)
     {
         await _calls.WaitAsync(ct);
+
         try
         {
             await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
@@ -28,12 +29,16 @@ public sealed class CrabGame(IDbContextFactory<BotDbContext> contexts, TimeProvi
             }
 
             var count = 1;
+
             while (Random.Shared.NextDouble() < ContinueProbability)
                 count++;
 
-            player.Record(count, clock.GetUtcNow());
-            await db.SaveChangesAsync(ct);
-            return count;
+            CrabCall call = player.Record(count, clock.GetUtcNow());
+
+            if (call is int)
+                await db.SaveChangesAsync(ct);
+
+            return call;
         }
         finally
         {

@@ -2,6 +2,17 @@
 
 Release notes are curated by hand with [Changie](https://changie.dev/).
 
+# v1.6.2 - 2026-12-19
+
+## General
+
+### Changed
+
+- If you call upon the crabs too soon, `/crab2` now tells you how long you have to wait.
+
+### Fixed
+
+- [Issue #74](<https://github.com/mathematics-discord/sylvan-bot/issues/74>) (Crabs2 countdown) closed
 # v1.6.1 - 2026-12-18
 ## General
 ### Added

@@ -12,7 +12,13 @@ public sealed class CrabModule(CrabGame game, CrabLeaderboard leaderboard, IHost
     public async Task CallAsync()
     {
         var guildId = Context.Guild.Id;
-        var count = await game.CallAsync(guildId, Context.User.Id, lifetime.ApplicationStopping);
+        CrabCall call = await game.CallAsync(guildId, Context.User.Id, lifetime.ApplicationStopping);
+
+        var count = call switch
+        {
+            int crabs => crabs,
+            DateTimeOffset retryAt => throw new BotCommandException(CrabPresentation.Cooldown(retryAt)),
+        };
 
         try
         {

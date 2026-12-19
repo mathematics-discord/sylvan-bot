@@ -12,12 +12,15 @@ public sealed class CrabPlayer
     public DateTimeOffset LastInvokedAt { get; private set; }
     public int PersonalBest { get; private set; }
 
-    public void Record(int count, DateTimeOffset now)
+    public CrabCall Record(int count, DateTimeOffset now)
     {
-        if (now < LastInvokedAt.AddSeconds(390))
-            throw new BotCommandException("You can only call upon the crabs once every 6/7 minutes.");
+        DateTimeOffset retryAt = LastInvokedAt.AddSeconds(390);
+
+        if (now < retryAt)
+            return retryAt;
 
         LastInvokedAt = now;
         PersonalBest = Math.Max(PersonalBest, count);
+        return count;
     }
 }

@@ -9,6 +9,13 @@ internal static class CrabPresentation
     internal const string Call = "You have called upon the crabs.";
     internal const string Heading = "### 🦀 Crab Leaderboard";
 
+    internal static string Cooldown(DateTimeOffset retryAt)
+    {
+        // Discord timestamps have whole-second precision. Never advertise an early retry.
+        var timestamp = (long)Math.Ceiling((retryAt - DateTimeOffset.UnixEpoch).TotalSeconds);
+        return $"You can call upon the crabs again <t:{timestamp}:R>.";
+    }
+
     internal static IEnumerable<string> Messages(int count)
     {
         var first = Math.Min(count, CrabGame.FirstMessageLimit);

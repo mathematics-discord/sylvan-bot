@@ -10,13 +10,26 @@ public sealed class CrabTests
     {
         CrabPlayer player = new CrabPlayer();
         DateTimeOffset start = DateTimeOffset.UnixEpoch;
-        player.Record(42, start);
+        DateTimeOffset retryAt = start.AddSeconds(390);
+        player.Record(42, start).Value.ShouldBe(42);
 
-        Should.Throw<BotCommandException>(() => player.Record(500, start.AddMinutes(6)));
-        player.Record(3, start.AddSeconds(390));
-
+        player.Record(500, start.AddMinutes(6)).Value.ShouldBe(retryAt);
+        player.Record(500, retryAt.AddTicks(-1)).Value.ShouldBe(retryAt);
+        player.LastInvokedAt.ShouldBe(start);
         player.PersonalBest.ShouldBe(42);
-        player.LastInvokedAt.ShouldBe(start.AddSeconds(390));
+
+        player.Record(3, retryAt).Value.ShouldBe(3);
+        player.PersonalBest.ShouldBe(42);
+        player.LastInvokedAt.ShouldBe(retryAt);
+    }
+
+    [TestCase(0, 390)]
+    [TestCase(1, 391)]
+    public void CooldownShowsTheFirstAvailableWholeSecond(int milliseconds, int timestamp)
+    {
+        DateTimeOffset retryAt = DateTimeOffset.UnixEpoch.AddSeconds(390).AddMilliseconds(milliseconds);
+
+        CrabPresentation.Cooldown(retryAt).ShouldBe($"You can call upon the crabs again <t:{timestamp}:R>.");
     }
 
     [TestCase(67, 1)]
