@@ -38,7 +38,7 @@ public sealed class AutomodMatcher
     {
         ArgumentNullException.ThrowIfNull(text);
         Optional<AutomodRule> selected = default;
-        var earliestPosition = int.MaxValue;
+        (int Priority, int Position, long RuleId) selectedKey = default;
         var matchLength = 0;
         ImmutableArray<long>.Builder timedOutRuleIds = ImmutableArray.CreateBuilder<long>();
 
@@ -57,23 +57,33 @@ public sealed class AutomodMatcher
                 continue;
             }
 
-            var precedesSelected = match.Success
-                                   && (match.Index < earliestPosition
-                                       || (match.Index == earliestPosition && (!selected.HasValue || rule.Id < selected.Value.Id)));
+            if (!match.Success)
+                continue;
 
-            if (precedesSelected)
-            {
-                selected = rule;
-                earliestPosition = match.Index;
-                matchLength = match.Length;
-            }
+            (int Priority, int Position, long RuleId) key = (Priority(rule.Action), match.Index, rule.Id);
+
+            if (selected.HasValue && key.CompareTo(selectedKey) >= 0)
+                continue;
+
+            selected = rule;
+            selectedKey = key;
+            matchLength = match.Length;
         }
 
         Optional<AutomodMatch> winner = selected.HasValue
-            ? new AutomodMatch(selected.Value, FormatReason(text, selected.Value.Id, earliestPosition, matchLength))
+            ? new AutomodMatch(selected.Value, FormatReason(text, selected.Value.Id, selectedKey.Position, matchLength))
             : default(Optional<AutomodMatch>);
 
         return new AutomodMatchResult(winner, timedOutRuleIds.ToImmutable());
+
+        static int Priority(AutomodAction action) => action switch
+        {
+            AutomodAction.Ban => 1,
+            AutomodAction.Mute => 2,
+            AutomodAction.Delete => 3,
+            AutomodAction.Note => 4,
+            _ => int.MaxValue,
+        };
     }
 
     internal static Regex CreateRegex(string pattern, AutomodMatchType matchType)

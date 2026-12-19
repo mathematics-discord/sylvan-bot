@@ -33,8 +33,27 @@ public sealed class AutomodMatcherTests
         matcher.Match("axb").Match.HasValue.ShouldBeFalse();
     }
 
+    [TestCase("note", AutomodAction.Note)]
+    [TestCase("note delete", AutomodAction.Delete)]
+    [TestCase("note delete mute", AutomodAction.Mute)]
+    [TestCase("note delete mute ban", AutomodAction.Ban)]
+    public void Match_MixedActions_PrioritisesActionOverPositionAndId(string text, AutomodAction expected)
+    {
+        // Arrange
+        AutomodMatcher matcher = new AutomodMatcher(
+        [
+            new AutomodRule { Id = 1, Pattern = "note", Action = AutomodAction.Note },
+            new AutomodRule { Id = 2, Pattern = "delete", Action = AutomodAction.Delete },
+            new AutomodRule { Id = 3, Pattern = "mute", Action = AutomodAction.Mute, DurationSeconds = 600 },
+            new AutomodRule { Id = 4, Pattern = "ban", Action = AutomodAction.Ban },
+        ]);
+
+        // Act / Assert
+        matcher.Match(text).Match.Value.Rule.Action.ShouldBe(expected);
+    }
+
     [Test]
-    public void Match_MultipleRules_SelectsEarliestPositionThenLowestId()
+    public void Match_SameAction_SelectsEarliestPositionThenLowestId()
     {
         // Arrange
         AutomodMatcher matcher = new AutomodMatcher(
@@ -125,6 +144,36 @@ public sealed class AutomodMatcherTests
     }
 
     [Test]
+    public void Match_LaterTemporaryBan_KeepsWinningRuleAndCentresExcerptOnItsMatch()
+    {
+        // Arrange
+        AutomodMatcher matcher = new AutomodMatcher(
+        [
+            new AutomodRule { Id = 1, Pattern = "mute", Action = AutomodAction.Mute, DurationSeconds = 600 },
+            new AutomodRule
+            {
+                Id = 9,
+                Pattern = @"ban-\d+",
+                MatchType = AutomodMatchType.Regex,
+                Action = AutomodAction.Ban,
+                DurationSeconds = 60
+            },
+        ]);
+
+        var text = "mute " + new string('x', 600) + "BAN-1234" + new string('y', 600);
+
+        // Act
+        AutomodMatch match = matcher.Match(text).Match.Value;
+
+        // Assert
+        match.Rule.Id.ShouldBe(9);
+        match.Rule.Action.ShouldBe(AutomodAction.Ban);
+        match.Rule.DurationSeconds.ShouldBe(60);
+        var excerpt = new string('x', 188) + "BAN-1234" + new string('y', 188);
+        match.Reason.ShouldBe($"Automatic action: message matches pattern 9\n`...{excerpt}...`");
+    }
+
+    [Test]
     public void Match_BacktickHeavyMessage_KeepsReasonBoundedAndCodeDelimited()
     {
         // Arrange
@@ -147,8 +196,16 @@ public sealed class AutomodMatcherTests
         // Arrange
         AutomodMatcher matcher = new AutomodMatcher(
         [
-            new AutomodRule { Id = 1, Pattern = "^(a+)+$", MatchType = AutomodMatchType.Regex },
-            new AutomodRule { Id = 2, Pattern = "a", MatchType = AutomodMatchType.Regex },
+            new AutomodRule { Id = 1, Pattern = "^(a+)+$", MatchType = AutomodMatchType.Regex, Action = AutomodAction.Ban },
+            new AutomodRule
+            {
+                Id = 3,
+                Pattern = "a",
+                MatchType = AutomodMatchType.Regex,
+                Action = AutomodAction.Mute,
+                DurationSeconds = 60
+            },
+            new AutomodRule { Id = 2, Pattern = "a", MatchType = AutomodMatchType.Regex, Action = AutomodAction.Delete },
         ]);
 
         var text = new string('a', 50000) + "!";
@@ -157,7 +214,7 @@ public sealed class AutomodMatcherTests
         AutomodMatchResult result = matcher.Match(text);
 
         // Assert
-        result.Match.Value.Rule.Id.ShouldBe(2);
+        result.Match.Value.Rule.Id.ShouldBe(3);
         result.TimedOutRuleIds.ShouldBe(new long[] { 1 });
     }
 }

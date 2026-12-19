@@ -3,24 +3,26 @@ title: Automod
 description: Match message text against rules and apply automatic moderation.
 ---
 
-Automod checks members? new messages and content edits against the server?s rules. It ignores bots, webhooks and empty text. It checks message text,
-including in threads; it does not inspect the contents of attachments.
+Automod checks new messages and content edits against the server's rules, including in threads. It ignores bots, webhooks, and empty text.
+It does not inspect the contents of attachments.
 
 ## How matching works
 
-Plain patterns match whole words or phrases, ignoring case. Backtick-delimited patterns are regexes, also ignoring case. Among active rules whose
-actions are switched on, the match appearing earliest in the message wins. Ties go to the lowest rule ID. Editing creates a new ID, so it can change
-which rule wins a tie.
+Plain patterns match whole words or phrases, ignoring case. Backtick-delimited patterns are regexes, also ignoring case. Automod skips disabled
+rules and rules whose action is switched off. If a regex takes too long, Automod skips it for that message and continues checking other rules.
 
-| Action | What happens                                                                                   |
-|--------|------------------------------------------------------------------------------------------------|
-| Delete | Attempts to delete the message.                                                                |
-| Mute   | Attempts to delete the message and time out its author. An existing longer timeout is kept.    |
-| Ban    | Attempts to delete the message and ban its author, permanently or for the configured duration. |
-| Note   | The rule is saved, but no action is executed yet.                                              |
+When several rules match, Automod selects one rule. Actions take priority in the following order, from highest to lowest.
 
-A selected Note rule can therefore prevent another matching rule from taking action. Disabled actions are excluded from matching. A regex that takes
-too long is skipped for that message; other rules can still match.
+1. **Ban** attempts to ban the author permanently or for the rule's duration.
+2. **Mute** attempts to time out the author for the rule's duration. An existing longer timeout is kept.
+3. **Delete** only attempts to delete the message.
+4. **Note** takes no action and leaves the message in place.
+
+Even a temporary Ban wins over a Mute that matches earlier in the message. Among rules with the winning action, the earliest match wins.
+If those matches start at the same position, the lowest rule ID wins. Editing a rule gives it a new ID, which can change the outcome of a tie.
+
+For Ban, Mute, or Delete, Automod first makes one attempt to delete the message. If the message is already gone, that counts as success.
+If deletion fails, Automod still attempts the selected ban or timeout. It never falls back to another rule.
 
 ## Exemptions and settings
 
@@ -49,5 +51,4 @@ unban can supersede it; missing or unreadable audit history can delay removal or
 not a guarantee that the member has already been unbanned.
 
 Editing or disabling a rule leaves recorded bans and their expiry handling in effect, as does switching off Ban. Messages received while Sylvan is
-offline are not replayed for moderation. Discord actions can fail independently: a failed deletion does not prevent an attempted timeout or ban. Ask
-staff to review an unresolved outcome.
+offline are not replayed for moderation. Ask staff to review an unresolved outcome.

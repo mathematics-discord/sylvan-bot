@@ -108,6 +108,22 @@ public sealed class AutomodConfigurationTests
     }
 
     [Test]
+    public void Match_DisabledBan_SelectsMuteOverEarlierDelete()
+    {
+        // Arrange
+        AutomodRule ban = new AutomodRule { Id = 1, Pattern = "ban", Action = AutomodAction.Ban };
+        AutomodRule deletion = new AutomodRule { Id = 2, Pattern = "delete", Action = AutomodAction.Delete };
+        AutomodRule mute = new AutomodRule { Id = 3, Pattern = "mute", Action = AutomodAction.Mute, DurationSeconds = 60 };
+        AutomodConfiguration configuration = new AutomodConfiguration([ban, deletion, mute], [], [AutomodAction.Ban]);
+
+        // Act
+        AutomodMatchResult result = configuration.Matcher.Match("ban delete mute");
+
+        // Assert
+        result.Match.Value.Rule.Id.ShouldBe(mute.Id);
+    }
+
+    [Test]
     public void Match_ReenabledAction_UsesRetainedRulesAndExemptions()
     {
         // Arrange
