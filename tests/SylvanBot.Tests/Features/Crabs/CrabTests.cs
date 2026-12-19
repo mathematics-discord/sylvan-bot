@@ -25,12 +25,13 @@ public sealed class CrabTests
     [TestCase(2000, 4)]
     public void EveryCrabIsDelivered(int count, int expectedMessages)
     {
-        string[] messages = CrabPresentation.Messages(count).ToArray();
+        var messages = CrabPresentation.Messages(count).ToArray();
 
         messages.Length.ShouldBe(expectedMessages);
         messages[0].Split("🦀").Length.ShouldBe(68);
         (string.Concat(messages).Split("🦀").Length - 1).ShouldBe(count);
         messages.ShouldAllBe(message => message.Length <= 2000);
+
         if (count > 67)
             messages[1].ShouldContain("1 in 420");
     }
