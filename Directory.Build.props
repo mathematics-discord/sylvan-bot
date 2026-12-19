@@ -8,6 +8,7 @@
     </PropertyGroup>
 
     <ItemGroup>
+        <AdditionalFiles Include="$(MSBuildThisFileDirectory)CodeMetricsConfig.txt"/>
         <PackageReference
                 Include="Roslynator.Analyzers"
                 PrivateAssets="all"
