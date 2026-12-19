@@ -63,6 +63,10 @@ public sealed class SylvanMailWorkflow(
 
         if (previousAttempt is not null)
         {
+            // Never replay a silence refusal as a delivery error in the staff thread.
+            if (previousAttempt.State == SylvanMailDeliveryState.Silenced)
+                return;
+
             var previousThread = await db.SylvanMailConversations
                 .Where(item => item.Id == previousAttempt.ConversationId)
                 .Select(item => item.ThreadId)
@@ -89,8 +93,15 @@ public sealed class SylvanMailWorkflow(
 
         db.SylvanMailOperations.Add(operation);
 
+        SylvanMailSilence[] silences = [];
         if (toStaff)
+        {
+            silences = await RecentSilencesAsync(db, settings.GuildId, message, ct);
+            if (await RefuseSilencedAsync(db, operation, message, silences, ct))
+                return;
+
             conversation?.ReceiveMail();
+        }
 
         await db.SaveChangesAsync(ct);
 
@@ -125,7 +136,19 @@ public sealed class SylvanMailWorkflow(
         var deliveredToExistingPost = deliveredToStaff && conversation?.ThreadId == previousThreadId;
 
         if (deliveredToExistingPost && previousThreadId is { } existingThread)
-            await discord.PingAfterGapAsync(guildId: settings.GuildId, roleId: settings.RoleId, threadId: existingThread, message, ct);
+            await discord.PingAfterGapAsync(settings.GuildId, settings.RoleId, existingThread, message, silences, ct);
+    }
+
+    private static Task<SylvanMailSilence[]> RecentSilencesAsync(
+        BotDbContext db, ulong guildId, SylvanMailMessage message, CancellationToken ct)
+    {
+        // Include earlier silences so refused DMs do not suppress the next staff ping.
+        DateTimeOffset since = message.Timestamp - SylvanMailMessage.NotificationGap;
+        return db.SylvanMailSilences
+            .AsNoTracking()
+            .Where(item => item.GuildId == guildId && item.UserId == message.AuthorId)
+            .Where(item => item.StartedAt <= message.Timestamp && (item.EndedAt ?? item.ExpiresAt) > since)
+            .ToArrayAsync(ct);
     }
 
     private static Task<SylvanMailConversation?> FindConversationAsync(
@@ -343,11 +366,40 @@ public sealed class SylvanMailWorkflow(
             ToStaff = toStaff,
         };
 
-        operation.MarkRefused(detail);
         db.SylvanMailOperations.Add(operation);
+
+        if (toStaff)
+        {
+            SylvanMailSilence[] silences = await RecentSilencesAsync(db, destination.GuildId, message, ct);
+            if (await RefuseSilencedAsync(db, operation, message, silences, ct))
+                return;
+        }
+
+        operation.MarkRefused(detail);
         await db.SaveChangesAsync(ct);
 
         await reporting.ReportAsync(db, message, conversation?.ThreadId, operation);
+    }
+
+    private async Task<bool> RefuseSilencedAsync(
+        BotDbContext db, SylvanMailOperation operation, SylvanMailMessage message, SylvanMailSilence[] silences, CancellationToken ct)
+    {
+        if (!operation.RefuseIfSilenced(message.Timestamp, silences))
+            return false;
+
+        await db.SaveChangesAsync(ct);
+
+        try
+        {
+            SylvanMailDestination dm = new SylvanMailDestination(SylvanMailDestinationKind.MemberDm, message.SourceChannelId);
+            await discord.SendTextAsync(dm, operation.Detail, ct);
+        }
+        catch (Exception exception) when (!ct.IsCancellationRequested)
+        {
+            logger.LogWarning("ModMail silence refusal failed for {SourceId}: {Error}", message.SourceMessageId, exception.GetType().Name);
+        }
+
+        return true;
     }
 
     private async Task ReportUnavailableAsync(SylvanMailMessage message, CancellationToken ct)

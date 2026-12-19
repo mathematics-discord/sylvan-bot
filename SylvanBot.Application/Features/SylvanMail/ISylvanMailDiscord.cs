@@ -6,7 +6,8 @@ public interface ISylvanMailDiscord
 
     Task<string> InboundPrefixAsync(ulong guildId, SylvanMailMessage message, CancellationToken ct);
 
-    Task PingAfterGapAsync(ulong guildId, ulong roleId, ulong threadId, SylvanMailMessage message, CancellationToken ct);
+    Task PingAfterGapAsync(
+        ulong guildId, ulong roleId, ulong threadId, SylvanMailMessage message, IReadOnlyList<SylvanMailSilence> silences, CancellationToken ct);
 
     Task<ulong> OpenDmAsync(ulong userId, CancellationToken ct);
 

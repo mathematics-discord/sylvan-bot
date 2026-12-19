@@ -13,6 +13,12 @@ public sealed record SylvanMailMessage(
     string Content,
     ImmutableArray<SylvanMailAttachment> Attachments,
     bool UnsupportedContent,
-    string OutboundPrefix = "");
+    string OutboundPrefix = "")
+{
+    public static readonly TimeSpan NotificationGap = TimeSpan.FromHours(3);
+
+    public bool SuppressesStaffPing(ulong authorId, DateTimeOffset sentAt, IReadOnlyList<SylvanMailSilence> silences) =>
+        authorId == AuthorId && Timestamp - sentAt < NotificationGap && !silences.Any(item => item.Covers(sentAt));
+}
 
 public sealed record SylvanMailAttachment(string Url, string Filename, int Size, bool Spoiler);

@@ -150,6 +150,7 @@ public static class DependencyInjection
             services.AddSingleton<SylvanMailConversations>();
             services.AddSingleton<SylvanMailWorkflow>();
             services.AddSingleton<SylvanMailLifecycle>();
+            services.AddSingleton<SylvanMailSilences>();
 
             if (enableMail)
             {

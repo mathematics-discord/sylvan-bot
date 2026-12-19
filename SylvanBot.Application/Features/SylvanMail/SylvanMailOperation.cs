@@ -70,6 +70,23 @@ public sealed class SylvanMailOperation
         Detail = detail;
     }
 
+    public bool RefuseIfSilenced(DateTimeOffset timestamp, IReadOnlyList<SylvanMailSilence> silences)
+    {
+        if (!ToStaff)
+            return false;
+
+        SylvanMailSilence? silence = silences
+            .FirstOrDefault(item => item.GuildId == GuildId && item.UserId == AuthorId && item.Covers(timestamp));
+
+        if (silence is null)
+            return false;
+
+        DateTimeOffset expiry = silence.EndedAt ?? silence.ExpiresAt;
+        State = SylvanMailDeliveryState.Silenced;
+        Detail = $"Your message has not been delivered. Please try again <t:{expiry.ToUnixTimeSeconds()}:R>.";
+        return true;
+    }
+
     public void RecordDeliveryFailure(bool uncertainPost, Optional<string> refusal)
     {
         var confirmedParts = Deliveries

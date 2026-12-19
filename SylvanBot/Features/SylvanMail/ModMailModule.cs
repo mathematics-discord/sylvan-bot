@@ -8,6 +8,7 @@ namespace SylvanBot.Features.SylvanMail;
 [CommandContextType(InteractionContextType.Guild)]
 public sealed class ModMailModule(
     SylvanMailLifecycle lifecycle,
+    SylvanMailSilences silences,
     SylvanMailLocks locks,
     IHostApplicationLifetime lifetime) : SlashCommandBase
 {
@@ -17,9 +18,46 @@ public sealed class ModMailModule(
     [SlashCommand("unresolve", "Reopen this conversation and cancel any scheduled closure")]
     public Task UnresolveAsync() => UpdateStatusAsync(resolve: false);
 
+    [SlashCommand("silence", "Temporarily stop incoming messages from this user")]
+    public Task SilenceAsync(
+        [Summary(description: "How long to silence the user, for example 30m or 1 day 8 hours")]
+        string duration,
+        [Summary(description: "Reason to send to the user"), MaxLength(SylvanMailSilences.ReasonLimit)]
+        string? reason = null) =>
+        RunInPostAsync(async (threadId, moderatorId, ct) =>
+        {
+            DotNext.Optional<string> explanation = string.IsNullOrWhiteSpace(reason) ? default : new DotNext.Optional<string>(reason);
+            (ulong UserId, DateTimeOffset ExpiresAt, bool Notified) result = await silences.SilenceAsync(threadId, duration, explanation, ct);
+            var notice = SilenceNotice(moderatorId, result.UserId, result.ExpiresAt);
+            return WithDeliveryWarning(notice, result.Notified);
+        });
+
+    [SlashCommand("unsilence", "Restore this user's ability to send messages to ModMail")]
+    public Task UnsilenceAsync() =>
+        RunInPostAsync(async (threadId, moderatorId, ct) =>
+        {
+            (ulong UserId, bool Notified, bool PostUpdated) result = await silences.UnsilenceAsync(threadId, ct);
+            var notice = RestorationNotice(moderatorId, result.UserId);
+
+            if (!result.PostUpdated)
+                notice += " Sylvan could not confirm the post update.";
+
+            return WithDeliveryWarning(notice, result.Notified);
+        });
+
+    internal static string SilenceNotice(ulong moderatorId, ulong userId, DateTimeOffset expiry) =>
+        $"<@{moderatorId}> has temporarily prevented <@{userId}> from sending messages here. "
+        + $"This expires <t:{expiry.ToUnixTimeSeconds()}:R>. To revert this, use `/modmail unsilence` in this thread.";
+
+    internal static string RestorationNotice(ulong moderatorId, ulong userId) => $"<@{moderatorId}> has restored <@{userId}>'s ModMail access.";
+
+    private static string WithDeliveryWarning(string notice, bool notified) =>
+        notified ? notice : $"{notice} Sylvan could not confirm delivery of the DM to the user.";
+
     private static string FormatReply(PostUpdateOutcome outcome, ulong moderatorId)
     {
         DotNext.Optional<DateTimeOffset> deadline = outcome.Deadline;
+
         var notice = deadline is { HasValue: true, Value: var closesAt }
             ? $"Resolved by <@{moderatorId}>. This post closes <t:{closesAt.ToUnixTimeSeconds()}:R>."
             : $"Marked unresolved by <@{moderatorId}>.";
@@ -34,7 +72,17 @@ public sealed class ModMailModule(
         };
     }
 
-    private async Task UpdateStatusAsync(bool resolve)
+    private Task UpdateStatusAsync(bool resolve) =>
+        RunInPostAsync(async (threadId, moderatorId, ct) =>
+        {
+            PostUpdateOutcome outcome = resolve
+                ? await lifecycle.ResolveAsync(threadId, ct)
+                : await lifecycle.UnresolveAsync(threadId, ct);
+
+            return FormatReply(outcome, moderatorId);
+        });
+
+    private async Task RunInPostAsync(Func<ulong, ulong, CancellationToken, Task<string>> action)
     {
         if (Context.Channel is not SocketThreadChannel thread
             || Context.User is not SocketGuildUser moderator
@@ -48,11 +96,7 @@ public sealed class ModMailModule(
 
         try
         {
-            PostUpdateOutcome outcome = resolve
-                ? await lifecycle.ResolveAsync(thread.Id, ct)
-                : await lifecycle.UnresolveAsync(thread.Id, ct);
-
-            reply = FormatReply(outcome, moderator.Id);
+            reply = await action(thread.Id, moderator.Id, ct);
         }
         catch (BotCommandException exception)
         {

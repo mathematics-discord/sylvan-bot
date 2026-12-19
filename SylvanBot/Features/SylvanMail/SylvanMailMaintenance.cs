@@ -5,6 +5,8 @@ namespace SylvanBot.Features.SylvanMail;
 
 public sealed class SylvanMailMaintenance(
     DiscordSocketClient client,
+    SylvanMailClient mail,
+    SylvanMailSilences silences,
     SylvanMailConfiguration configuration,
     SylvanMailLifecycle lifecycle,
     ILogger logger) : BackgroundService, IDiscordGatewayHandler
@@ -36,7 +38,7 @@ public sealed class SylvanMailMaintenance(
     {
         await _ready.Task.WaitAsync(stoppingToken);
         // Bulk forum updates must not delay the minute-by-minute closure check.
-        await Task.WhenAll(MaintainAsync(stoppingToken), CloseDueAsync(stoppingToken));
+        await Task.WhenAll(MaintainAsync(stoppingToken), CheckDeadlinesAsync(stoppingToken));
     }
 
     private Task ReadyAsync()
@@ -48,7 +50,7 @@ public sealed class SylvanMailMaintenance(
 
     private void DestinationChanged(object? sender, EventArgs args) => _restoreRequested.Release();
 
-    private async Task CloseDueAsync(CancellationToken ct)
+    private async Task CheckDeadlinesAsync(CancellationToken ct)
     {
         using PeriodicTimer timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
 
@@ -56,6 +58,16 @@ public sealed class SylvanMailMaintenance(
         {
             if (client.ConnectionState != ConnectionState.Connected)
                 continue;
+
+            try
+            {
+                if (mail.IsReady)
+                    await silences.ExpireDueAsync(ct);
+            }
+            catch (Exception exception) when (!ct.IsCancellationRequested)
+            {
+                logger.Warning(exception, "ModMail could not check for expired silences");
+            }
 
             try
             {

@@ -21,6 +21,11 @@ You'll receive an acknowledgement when your message is delivered. This
 means it reached the staff conversation, not that someone has read it yet.
 If Discord won't let you message ModMail, contact a staff member directly.
 
+If staff temporarily silence you, ModMail tells you when you can send
+messages again. You can still receive replies. Messages you send during
+the silence won't reach staff, even after it ends. ModMail will let you
+know when access is restored.
+
 ## For moderators: read and reply
 
 Incoming mail appears in the private staff mail forum, with a separate
@@ -36,7 +41,7 @@ Anyone with access to write in the post can reply and use the ModMail commands.
 
 ### Manage a conversation
 
-Every new DM marks the post 🔘 **Unread**. If it was resolved, the DM cancels
+Every relayed DM marks the post 🔘 **Unread**. If it was resolved, the DM cancels
 the closure and reopens the same post. A new message from staff changes an
 unread post to ❌ **Unresolved**, including ordinary private discussion and
 new reply drafts.
@@ -54,6 +59,25 @@ Sylvan keeps managed cases visible until their closing deadline passes.
 Posts already marked **Unresolved** by v1.4.7 keep their tag, but Sylvan
 leaves them alone until the member sends a new DM or staff run a ModMail
 command. Use `/modmail unresolve` to keep an existing case visible.
+
+### Temporarily stop incoming messages
+
+Anyone who can reply in the post can run `/modmail silence` there. Enter
+a duration such as `30m` or `1 day 8 hours`. You can also give a reason,
+which ModMail sends to the user.
+
+```text
+/modmail silence duration:2 hours reason:Please stop sending repeated messages.
+```
+
+You can still send replies. Running the command again replaces the remaining
+time with the new duration, starting now. The silence stays in effect if
+the post is deleted or the forum changes.
+
+Run `/modmail unsilence` in the user's current post to restore access early.
+When access returns, ModMail tells the user and Sylvan announces it in the
+current post. If the post has closed, Sylvan reopens it and marks it
+**Unresolved**. If there's no current post, access still returns at expiry.
 
 ### Prepare a reply
 

@@ -10,4 +10,5 @@ public enum SylvanMailDeliveryState
     Refused,
     Unpublished,
     Uncertain,
+    Silenced,
 }

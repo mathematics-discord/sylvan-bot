@@ -6,6 +6,7 @@ namespace SylvanBot.Application.Features.SylvanMail;
 public sealed class SylvanMailPersistence
     : IEntityTypeConfiguration<SylvanMailSettings>,
         IEntityTypeConfiguration<SylvanMailConversation>,
+        IEntityTypeConfiguration<SylvanMailSilence>,
         IEntityTypeConfiguration<SylvanMailOperation>,
         IEntityTypeConfiguration<SylvanMailDelivery>
 {
@@ -38,6 +39,14 @@ public sealed class SylvanMailPersistence
             .HasFilter("NOT \"Retired\"");
 
         builder.HasIndex(item => item.ThreadId).IsUnique();
+    }
+
+    public void Configure(EntityTypeBuilder<SylvanMailSilence> builder)
+    {
+        builder.ToTable("sylvan_mail_silences");
+        builder.HasKey(item => item.Id);
+        builder.HasIndex(item => new { item.GuildId, item.UserId, item.StartedAt });
+        builder.HasIndex(item => new { item.EndedAt, item.ExpiresAt });
     }
 
     public void Configure(EntityTypeBuilder<SylvanMailOperation> builder)

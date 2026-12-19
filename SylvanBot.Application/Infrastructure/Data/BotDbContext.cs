@@ -53,6 +53,8 @@ public sealed class BotDbContext(DbContextOptions<BotDbContext> options) : DbCon
 
     public DbSet<SylvanMailConversation> SylvanMailConversations => Set<SylvanMailConversation>();
 
+    public DbSet<SylvanMailSilence> SylvanMailSilences => Set<SylvanMailSilence>();
+
     public DbSet<SylvanMailOperation> SylvanMailOperations => Set<SylvanMailOperation>();
 
     public DbSet<WorkingHoursPreference> WorkingHours => Set<WorkingHoursPreference>();

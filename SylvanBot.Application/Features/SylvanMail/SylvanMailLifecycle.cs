@@ -115,13 +115,7 @@ public sealed class SylvanMailLifecycle(
         return outcome;
     }
 
-    private static IQueryable<SylvanMailConversation> ManagedPosts(BotDbContext db) =>
-        CurrentPosts(db)
-            .Where(post => post.Status != null && post.Status != SylvanMailStatus.LegacyUnresolved);
-
-    private static BotCommandException NotMapped() => new BotCommandException("Use this command in a mapped post in the current ModMail forum.");
-
-    private async Task<PostUpdateOutcome> SaveResolutionAsync(BotDbContext db, SylvanMailConversation post, CancellationToken ct)
+    internal async Task<PostUpdateOutcome> SaveResolutionAsync(BotDbContext db, SylvanMailConversation post, CancellationToken ct)
     {
         await db.SaveChangesAsync(ct);
 
@@ -135,6 +129,12 @@ public sealed class SylvanMailLifecycle(
             return new PostUpdateOutcome.Unconfirmed { Deadline = post.ClosesAt.ToOptional() };
         }
     }
+
+    private static IQueryable<SylvanMailConversation> ManagedPosts(BotDbContext db) =>
+        CurrentPosts(db)
+            .Where(post => post.Status != null && post.Status != SylvanMailStatus.LegacyUnresolved);
+
+    private static BotCommandException NotMapped() => new BotCommandException("Use this command in a mapped post in the current ModMail forum.");
 
     private async Task<PostUpdateOutcome> RestorePostAsync(BotDbContext db, SylvanMailConversation post, CancellationToken ct)
     {

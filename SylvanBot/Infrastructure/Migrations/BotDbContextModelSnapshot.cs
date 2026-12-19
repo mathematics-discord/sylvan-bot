@@ -16,7 +16,7 @@ partial class BotDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261218005137_AddCrabs";
+    public override string LastMigrationId => "20261219224058_AddSylvanMailSilences";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -884,6 +884,36 @@ partial class BotDbContextModelSnapshot : ModelSnapshot
                     {
                         t.HasCheckConstraint("CK_sylvan_mail_single_destination", "\"Slot\" = 1");
                     });
+            });
+
+        modelBuilder.Entity("SylvanBot.Application.Features.SylvanMail.SylvanMailSilence", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid");
+
+                b.Property<DateTimeOffset?>("EndedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<DateTimeOffset>("ExpiresAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<long>("GuildId")
+                    .HasColumnType("bigint");
+
+                b.Property<DateTimeOffset>("StartedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<long>("UserId")
+                    .HasColumnType("bigint");
+
+                b.HasKey("Id");
+
+                b.HasIndex("EndedAt", "ExpiresAt");
+
+                b.HasIndex("GuildId", "UserId", "StartedAt");
+
+                b.ToTable("sylvan_mail_silences");
             });
 
         modelBuilder.Entity("SylvanBot.Application.Features.Tickets.Ticket", b =>

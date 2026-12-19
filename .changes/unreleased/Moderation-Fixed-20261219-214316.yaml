@@ -1,4 +1,0 @@
-component: Moderation
-kind: Fixed
-body: '<@&1328097118644338779> and above can review overlapping rules with `/automod list`. On new messages and content edits, Automod now gives Ban priority over Mute, Mute over Delete, and Delete over Note. Even a temporary Ban wins over an earlier Mute. Within the same action, the earliest match wins, with ties going to the lowest rule ID. Note alone takes no action.'
-time: 2026-12-19T21:43:16.6557412Z

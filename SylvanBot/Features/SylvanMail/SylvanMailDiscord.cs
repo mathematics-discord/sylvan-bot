@@ -55,7 +55,13 @@ public sealed class SylvanMailDiscord(
         return $"[{timestamp}] {name}: ";
     }
 
-    public async Task PingAfterGapAsync(ulong guildId, ulong roleId, ulong threadId, SylvanMailMessage message, CancellationToken ct)
+    public async Task PingAfterGapAsync(
+        ulong guildId,
+        ulong roleId,
+        ulong threadId,
+        SylvanMailMessage message,
+        IReadOnlyList<SylvanMailSilence> silences,
+        CancellationToken ct)
     {
         try
         {
@@ -72,29 +78,24 @@ public sealed class SylvanMailDiscord(
                         Options(ct))
                     .FlattenAsync();
 
-                IMessage? previous = null;
+                var reachedGap = false;
                 var oldest = before;
 
                 foreach (IMessage item in page)
                 {
                     oldest = Math.Min(val1: oldest, val2: item.Id);
 
-                    var isNewerInbound =
-                        item.Author.Id == message.AuthorId && item.Source == MessageSource.User && (previous is null || item.Id > previous.Id);
+                    if (message.Timestamp - item.Timestamp >= SylvanMailMessage.NotificationGap)
+                        reachedGap = true;
 
-                    if (isNewerInbound)
-                        previous = item;
+                    if (item.Source == MessageSource.User && message.SuppressesStaffPing(item.Author.Id, item.Timestamp, silences))
+                        return;
                 }
 
                 var reachedStart = oldest == before;
 
-                if (previous is not null || reachedStart)
+                if (reachedGap || reachedStart)
                 {
-                    var recentInbound = previous is not null && message.Timestamp - previous.Timestamp < TimeSpan.FromHours(3);
-
-                    if (recentInbound)
-                        return;
-
                     IMessageChannel thread = await MessageChannelAsync(client: client, channelId: threadId, ct: ct);
                     var everyone = roleId == guildId;
 
@@ -133,7 +134,12 @@ public sealed class SylvanMailDiscord(
 
     public async Task<ulong> SendTextAsync(SylvanMailDestination destination, string text, CancellationToken ct)
     {
-        RequireReady(destination.Kind);
+        // The DM client can still send a refusal while the main gateway is offline.
+        if (destination.Kind == SylvanMailDestinationKind.MemberDm)
+            mail.RequireDmReady();
+        else
+            RequireReady(destination.Kind);
+
         IMessageChannel channel = await MessageChannelAsync(client: ClientFor(destination.Kind), channelId: destination.ChannelId, ct: ct);
 
         IUserMessage sent = await AcceptedAsync(() => channel.SendMessageAsync(

@@ -36,6 +36,15 @@ public sealed class SylvanMailConversation
 
     public void Unresolve() => Reopen(SylvanMailStatus.Unresolved);
 
+    public bool ReopenIfClosed(DateTimeOffset now)
+    {
+        if (!Closed && (ClosesAt is null || ClosesAt > now))
+            return false;
+
+        Unresolve();
+        return true;
+    }
+
     public bool MarkRead()
     {
         if (Status != SylvanMailStatus.Unread)

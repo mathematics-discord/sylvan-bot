@@ -2,6 +2,15 @@
 
 Release notes are curated by hand with [Changie](https://changie.dev/).
 
+# v1.6.3 - 2026-12-19
+## General
+### Added
+- If staff temporarily silence you in ModMail, you can still receive replies. ModMail tells you when you can send messages again and lets you know when access returns.
+## Moderation
+### Added
+- <@1431034012239138946> can use `/modmail silence` with a duration and an optional reason sent to the user. Staff can still reply. Use `/modmail unsilence` to restore access early.
+### Fixed
+- <@&1328097118644338779> and above can review overlapping rules with `/automod list`. On new messages and content edits, Automod now gives Ban priority over Mute, Mute over Delete, and Delete over Note. Even a temporary Ban wins over an earlier Mute. Within the same action, the earliest match wins, with ties going to the lowest rule ID. Note alone takes no action.
 # v1.6.2 - 2026-12-19
 
 ## General
