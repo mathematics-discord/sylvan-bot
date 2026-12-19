@@ -69,7 +69,7 @@ jobs:
         run: python3 -I scripts/deploy.py apply
 
   finish:
-    needs: [plan, promote]
+    needs: [ plan, promote ]
     if: ${{ !cancelled() }}
     outputs:
       completed: ${{ steps.done.outputs.completed }}

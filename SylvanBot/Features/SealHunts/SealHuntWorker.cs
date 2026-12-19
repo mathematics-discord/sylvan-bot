@@ -49,6 +49,11 @@ public sealed class SealHuntWorker(
         return TimeSpan.FromSeconds(Math.Pow(2, exponent));
     }
 
+    internal static bool IncludesDestination(HashSet<long> allowed, ulong channelId, ulong parentId, ulong? categoryId) =>
+        allowed.Contains((long)channelId)
+        || allowed.Contains((long)parentId)
+        || categoryId is ulong category && allowed.Contains((long)category);
+
     internal async Task<HashSet<long>> GetDestinationsAsync(ulong guildId, CancellationToken ct)
     {
         await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
@@ -221,11 +226,6 @@ public sealed class SealHuntWorker(
         return IncludesDestination(allowed, channel.Id, parent.Id, categoryId);
     }
 
-    internal static bool IncludesDestination(HashSet<long> allowed, ulong channelId, ulong parentId, ulong? categoryId) =>
-        allowed.Contains((long)channelId)
-        || allowed.Contains((long)parentId)
-        || categoryId is ulong category && allowed.Contains((long)category);
-
     private async Task TickAsync(SocketGuild guild, CancellationToken ct)
     {
         // The initial member download can delay gateway interactions beyond their acknowledgement deadline.
@@ -346,8 +346,8 @@ public sealed class SealHuntWorker(
         public HashSet<ulong> Claimed { get; } = [];
 
         public bool Accepts(string buttonKey, ulong postId, DateTimeOffset clickedAt) => string.Equals(Key, buttonKey, StringComparison.Ordinal)
-                                                                                         && messageId == postId
-                                                                                         && !(ExpiresAt <= clickedAt);
+            && messageId == postId
+            && !(ExpiresAt <= clickedAt);
 
         public DateTimeOffset? RecordClaim(ulong userId, DateTimeOffset now)
         {

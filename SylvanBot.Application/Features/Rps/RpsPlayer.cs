@@ -9,6 +9,7 @@ public sealed class RpsPlayer
 {
     [DatabaseGenerated(DatabaseGeneratedOption.None)]
     public ulong UserId { get; init; }
+
     public int Rating { get; set; } = RpsRules.InitialRating;
     public int Games { get; set; }
 }

@@ -5,6 +5,8 @@ namespace SylvanBot.Features.WorkingHours;
 
 public sealed class WorkingHoursGuildRules(DiscordSocketClient client)
 {
+    public static bool GrantsModeration(IRole role) => role.Permissions.ModerateMembers || role.Permissions.Administrator;
+
     public ICollection<string> ConfigurationProblems(WorkingHoursSettings settings, SocketGuild? guild)
     {
         List<string> problems = [];
@@ -30,8 +32,6 @@ public sealed class WorkingHoursGuildRules(DiscordSocketClient client)
 
         return problems;
     }
-
-    public static bool GrantsModeration(IRole role) => role.Permissions.ModerateMembers || role.Permissions.Administrator;
 
     public bool IsReady([NotNullWhen(true)] SocketGuild? guild) =>
         client.ConnectionState == ConnectionState.Connected && guild is { IsConnected: true, HasAllMembers: true };

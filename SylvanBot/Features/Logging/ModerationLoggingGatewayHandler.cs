@@ -6,8 +6,6 @@ using SylvanBot.Gateway;
 
 namespace SylvanBot.Features.Logging;
 
-using DotNext;
-
 public sealed class ModerationLoggingGatewayHandler(
     DiscordSocketClient discordClient,
     LoggingScopeResolver scope,
@@ -108,6 +106,9 @@ public sealed class ModerationLoggingGatewayHandler(
         }
     }
 
+    private static bool IsQualifyingUserMessage(IMessage message) =>
+        message.Source == MessageSource.User && !message.Author.IsBot && !message.Author.IsWebhook;
+
     private Task DispatchMemberJoinedAsync(SocketGuildUser member)
     {
         DateTimeOffset receivedAtUtc = DateTimeOffset.UtcNow;
@@ -116,7 +117,7 @@ public sealed class ModerationLoggingGatewayHandler(
             member.Guild.Id,
             member.Id,
             member.Username,
-            new Optional<string>(member.Nickname ?? string.Empty),
+            new DotNext.Optional<string>(member.Nickname ?? string.Empty),
             member.JoinedAt ?? receivedAtUtc,
             MemberLogEvent.Join);
 
@@ -127,8 +128,8 @@ public sealed class ModerationLoggingGatewayHandler(
     {
         DateTimeOffset receivedAtUtc = DateTimeOffset.UtcNow;
 
-        Optional<string> nickname = user is SocketGuildUser member && member.Guild.Id == guild.Id
-            ? new Optional<string>(member.Nickname ?? string.Empty)
+        DotNext.Optional<string> nickname = user is SocketGuildUser member && member.Guild.Id == guild.Id
+            ? new DotNext.Optional<string>(member.Nickname ?? string.Empty)
             : default;
 
         MemberLogEntry entry = new MemberLogEntry(guild.Id, user.Id, user.Username, nickname, receivedAtUtc, MemberLogEvent.Leave);
@@ -139,9 +140,9 @@ public sealed class ModerationLoggingGatewayHandler(
     private Task DispatchMemberUpdatedAsync(Cacheable<SocketGuildUser, ulong> before, SocketGuildUser after)
     {
         DateTimeOffset receivedAtUtc = DateTimeOffset.UtcNow;
-        Optional<string> previousNickname = before.HasValue ? new Optional<string>(before.Value.Nickname ?? string.Empty) : default;
+        DotNext.Optional<string> previousNickname = before.HasValue ? new DotNext.Optional<string>(before.Value.Nickname ?? string.Empty) : default;
 
-        Optional<MemberLogEntry> change = MemberLogEntry.NameChanged(
+        DotNext.Optional<MemberLogEntry> change = MemberLogEntry.NameChanged(
             after.Guild.Id,
             after.Id,
             after.Username,
@@ -163,7 +164,7 @@ public sealed class ModerationLoggingGatewayHandler(
         var displayName = after.GlobalName ?? string.Empty;
 
         var namesUnchanged = string.Equals(previousUsername, username, StringComparison.Ordinal)
-                             && string.Equals(previousDisplayName, displayName, StringComparison.Ordinal);
+            && string.Equals(previousDisplayName, displayName, StringComparison.Ordinal);
 
         if (namesUnchanged)
             return Task.CompletedTask;
@@ -175,20 +176,20 @@ public sealed class ModerationLoggingGatewayHandler(
             if (guild.GetUser(userId) is null)
                 continue;
 
-            Optional<MemberLogEntry> displayNameChange = MemberLogEntry.NameChanged(
+            DotNext.Optional<MemberLogEntry> displayNameChange = MemberLogEntry.NameChanged(
                 guild.Id,
                 userId,
                 username,
-                new Optional<string>(previousDisplayName),
+                new DotNext.Optional<string>(previousDisplayName),
                 displayName,
                 receivedAtUtc,
                 MemberLogEvent.DisplayNameChange);
 
-            Optional<MemberLogEntry> usernameChange = MemberLogEntry.NameChanged(
+            DotNext.Optional<MemberLogEntry> usernameChange = MemberLogEntry.NameChanged(
                 guild.Id,
                 userId,
                 username,
-                new Optional<string>(previousUsername),
+                new DotNext.Optional<string>(previousUsername),
                 username,
                 receivedAtUtc,
                 MemberLogEvent.UsernameChange);
@@ -208,9 +209,6 @@ public sealed class ModerationLoggingGatewayHandler(
         foreach (MemberLogEntry change in changes)
             await QueueAsync(new MemberWork(change));
     }
-
-    private static bool IsQualifyingUserMessage(IMessage message) =>
-        message.Source == MessageSource.User && !message.Author.IsBot && !message.Author.IsWebhook;
 
     private Task DispatchMessageReceivedAsync(SocketMessage message)
     {
@@ -259,7 +257,7 @@ public sealed class ModerationLoggingGatewayHandler(
             return Task.CompletedTask;
 
         // Never infer absence from Discord.NET's detached defaults (notably the empty attachment array).
-        Optional<MessageEdited> observation = updatePayload.Current;
+        DotNext.Optional<MessageEdited> observation = updatePayload.Current;
 
         if (observation is not { HasValue: true, Value: var payload })
             return Task.CompletedTask;
@@ -278,8 +276,8 @@ public sealed class ModerationLoggingGatewayHandler(
         {
             GuildId = guildChannel.GuildId,
             ChannelId = channel.Id,
-            AuthorId = after.Author.Id == 0 ? default : new Optional<ulong>(after.Author.Id),
-            Eligible = after.Author.Id == 0 ? default : new Optional<bool>(IsQualifyingUserMessage(after)),
+            AuthorId = after.Author.Id == 0 ? default : new DotNext.Optional<ulong>(after.Author.Id),
+            Eligible = after.Author.Id == 0 ? default : new DotNext.Optional<bool>(IsQualifyingUserMessage(after)),
         };
 
         return QueueAsync(new EditedWork(edited));
@@ -364,7 +362,7 @@ public sealed class ModerationLoggingGatewayHandler(
 
     private async Task ProcessEditAsync(MessageEdited edited, IMessageChannel sourceChannel, CancellationToken ct)
     {
-        Optional<MessageEdit> result = await cache.EditAsync(message: edited, ct: ct);
+        DotNext.Optional<MessageEdit> result = await cache.EditAsync(message: edited, ct: ct);
 
         if (result is not { HasValue: true, Value: var change })
             return;
@@ -373,7 +371,7 @@ public sealed class ModerationLoggingGatewayHandler(
         var beforeContent = change.Before is { HasValue: true, Value: var before } ? before.Content : null;
 
         var contentChanged = edited.Content is { HasValue: true }
-                             && !string.Equals(a: beforeContent, b: after.Content, comparisonType: StringComparison.Ordinal);
+            && !string.Equals(a: beforeContent, b: after.Content, comparisonType: StringComparison.Ordinal);
 
         if (contentChanged)
 

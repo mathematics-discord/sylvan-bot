@@ -26,10 +26,6 @@ internal sealed class OperationTiming : IDisposable
         _stageStarted = Stopwatch.GetTimestamp();
     }
 
-    private void WriteStage() => _logger
-        .ForContext("event_kind", "operation.stage_timing")
-        .Debug("Stage {Stage} elapsed {ElapsedMs} ms", _stage, Stopwatch.GetElapsedTime(_stageStarted).TotalMilliseconds);
-
     public void Dispose()
     {
         WriteStage();
@@ -38,4 +34,8 @@ internal sealed class OperationTiming : IDisposable
             .ForContext("event_kind", "operation.total_timing")
             .Debug("Operation elapsed {TotalMs} ms", Stopwatch.GetElapsedTime(_started).TotalMilliseconds);
     }
+
+    private void WriteStage() => _logger
+        .ForContext("event_kind", "operation.stage_timing")
+        .Debug("Stage {Stage} elapsed {ElapsedMs} ms", _stage, Stopwatch.GetElapsedTime(_stageStarted).TotalMilliseconds);
 }

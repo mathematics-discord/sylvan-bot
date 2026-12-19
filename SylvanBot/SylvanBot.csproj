@@ -47,6 +47,6 @@
         <PackageReference Include="StackExchange.Redis"/>
     </ItemGroup>
     <ItemGroup>
-        <None Update="Features/SealHunts/Assets/**" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+        <None Update="Features/SealHunts/Assets/**" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/>
     </ItemGroup>
 </Project>

@@ -36,14 +36,14 @@ public sealed class SylvanMailClient : IDisposable
     // Discord.NET retains the Ready session's user on RESUMED, but replaces it on a new READY.
     // ConnectionState closes admission during disconnect; a new session must finish Ready again.
     public bool IsDmReady => _started
-                             && Client.ConnectionState == ConnectionState.Connected
-                             && _mailReadyUser is not null
-                             && ReferenceEquals(Client.CurrentUser, _mailReadyUser);
+        && Client.ConnectionState == ConnectionState.Connected
+        && _mailReadyUser is not null
+        && ReferenceEquals(Client.CurrentUser, _mailReadyUser);
 
     public bool IsReady => IsDmReady
-                           && _main.ConnectionState == ConnectionState.Connected
-                           && _mainReadyUser is not null
-                           && ReferenceEquals(_main.CurrentUser, _mainReadyUser);
+        && _main.ConnectionState == ConnectionState.Connected
+        && _mainReadyUser is not null
+        && ReferenceEquals(_main.CurrentUser, _mainReadyUser);
 
     public void RequireDmReady()
     {
@@ -109,6 +109,20 @@ public sealed class SylvanMailClient : IDisposable
         }
     }
 
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            return;
+
+        _started = false;
+        _main.Ready -= MainReadyAsync;
+        _main.Disconnected -= MainDisconnectedAsync;
+        Client.Ready -= MailReadyAsync;
+        Client.Disconnected -= MailDisconnectedAsync;
+        Client.Log -= LogAsync;
+        Client.Dispose();
+    }
+
     private Task MainReadyAsync()
     {
         _mainReadyUser = _main.CurrentUser;
@@ -147,19 +161,5 @@ public sealed class SylvanMailClient : IDisposable
             _logger.Warning("ModMail gateway diagnostic: {Severity}, {ExceptionType}", message.Severity, message.Exception?.GetType().Name);
 
         return Task.CompletedTask;
-    }
-
-    public void Dispose()
-    {
-        if (Interlocked.Exchange(ref _disposed, 1) != 0)
-            return;
-
-        _started = false;
-        _main.Ready -= MainReadyAsync;
-        _main.Disconnected -= MainDisconnectedAsync;
-        Client.Ready -= MailReadyAsync;
-        Client.Disconnected -= MailDisconnectedAsync;
-        Client.Log -= LogAsync;
-        Client.Dispose();
     }
 }

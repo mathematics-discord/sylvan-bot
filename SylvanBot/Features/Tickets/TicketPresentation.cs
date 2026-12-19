@@ -133,12 +133,6 @@ internal static class TicketPresentation
             yield return History(text);
     }
 
-    private static Embed History(string description) =>
-        new EmbedBuilder()
-            .WithColor(0xFF9900)
-            .WithDescription(description)
-            .Build();
-
     internal static async Task ShowAsync(Ticket ticket, Func<Action<MessageProperties>, Task> update)
     {
         await using MemoryStream? stream = ticket.Comment.Length > InlineCommentLimit
@@ -150,9 +144,11 @@ internal static class TicketPresentation
             properties.Content = string.Empty;
             properties.Embeds = new[] { Describe(ticket) };
             properties.Components = new ComponentBuilder().Build();
+
             properties.Attachments = stream is null
                 ? Array.Empty<FileAttachment>()
                 : new[] { new FileAttachment(stream, $"{ticket.Number}-comment.txt") };
+
             properties.AllowedMentions = AllowedMentions.None;
         });
     }
@@ -283,6 +279,12 @@ internal static class TicketPresentation
         DateTimeOffset timestamp = entry.Timestamp ?? throw new InvalidOperationException("Moderator history has no timestamp.");
         return $"- <@{entry.ModeratorId}> {action} at <t:{timestamp.ToUnixTimeSeconds()}:f>";
     }
+
+    private static Embed History(string description) =>
+        new EmbedBuilder()
+            .WithColor(0xFF9900)
+            .WithDescription(description)
+            .Build();
 
     private static string FormatExpiry(DateTimeOffset expiry)
     {

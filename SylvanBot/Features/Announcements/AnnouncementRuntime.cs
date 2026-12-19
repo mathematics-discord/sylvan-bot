@@ -54,6 +54,7 @@ public sealed class AnnouncementRuntime(DiscordSocketClient client, IDbContextFa
         try
         {
             await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
+
             if (await db.CrabSettings.AnyAsync(board => board.ChannelId == channel.Id, ct))
                 throw new BotCommandException("Choose a different channel. The crab leaderboard already occupies the last message here.");
 
@@ -142,8 +143,8 @@ public sealed class AnnouncementRuntime(DiscordSocketClient client, IDbContextFa
             RequestOptions options = new RequestOptions { CancelToken = ct };
 
             ITextChannel channel = await client.Rest.GetChannelAsync(settings.ChannelId, options) as ITextChannel
-                                   ?? throw new BotCommandException(
-                                       "The announcements channel is missing. Ask an administrator to configure it again.");
+                ?? throw new BotCommandException(
+                    "The announcements channel is missing. Ask an administrator to configure it again.");
 
             MessageComponent components = new ComponentBuilderV2()
                 .WithTextDisplay($"## <@&{settings.RoleId}> — {title}\n{body}")
@@ -196,8 +197,8 @@ public sealed class AnnouncementRuntime(DiscordSocketClient client, IDbContextFa
             AnnouncementSettings settings = await SettingsAsync(db, guild.Id, ct);
 
             var currentMessage = component.Channel.Id == settings.ChannelId
-                                 && component.Message.Id == settings.MessageId
-                                 && IsSubscriptionMessage(component.Message);
+                && component.Message.Id == settings.MessageId
+                && IsSubscriptionMessage(component.Message);
 
             if (!currentMessage)
                 throw new BotCommandException("Use the current subscription buttons at the bottom of the announcements channel.");
@@ -216,6 +217,14 @@ public sealed class AnnouncementRuntime(DiscordSocketClient client, IDbContextFa
         {
             gate.Release();
         }
+    }
+
+    public override void Dispose()
+    {
+        base.Dispose();
+
+        foreach (SemaphoreSlim gate in _gates.Values)
+            gate.Dispose();
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -257,13 +266,9 @@ public sealed class AnnouncementRuntime(DiscordSocketClient client, IDbContextFa
         }
     }
 
-    public override void Dispose()
-    {
-        base.Dispose();
-
-        foreach (SemaphoreSlim gate in _gates.Values)
-            gate.Dispose();
-    }
+    private static async Task<AnnouncementSettings> SettingsAsync(BotDbContext db, ulong guildId, CancellationToken ct) =>
+        await db.AnnouncementSettings.FindAsync([guildId], ct)
+        ?? throw new BotCommandException("Ask an administrator to run /config announcements first.");
 
     private async Task MaintainMessageAsync(BotDbContext db, AnnouncementSettings settings, ITextChannel channel, CancellationToken ct)
     {
@@ -272,7 +277,7 @@ public sealed class AnnouncementRuntime(DiscordSocketClient client, IDbContextFa
         if (channel is SocketTextChannel)
 
             channel = await client.Rest.GetChannelAsync(channel.Id, options) as ITextChannel
-                      ?? throw new BotCommandException("The announcements channel is unavailable.");
+                ?? throw new BotCommandException("The announcements channel is unavailable.");
 
 
         IEnumerable<IMessage> latest = await channel.GetMessagesAsync(limit: 1, options: options)
@@ -319,10 +324,6 @@ public sealed class AnnouncementRuntime(DiscordSocketClient client, IDbContextFa
             // A moderator may already have removed the previous subscription message.
         }
     }
-
-    private static async Task<AnnouncementSettings> SettingsAsync(BotDbContext db, ulong guildId, CancellationToken ct) =>
-        await db.AnnouncementSettings.FindAsync([guildId], ct)
-        ?? throw new BotCommandException("Ask an administrator to run /config announcements first.");
 
     private bool IsSubscriptionMessage(IMessage message)
     {

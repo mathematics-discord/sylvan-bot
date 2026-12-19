@@ -148,6 +148,9 @@ public sealed class TicketPublisher(
         reference.ApprovalReactionCleanupPending = false;
     }
 
+    private static Task UpdateAsync(IMessageChannel channel, ulong messageId, Ticket ticket, CancellationToken token) =>
+        TicketPresentation.ShowAsync(ticket, properties => channel.ModifyMessageAsync(messageId, properties, TicketBoundary.Options(token)));
+
     private async Task ForwardToModMailAsync(BotDbContext db, Ticket ticket, IUserMessage message, CancellationToken token)
     {
         try
@@ -155,10 +158,10 @@ public sealed class TicketPublisher(
             var threads = from conversation in db.SylvanMailConversations
                 join settings in db.SylvanMailSettings on conversation.GuildId equals settings.GuildId
                 where conversation.GuildId == ticket.GuildId
-                      && conversation.UserId == ticket.SubjectUserId
-                      && conversation.ForumId == settings.ForumId
-                      && !conversation.Retired
-                      && conversation.ThreadId != null
+                    && conversation.UserId == ticket.SubjectUserId
+                    && conversation.ForumId == settings.ForumId
+                    && !conversation.Retired
+                    && conversation.ThreadId != null
                 select new { settings.ForumId, ThreadId = conversation.ThreadId.Value };
 
             var post = await threads.SingleOrDefaultAsync(token);
@@ -246,7 +249,7 @@ public sealed class TicketPublisher(
         IGuild guild = (IGuild?)client.GetGuild(guildId) ?? await client.Rest.GetGuildAsync(guildId, TicketBoundary.Options(token));
 
         return await guild.GetTextChannelAsync(channelId, options: TicketBoundary.Options(token))
-               ?? throw new BotCommandException("The tickets channel is unavailable.");
+            ?? throw new BotCommandException("The tickets channel is unavailable.");
     }
 
     private async Task<IUserMessage> SendAsync(IMessageChannel channel, Ticket ticket, CancellationToken token)
@@ -266,7 +269,4 @@ public sealed class TicketPublisher(
             options: options,
             allowedMentions: AllowedMentions.None);
     }
-
-    private static Task UpdateAsync(IMessageChannel channel, ulong messageId, Ticket ticket, CancellationToken token) =>
-        TicketPresentation.ShowAsync(ticket, properties => channel.ModifyMessageAsync(messageId, properties, TicketBoundary.Options(token)));
 }

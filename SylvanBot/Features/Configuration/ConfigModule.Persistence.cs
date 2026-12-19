@@ -22,6 +22,53 @@ public sealed partial class ConfigModule
         [SlashCommand("remove", "Stop remembering this role and clear pending restorations")]
         public Task RemoveAsync(SocketRole role) => ChangeAsync(role, add: false);
 
+        [SlashCommand("list", "List roles configured for persistence")]
+        public async Task ListAsync()
+        {
+            await DeferAsync(ephemeral: false);
+            await using BotDbContext db = await contexts.CreateDbContextAsync(lifetime.ApplicationStopping);
+
+            var ids = await db.PersistentRoles
+                .Where(role => role.GuildId == Context.Guild.Id)
+                .Select(role => role.RoleId)
+                .OrderBy(id => id)
+                .ToArrayAsync(lifetime.ApplicationStopping);
+
+            if (ids.Length == 0)
+            {
+                await ReplyAsync("No roles configured for persistence.", ephemeral: false);
+                return;
+            }
+
+            foreach (var page in ids.Chunk(15))
+            {
+                List<string> rows = [];
+
+                foreach (var id in page)
+                {
+                    SocketRole? role = Context.Guild.GetRole(id);
+
+                    if (role is null)
+                    {
+                        rows.Add($"- Deleted role {id}");
+                        continue;
+                    }
+
+                    var restorationBlocked = !PersistentRolePolicy.IsSafe(Context.Guild, role)
+                        || !Context.Guild.CurrentUser.GuildPermissions.ManageRoles
+                        || Context.Guild.CurrentUser.Hierarchy <= role.Position;
+
+                    var status = restorationBlocked
+                        ? " - restoration blocked"
+                        : string.Empty;
+
+                    rows.Add($"- <@&{id}>{status}");
+                }
+
+                await ReplyAsync(string.Join('\n', rows), ephemeral: false);
+            }
+        }
+
         private async Task ChangeAsync(SocketRole role, bool add)
         {
             await DeferAsync(ephemeral: true);
@@ -99,53 +146,6 @@ public sealed partial class ConfigModule
             await db.SaveChangesAsync(ct);
 
             await ReplyAsync("Persistence disabled and pending restorations cleared. Current memberships are unchanged.");
-        }
-
-        [SlashCommand("list", "List roles configured for persistence")]
-        public async Task ListAsync()
-        {
-            await DeferAsync(ephemeral: false);
-            await using BotDbContext db = await contexts.CreateDbContextAsync(lifetime.ApplicationStopping);
-
-            var ids = await db.PersistentRoles
-                .Where(role => role.GuildId == Context.Guild.Id)
-                .Select(role => role.RoleId)
-                .OrderBy(id => id)
-                .ToArrayAsync(lifetime.ApplicationStopping);
-
-            if (ids.Length == 0)
-            {
-                await ReplyAsync("No roles configured for persistence.", ephemeral: false);
-                return;
-            }
-
-            foreach (var page in ids.Chunk(15))
-            {
-                List<string> rows = [];
-
-                foreach (var id in page)
-                {
-                    SocketRole? role = Context.Guild.GetRole(id);
-
-                    if (role is null)
-                    {
-                        rows.Add($"- Deleted role {id}");
-                        continue;
-                    }
-
-                    var restorationBlocked = !PersistentRolePolicy.IsSafe(Context.Guild, role)
-                                             || !Context.Guild.CurrentUser.GuildPermissions.ManageRoles
-                                             || Context.Guild.CurrentUser.Hierarchy <= role.Position;
-
-                    var status = restorationBlocked
-                        ? " - restoration blocked"
-                        : string.Empty;
-
-                    rows.Add($"- <@&{id}>{status}");
-                }
-
-                await ReplyAsync(string.Join('\n', rows), ephemeral: false);
-            }
         }
 
         private Task<IUserMessage> ReplyAsync(string text, bool ephemeral = true) =>

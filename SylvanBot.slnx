@@ -9,7 +9,7 @@
     </Folder>
     <Folder Name="/ops/"/>
     <Folder Name="/ops/cicd/">
-        <File Path=".github/workflows/deploy-vps.yml"/>
+        <File Path=".github/workflows/deploy-production.yml"/>
         <File Path=".github/workflows/deploy-staging.yml"/>
         <File Path=".github/workflows/deploy-stack.yml"/>
         <File Path="scripts/deploy.py"/>

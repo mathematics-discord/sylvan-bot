@@ -32,43 +32,6 @@ public sealed class TicketDeliveryWorker(
         client.MessageReceived -= OnMessageAsync;
     }
 
-    private async Task OnMessageAsync(SocketMessage message)
-    {
-        if (message is not { Channel: IDMChannel channel, Source: MessageSource.User }
-            || message.Type is not (MessageType.Default or MessageType.Reply)
-            || message.Reference?.ReferenceType is { IsSpecified: true, Value: MessageReferenceType.Forward }
-            || string.IsNullOrWhiteSpace(message.Content))
-            return;
-
-        try
-        {
-            await using AsyncServiceScope scope = scopes.CreateAsyncScope();
-            TicketReminders reminders = scope.ServiceProvider.GetRequiredService<TicketReminders>();
-            string response;
-
-            try
-            {
-                DotNext.Optional<(ulong GuildId, string Response)> result = await reminders.ReplyAsync(message, _stoppingToken);
-
-                if (!result.HasValue)
-                    return;
-
-                response = result.Value.Response;
-                Wake(result.Value.GuildId);
-            }
-            catch (BotCommandException exception)
-            {
-                response = exception.Message;
-            }
-
-            await channel.SendMessageAsync(response, allowedMentions: AllowedMentions.None, options: TicketBoundary.Options(_stoppingToken));
-        }
-        catch (Exception exception) when (!_stoppingToken.IsCancellationRequested)
-        {
-            _logger.Warning("Ticket DM handling failed for message {MessageId} ({FailureType})", message.Id, exception.GetType().Name);
-        }
-    }
-
     public void Wake(ulong guildId = 0)
     {
         if (guildId != 0)
@@ -104,6 +67,43 @@ public sealed class TicketDeliveryWorker(
         catch (SemaphoreFullException)
         {
             // Durable work is already scheduled.
+        }
+    }
+
+    private async Task OnMessageAsync(SocketMessage message)
+    {
+        if (message is not { Channel: IDMChannel channel, Source: MessageSource.User }
+            || message.Type is not (MessageType.Default or MessageType.Reply)
+            || message.Reference?.ReferenceType is { IsSpecified: true, Value: MessageReferenceType.Forward }
+            || string.IsNullOrWhiteSpace(message.Content))
+            return;
+
+        try
+        {
+            await using AsyncServiceScope scope = scopes.CreateAsyncScope();
+            TicketReminders reminders = scope.ServiceProvider.GetRequiredService<TicketReminders>();
+            string response;
+
+            try
+            {
+                DotNext.Optional<(ulong GuildId, string Response)> result = await reminders.ReplyAsync(message, _stoppingToken);
+
+                if (!result.HasValue)
+                    return;
+
+                response = result.Value.Response;
+                Wake(result.Value.GuildId);
+            }
+            catch (BotCommandException exception)
+            {
+                response = exception.Message;
+            }
+
+            await channel.SendMessageAsync(response, allowedMentions: AllowedMentions.None, options: TicketBoundary.Options(_stoppingToken));
+        }
+        catch (Exception exception) when (!_stoppingToken.IsCancellationRequested)
+        {
+            _logger.Warning("Ticket DM handling failed for message {MessageId} ({FailureType})", message.Id, exception.GetType().Name);
         }
     }
 

@@ -22,23 +22,23 @@ public sealed class ActivityWorker(DiscordSocketClient client, ActivityService a
         _messages.Writer.TryComplete();
     }
 
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        await Task.WhenAll(ProcessAsync(stoppingToken), CleanupAsync(stoppingToken));
+    }
+
     private Task ReceivedAsync(SocketMessage message)
     {
         var eligible = message is SocketUserMessage
-                       && message.Channel is SocketGuildChannel
-                       && message.Source == MessageSource.User
-                       && !message.Author.IsBot
-                       && !message.Author.IsWebhook;
+            && message.Channel is SocketGuildChannel
+            && message.Source == MessageSource.User
+            && !message.Author.IsBot
+            && !message.Author.IsWebhook;
 
         if (eligible && !_messages.Writer.TryWrite((SocketUserMessage)message))
             logger.Warning("Activity queue full; skipped message {MessageId}", message.Id);
 
         return Task.CompletedTask;
-    }
-
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        await Task.WhenAll(ProcessAsync(stoppingToken), CleanupAsync(stoppingToken));
     }
 
     private async Task ProcessAsync(CancellationToken ct)

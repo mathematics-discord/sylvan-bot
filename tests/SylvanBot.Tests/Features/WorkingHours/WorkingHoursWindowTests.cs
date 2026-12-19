@@ -79,9 +79,6 @@ public sealed class WorkingHoursWindowTests
             threads: 1);
     }
 
-    private static string Clock(int seconds) => TimeOnly.FromTimeSpan(TimeSpan.FromSeconds(seconds))
-        .ToString("HH:mm:ss", CultureInfo.InvariantCulture);
-
     [TestCase("09:00:00Z", "17:00:00z", arg3: null)]
     [TestCase("09:00:00z", "17:00:00+00:00", arg3: null)]
     [TestCase("09:00:00+23:59", "17:00:00+23:59", arg3: null)]
@@ -181,6 +178,9 @@ public sealed class WorkingHoursWindowTests
     }
 
     public static WorkingHoursWindow Window(string start, string end) => WorkingHoursTimeParser.Parse(start: start, end: end, timezone: null);
+
+    private static string Clock(int seconds) => TimeOnly.FromTimeSpan(TimeSpan.FromSeconds(seconds))
+        .ToString("HH:mm:ss", CultureInfo.InvariantCulture);
 
     private static DateTimeOffset Utc(string text) => DateTimeOffset.Parse(input: text, formatProvider: CultureInfo.InvariantCulture);
 }

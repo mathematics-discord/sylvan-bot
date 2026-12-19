@@ -4,9 +4,6 @@ namespace SylvanBot.Features.Polls;
 
 internal static class PollPresentation
 {
-    // Ten full comments plus the longest question fit without splitting a voter across pages.
-    private static int PageSize(StaffPoll poll) => poll.Type == PollType.PublicWithComments ? 10 : 50;
-
     internal static int PageCount(StaffPoll poll) => Math.Max(1, (poll.Votes.Count + PageSize(poll) - 1) / PageSize(poll));
 
     internal static MessageComponent Build(StaffPoll poll, int page = 1)
@@ -14,11 +11,13 @@ internal static class PollPresentation
         var closed = poll.Status == PollStatus.Closed;
         var verb = closed ? "ended" : "ends";
         var heading = $"### Poll #{poll.Id:D3} by <@{poll.AuthorId}> — {verb} <t:{poll.EndsAt.ToUnixTimeSeconds()}:R>";
+
         ComponentBuilderV2 card = new ComponentBuilderV2()
             .WithTextDisplay($"{heading}\n{poll.Question}\n\n{Counts(poll)}")
             .WithSeparator();
 
         var action = poll.Type == PollType.PublicWithComments ? "comment" : "vote";
+
         ActionRowBuilder buttons = new ActionRowBuilder()
             .WithButton("YEA", $"poll:{action}:Yea", ButtonStyle.Success, disabled: closed)
             .WithButton("NAY", $"poll:{action}:Nay", ButtonStyle.Danger, disabled: closed)
@@ -28,6 +27,7 @@ internal static class PollPresentation
         {
             var pages = PageCount(poll);
             page = Math.Clamp(page, 1, pages);
+
             card.WithTextDisplay(VoterList(poll, page))
                 .WithSeparator()
                 .WithTextDisplay($"-# Page {page}/{pages}");
@@ -42,11 +42,15 @@ internal static class PollPresentation
     internal static string ClosingAnnouncement(StaffPoll poll)
     {
         var result = $"Poll #{poll.Id:D3} ended. {Counts(poll)}";
+
         if (poll.Type == PollType.Anonymous || poll.Votes.Count == 0)
             return result;
 
         return result + "\nVoters: " + string.Join(", ", poll.Votes.Select(vote => $"<@{vote.UserId}>"));
     }
+
+    // Ten full comments plus the longest question fit without splitting a voter across pages.
+    private static int PageSize(StaffPoll poll) => poll.Type == PollType.PublicWithComments ? 10 : 50;
 
     private static string Counts(StaffPoll poll)
     {
@@ -63,6 +67,7 @@ internal static class PollPresentation
             return "No votes yet.";
 
         var size = PageSize(poll);
+
         IEnumerable<string> lines = poll.Votes
             .OrderBy(vote => vote.VotedAt)
             .ThenBy(vote => vote.UserId)

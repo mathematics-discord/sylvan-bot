@@ -9,6 +9,7 @@ public sealed class CrabSettings
 {
     [DatabaseGenerated(DatabaseGeneratedOption.None)]
     public ulong GuildId { get; init; }
+
     public ulong ChannelId { get; set; }
     public ulong MessageId { get; set; }
 }

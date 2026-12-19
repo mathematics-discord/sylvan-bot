@@ -21,36 +21,44 @@ export default defineConfig({
             {slug: 'index', label: 'Introduction'},
             {slug: 'terms-of-service', label: 'Terms of Service'},
             {slug: 'privacy-policy', label: 'Privacy Policy'},
-            {label: 'Staff handbook', collapsed: true, items: [
-                {slug: 'staff/working-hours'},
-                {slug: 'staff/tickets', label: 'Ticket overview'},
-                {slug: 'staff/tickets/complete-a-ticket'},
-                {slug: 'staff/tickets/add-a-note'},
-                {slug: 'staff/tickets/find-a-ticket', label: 'Find tickets and member history'},
-                {slug: 'staff/tickets/review-tickets', label: 'Review tickets'},
-                {slug: 'staff/tickets/change-a-restriction', label: 'Change or lift a restriction'},
-                {slug: 'staff/tickets/hide-or-restore'},
-            ]},
-            {label: 'Server setup', items: [
-                {slug: 'setup/tickets'},
-                {slug: 'setup/working-hours'},
-            ]},
-            {label: 'Troubleshooting', items: [
-                {slug: 'help/tickets'},
-                {slug: 'help/working-hours'},
-            ]},
-            {label: 'Features', items: [
-                {slug: 'features', label: 'Overview'},
-                {slug: 'features/colours'},
-                {slug: 'features/reaction-roles'},
-                {slug: 'features/persistence'},
-                {slug: 'features/working-hours'},
-                {slug: 'features/sylvanmail'},
-                {slug: 'features/tickets'},
-                {slug: 'features/logging'},
-                {slug: 'features/automod'},
-                {slug: 'features/image-spam'},
-            ]},
+            {
+                label: 'Staff handbook', collapsed: true, items: [
+                    {slug: 'staff/working-hours'},
+                    {slug: 'staff/tickets', label: 'Ticket overview'},
+                    {slug: 'staff/tickets/complete-a-ticket'},
+                    {slug: 'staff/tickets/add-a-note'},
+                    {slug: 'staff/tickets/find-a-ticket', label: 'Find tickets and member history'},
+                    {slug: 'staff/tickets/review-tickets', label: 'Review tickets'},
+                    {slug: 'staff/tickets/change-a-restriction', label: 'Change or lift a restriction'},
+                    {slug: 'staff/tickets/hide-or-restore'},
+                ]
+            },
+            {
+                label: 'Server setup', items: [
+                    {slug: 'setup/tickets'},
+                    {slug: 'setup/working-hours'},
+                ]
+            },
+            {
+                label: 'Troubleshooting', items: [
+                    {slug: 'help/tickets'},
+                    {slug: 'help/working-hours'},
+                ]
+            },
+            {
+                label: 'Features', items: [
+                    {slug: 'features', label: 'Overview'},
+                    {slug: 'features/colours'},
+                    {slug: 'features/reaction-roles'},
+                    {slug: 'features/persistence'},
+                    {slug: 'features/working-hours'},
+                    {slug: 'features/sylvanmail'},
+                    {slug: 'features/tickets'},
+                    {slug: 'features/logging'},
+                    {slug: 'features/automod'},
+                    {slug: 'features/image-spam'},
+                ]
+            },
             {slug: 'commands', label: 'Command overview'},
             {
                 label: 'User commands',
@@ -75,7 +83,10 @@ export default defineConfig({
                     {slug: 'commands/persistence'},
                     {slug: 'commands/color-admin'},
                     {slug: 'commands/automod-admin'},
-                    {label: '/config sylvanmail', link: new URL(`${base.replace(/\/$/, '')}/commands/sylvanmail/#administrator-configuration`, site).href},
+                    {
+                        label: '/config sylvanmail',
+                        link: new URL(`${base.replace(/\/$/, '')}/commands/sylvanmail/#administrator-configuration`, site).href
+                    },
                     {slug: 'commands/role-react'},
                     {slug: 'commands/logging'},
                     {slug: 'commands/spam'},

@@ -1,6 +1,6 @@
-using Microsoft.EntityFrameworkCore.Migrations;
-
 #nullable disable
+
+using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace SylvanBot.Infrastructure.Migrations
 {
@@ -46,6 +46,22 @@ namespace SylvanBot.Infrastructure.Migrations
             CreateSettings(migrationBuilder);
         }
 
+        /// <inheritdoc />
+        protected override void Down(MigrationBuilder migrationBuilder)
+        {
+            migrationBuilder.DropTable(
+                name: "activity_awards");
+
+            migrationBuilder.DropTable(
+                name: "activity_members");
+
+            migrationBuilder.DropTable(
+                name: "activity_settings");
+
+            migrationBuilder.DropTable(
+                name: "activity_weights");
+        }
+
         private static void CreateSettings(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.CreateTable(
@@ -63,7 +79,10 @@ namespace SylvanBot.Infrastructure.Migrations
                 {
                     table.PrimaryKey("PK_activity_settings", x => x.GuildId);
                     table.CheckConstraint("CK_activity_cap", "\"MaxDaily\" >= 0");
-                    table.CheckConstraint("CK_activity_scores", "(\"Role1Id\" = 0 AND \"Role2Id\" = 0 AND \"Role1Score\" = 0 AND \"Role2Score\" = 0) OR (\"Role1Id\" <> 0 AND \"Role2Id\" <> 0 AND \"Role1Id\" <> \"Role2Id\" AND \"Role1Score\" > \"Role2Score\" AND \"Role2Score\" > 1000)");
+
+                    table.CheckConstraint(
+                        "CK_activity_scores",
+                        "(\"Role1Id\" = 0 AND \"Role2Id\" = 0 AND \"Role1Score\" = 0 AND \"Role2Score\" = 0) OR (\"Role1Id\" <> 0 AND \"Role2Id\" <> 0 AND \"Role1Id\" <> \"Role2Id\" AND \"Role1Score\" > \"Role2Score\" AND \"Role2Score\" > 1000)");
                 });
 
             migrationBuilder.CreateTable(
@@ -89,22 +108,6 @@ namespace SylvanBot.Infrastructure.Migrations
                 name: "IX_activity_awards_GuildId_UserId_AwardedAt",
                 table: "activity_awards",
                 columns: new[] { "GuildId", "UserId", "AwardedAt" });
-        }
-
-        /// <inheritdoc />
-        protected override void Down(MigrationBuilder migrationBuilder)
-        {
-            migrationBuilder.DropTable(
-                name: "activity_awards");
-
-            migrationBuilder.DropTable(
-                name: "activity_members");
-
-            migrationBuilder.DropTable(
-                name: "activity_settings");
-
-            migrationBuilder.DropTable(
-                name: "activity_weights");
         }
     }
 }

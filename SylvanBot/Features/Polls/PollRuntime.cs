@@ -15,33 +15,45 @@ public sealed class PollRuntime(DiscordSocketClient client, PollService polls, T
         PollChoice choice,
         DotNext.Optional<string> comment,
         CancellationToken ct) =>
-        EditAsync(async () =>
-        {
-            StaffPoll poll = await polls.VoteAsync(guildId, post.Id, userId, choice, comment, ct);
+        EditAsync(
+            async () =>
+            {
+                StaffPoll poll = await polls.VoteAsync(guildId, post.Id, userId, choice, comment, ct);
 
-            try
-            {
-                await RenderAsync(post, poll, PollPresentation.PageCount(poll), ct);
-            }
-            catch (Exception ex) when (!ct.IsCancellationRequested)
-            {
-                throw new BotCommandException("Your vote was saved, but I couldn't update the poll message.", ex);
-            }
-        }, ct);
+                try
+                {
+                    await RenderAsync(post, poll, PollPresentation.PageCount(poll), ct);
+                }
+                catch (Exception ex) when (!ct.IsCancellationRequested)
+                {
+                    throw new BotCommandException("Your vote was saved, but I couldn't update the poll message.", ex);
+                }
+            },
+            ct);
 
     public Task ShowPageAsync(IUserMessage post, ulong guildId, int page, CancellationToken ct) =>
-        EditAsync(async () =>
-        {
-            StaffPoll poll = await polls.GetAsync(guildId, post.Id, ct);
-            await RenderAsync(post, poll, page, ct);
-        }, ct);
+        EditAsync(
+            async () =>
+            {
+                StaffPoll poll = await polls.GetAsync(guildId, post.Id, ct);
+                await RenderAsync(post, poll, page, ct);
+            },
+            ct);
+
+    public override void Dispose()
+    {
+        base.Dispose();
+        _edits.Dispose();
+    }
 
     internal static Task RenderAsync(IUserMessage post, StaffPoll poll, int page, CancellationToken ct) =>
-        post.ModifyAsync(message =>
-        {
-            message.Components = PollPresentation.Build(poll, page);
-            message.AllowedMentions = AllowedMentions.None;
-        }, new RequestOptions { CancelToken = ct });
+        post.ModifyAsync(
+            message =>
+            {
+                message.Components = PollPresentation.Build(poll, page);
+                message.AllowedMentions = AllowedMentions.None;
+            },
+            new RequestOptions { CancelToken = ct });
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -57,8 +69,26 @@ public sealed class PollRuntime(DiscordSocketClient client, PollService polls, T
             {
                 logger.Error(ex, "Could not load open polls");
             }
+        } while (await timer.WaitForNextTickAsync(stoppingToken));
+    }
+
+    private static async Task AnnounceAsync(IMessageChannel channel, StaffPoll poll, CancellationToken ct)
+    {
+        AllowedMentions mentions = poll.Type == PollType.Anonymous
+            ? AllowedMentions.None
+            : new AllowedMentions { UserIds = [.. poll.Votes.Select(vote => vote.UserId)] };
+
+        try
+        {
+            await channel.SendMessageAsync(
+                PollPresentation.ClosingAnnouncement(poll),
+                allowedMentions: mentions,
+                options: new RequestOptions { CancelToken = ct, RetryMode = RetryMode.RetryRatelimit });
         }
-        while (await timer.WaitForNextTickAsync(stoppingToken));
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            // Closing announcements are best effort. Never repeat a voter ping.
+        }
     }
 
     private async Task CheckOpenPollsAsync(CancellationToken ct)
@@ -117,28 +147,10 @@ public sealed class PollRuntime(DiscordSocketClient client, PollService polls, T
         await AnnounceAsync(post.Channel, poll, ct);
     }
 
-    private static async Task AnnounceAsync(IMessageChannel channel, StaffPoll poll, CancellationToken ct)
-    {
-        AllowedMentions mentions = poll.Type == PollType.Anonymous
-            ? AllowedMentions.None
-            : new AllowedMentions { UserIds = [.. poll.Votes.Select(vote => vote.UserId)] };
-
-        try
-        {
-            await channel.SendMessageAsync(
-                PollPresentation.ClosingAnnouncement(poll),
-                allowedMentions: mentions,
-                options: new RequestOptions { CancelToken = ct, RetryMode = RetryMode.RetryRatelimit });
-        }
-        catch (Exception) when (!ct.IsCancellationRequested)
-        {
-            // Closing announcements are best effort. Never repeat a voter ping.
-        }
-    }
-
     private async Task EditAsync(Func<Task> edit, CancellationToken ct)
     {
         await _edits.WaitAsync(ct);
+
         try
         {
             await edit();
@@ -147,11 +159,5 @@ public sealed class PollRuntime(DiscordSocketClient client, PollService polls, T
         {
             _edits.Release();
         }
-    }
-
-    public override void Dispose()
-    {
-        base.Dispose();
-        _edits.Dispose();
     }
 }

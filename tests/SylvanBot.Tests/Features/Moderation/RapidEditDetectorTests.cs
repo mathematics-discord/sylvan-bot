@@ -4,19 +4,7 @@ namespace SylvanBot.Tests.Features.Moderation;
 
 public sealed class RapidEditDetectorTests
 {
-    private sealed class EditClock : TimeProvider
-    {
-        public DateTimeOffset Now { get; set; } = DateTimeOffset.UnixEpoch;
-        public override DateTimeOffset GetUtcNow() => Now;
-    }
-
     private readonly EditClock _clock = new EditClock();
-
-    private bool Edit(SpamDetector detector, SpamDetectorOptions options, ulong messageId, int milliseconds)
-    {
-        _clock.Now = DateTimeOffset.UnixEpoch.AddMilliseconds(milliseconds);
-        return detector.ObserveEdit(1, 2, messageId, _clock.Now, options);
-    }
 
     [Test]
     public void ThirdDistinctMessageCountsAtInclusiveBoundaryAfterRepeatEdit()
@@ -39,5 +27,17 @@ public sealed class RapidEditDetectorTests
         Assert.That(Edit(detector, options, 1, 0), Is.False);
         Assert.That(Edit(detector, options, 2, 2001), Is.False);
         Assert.That(Edit(detector, options, 3, 3000), Is.True);
+    }
+
+    private bool Edit(SpamDetector detector, SpamDetectorOptions options, ulong messageId, int milliseconds)
+    {
+        _clock.Now = DateTimeOffset.UnixEpoch.AddMilliseconds(milliseconds);
+        return detector.ObserveEdit(1, 2, messageId, _clock.Now, options);
+    }
+
+    private sealed class EditClock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = DateTimeOffset.UnixEpoch;
+        public override DateTimeOffset GetUtcNow() => Now;
     }
 }

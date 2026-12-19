@@ -3,41 +3,11 @@ using static SylvanBot.Features.SylvanMail.SylvanMailRequests;
 
 namespace SylvanBot.Features.SylvanMail;
 
-using DotNext;
-
 public sealed class SylvanMailDrafts(DiscordSocketClient client, ILogger logger) : ISylvanMailDrafts
 {
     public const string AnonymousEmoji = "\U0001F574";
     public const string SignedEmoji = "\U0001F9CD";
     public const string CancelEmoji = "\u274C";
-
-    // Consecutive reaction changes share Discord's rate limits. Wait within the caller's
-    // cancellation budget; this policy must not be used for sending message payloads.
-    private RequestOptions ReactionOptions(CancellationToken ct) =>
-        new RequestOptions
-        {
-            CancelToken = ct,
-            RetryMode = RetryMode.RetryRatelimit,
-            // Prefer Discord's precise relative reset over the SDK's HTTP-Date lag estimate.
-            UseSystemClock = false,
-            RatelimitCallback = info =>
-            {
-                if (info.Remaining == 0 || info.IsGlobal)
-
-                    logger.Debug(
-                        "ModMail reaction request exhausted rate bucket {Bucket}: limit {Limit}, remaining {Remaining}, reset after {ResetAfterMs} ms, retry after {RetryAfter}, global {Global}, estimated lag {LagMs} ms",
-                        info.Bucket,
-                        info.Limit,
-                        info.Remaining,
-                        info.ResetAfter?.TotalMilliseconds,
-                        info.RetryAfter,
-                        info.IsGlobal,
-                        info.Lag?.TotalMilliseconds);
-
-
-                return Task.CompletedTask;
-            },
-        };
 
     public static SylvanMailMessage ReadMessage(IUserMessage source, ulong? guildId)
     {
@@ -66,7 +36,7 @@ public sealed class SylvanMailDrafts(DiscordSocketClient client, ILogger logger)
             UnsupportedContent: unsupported);
     }
 
-    public async Task<Optional<SylvanMailMessage>> ReadDraftAsync(
+    public async Task<DotNext.Optional<SylvanMailMessage>> ReadDraftAsync(
         ulong threadId,
         ulong messageId,
         ulong authorId,
@@ -123,12 +93,12 @@ public sealed class SylvanMailDrafts(DiscordSocketClient client, ILogger logger)
         {
             await SetDraftReadyAsync(threadId: threadId, messageId: messageId, ready: false, ct: ct);
 
-            return new Optional<SylvanMailMessage>(ReadMessage(source: source, guildId: thread.GuildId));
+            return new DotNext.Optional<SylvanMailMessage>(ReadMessage(source: source, guildId: thread.GuildId));
         }
 
         var prefix = action != SylvanMailDraftAction.SendSigned ? "From staff: " : $"From {Format.Sanitize(source.Author.Username)}: ";
 
-        return new Optional<SylvanMailMessage>(
+        return new DotNext.Optional<SylvanMailMessage>(
             ReadMessage(source: source, guildId: thread.GuildId) with { Content = reply.Content, OutboundPrefix = prefix });
     }
 
@@ -227,4 +197,32 @@ public sealed class SylvanMailDrafts(DiscordSocketClient client, ILogger logger)
             LogFailure(logger: logger, "success reaction", sourceId: message.SourceMessageId, exception: exception);
         }
     }
+
+    // Consecutive reaction changes share Discord's rate limits. Wait within the caller's
+    // cancellation budget; this policy must not be used for sending message payloads.
+    private RequestOptions ReactionOptions(CancellationToken ct) =>
+        new RequestOptions
+        {
+            CancelToken = ct,
+            RetryMode = RetryMode.RetryRatelimit,
+            // Prefer Discord's precise relative reset over the SDK's HTTP-Date lag estimate.
+            UseSystemClock = false,
+            RatelimitCallback = info =>
+            {
+                if (info.Remaining == 0 || info.IsGlobal)
+
+                    logger.Debug(
+                        "ModMail reaction request exhausted rate bucket {Bucket}: limit {Limit}, remaining {Remaining}, reset after {ResetAfterMs} ms, retry after {RetryAfter}, global {Global}, estimated lag {LagMs} ms",
+                        info.Bucket,
+                        info.Limit,
+                        info.Remaining,
+                        info.ResetAfter?.TotalMilliseconds,
+                        info.RetryAfter,
+                        info.IsGlobal,
+                        info.Lag?.TotalMilliseconds);
+
+
+                return Task.CompletedTask;
+            },
+        };
 }

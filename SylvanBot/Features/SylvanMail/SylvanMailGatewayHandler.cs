@@ -1,5 +1,6 @@
-﻿using System.Threading.Channels;
-using System.Diagnostics;
+﻿using System.Diagnostics;
+using System.Threading.Channels;
+using Serilog.Context;
 using SylvanBot.Application.Features.SylvanMail;
 using SylvanBot.Gateway;
 using static System.StringComparison;
@@ -41,6 +42,8 @@ public sealed class SylvanMailGatewayHandler(
         _messages.Writer.TryComplete();
     }
 
+    public void StopMailAdmission() => mail.Client.MessageReceived -= DmReceivedAsync;
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         await foreach (MailWork message in _messages.Reader.ReadAllAsync(stoppingToken))
@@ -50,11 +53,14 @@ public sealed class SylvanMailGatewayHandler(
         }
     }
 
+    private static bool IsUserMessage(IUserMessage message) =>
+        message is { Author.IsBot: false, Author.IsWebhook: false, Source: MessageSource.User, Type: MessageType.Default or MessageType.Reply };
+
     private async Task ProcessAsync(MailWork message, CancellationToken stoppingToken)
     {
-        using IDisposable sourceScope = Serilog.Context.LogContext.PushProperty("SourceId", message.MessageId);
-        using IDisposable channelScope = Serilog.Context.LogContext.PushProperty("ChannelId", message.ChannelId);
-        using IDisposable operationScope = Serilog.Context.LogContext.PushProperty("MailOperation", message.GetType().Name);
+        using IDisposable sourceScope = LogContext.PushProperty("SourceId", message.MessageId);
+        using IDisposable channelScope = LogContext.PushProperty("ChannelId", message.ChannelId);
+        using IDisposable operationScope = LogContext.PushProperty("MailOperation", message.GetType().Name);
         var started = Stopwatch.GetTimestamp();
         var outcome = "completed";
 
@@ -127,9 +133,6 @@ public sealed class SylvanMailGatewayHandler(
         await drafts.HandleDraftAsync(message.ChannelId, message.MessageId, message.AuthorId, action, ct);
     }
 
-    private static bool IsUserMessage(IUserMessage message) =>
-        message is { Author.IsBot: false, Author.IsWebhook: false, Source: MessageSource.User, Type: MessageType.Default or MessageType.Reply };
-
     private Task ReceivedAsync(SocketMessage source)
     {
         if (source.Channel is IDMChannel || source is not IUserMessage message || !IsUserMessage(message))
@@ -137,8 +140,6 @@ public sealed class SylvanMailGatewayHandler(
 
         return QueueDraftAsync(message: message, edited: false);
     }
-
-    public void StopMailAdmission() => mail.Client.MessageReceived -= DmReceivedAsync;
 
     private Task DmReceivedAsync(SocketMessage source)
     {
@@ -197,7 +198,8 @@ public sealed class SylvanMailGatewayHandler(
         var signed = reaction.Emote is Emoji && string.Equals(name, SignedEmoji, Ordinal);
         var cancel = string.Equals(reaction.Emote.Name, CancelEmoji, Ordinal);
 
-        if (reaction.UserId == client.CurrentUser.Id || (!anonymous && !signed && !cancel)
+        if (reaction.UserId == client.CurrentUser.Id
+            || (!anonymous && !signed && !cancel)
             || !IsStaffPost(channel.HasValue ? channel.Value : client.GetChannel(channel.Id)))
             return Task.CompletedTask;
 

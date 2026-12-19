@@ -4,8 +4,6 @@ using SylvanBot.Application.Features.Automod;
 
 namespace SylvanBot.Features.Automod;
 
-using DotNext;
-
 internal static class AutomodRuleList
 {
     public const string Heading = "### Automod rules\n";
@@ -53,6 +51,39 @@ internal static class AutomodRuleList
         return (text, index, pages.Count);
     }
 
+    internal static string DescribeAction(AutomodRule rule)
+    {
+        if (rule.Action is AutomodAction.Delete or AutomodAction.Note)
+            return rule.Action.ToString();
+
+        DotNext.Optional<long> duration = rule.DurationSeconds is { } seconds ? new DotNext.Optional<long>(seconds) : default;
+
+        if (!duration.HasValue)
+            return rule.Action == AutomodAction.Ban ? "Ban, permanent" : "Mute, unspecified duration";
+
+        var value = duration.Value;
+        var unit = "second";
+
+        if (value > 0 && value % 86400 == 0)
+        {
+            value /= 86400;
+            unit = "day";
+        }
+        else if (value > 0 && value % 3600 == 0)
+        {
+            value /= 3600;
+            unit = "hour";
+        }
+        else if (value > 0 && value % 60 == 0)
+        {
+            value /= 60;
+            unit = "minute";
+        }
+
+        var plural = value == 1 ? string.Empty : "s";
+        return string.Create(CultureInfo.InvariantCulture, $"{rule.Action}, {value} {unit}{plural}");
+    }
+
     private static IEnumerable<string> FormatEntries(AutomodRule rule)
     {
         var action = DescribeAction(rule);
@@ -90,38 +121,5 @@ internal static class AutomodRuleList
         }
 
         yield return label + (continued ? continuation : string.Empty) + opening + pattern + closing;
-    }
-
-    internal static string DescribeAction(AutomodRule rule)
-    {
-        if (rule.Action is AutomodAction.Delete or AutomodAction.Note)
-            return rule.Action.ToString();
-
-        Optional<long> duration = rule.DurationSeconds is { } seconds ? new Optional<long>(seconds) : default;
-
-        if (!duration.HasValue)
-            return rule.Action == AutomodAction.Ban ? "Ban, permanent" : "Mute, unspecified duration";
-
-        var value = duration.Value;
-        var unit = "second";
-
-        if (value > 0 && value % 86400 == 0)
-        {
-            value /= 86400;
-            unit = "day";
-        }
-        else if (value > 0 && value % 3600 == 0)
-        {
-            value /= 3600;
-            unit = "hour";
-        }
-        else if (value > 0 && value % 60 == 0)
-        {
-            value /= 60;
-            unit = "minute";
-        }
-
-        var plural = value == 1 ? string.Empty : "s";
-        return string.Create(CultureInfo.InvariantCulture, $"{rule.Action}, {value} {unit}{plural}");
     }
 }

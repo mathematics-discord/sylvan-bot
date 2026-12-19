@@ -8,8 +8,6 @@ using static System.Net.HttpStatusCode;
 
 namespace SylvanBot.Features.Automod;
 
-using DotNext;
-
 public sealed class AutomodBanEnforcement(
     DiscordSocketClient client,
     IDbContextFactory<BotDbContext> contexts,
@@ -21,8 +19,8 @@ public sealed class AutomodBanEnforcement(
 
     public async Task BanAsync(ulong guildId, ulong userId, ulong messageId, AutomodRule rule, string reason, CancellationToken ct)
     {
-        Optional<long> seconds = rule.DurationSeconds is { } duration ? new Optional<long>(duration) : default;
-        Optional<DateTimeOffset> expiry = AutomodDuration.BanExpiry(seconds, clock.GetUtcNow());
+        DotNext.Optional<long> seconds = rule.DurationSeconds is { } duration ? new DotNext.Optional<long>(duration) : default;
+        DotNext.Optional<DateTimeOffset> expiry = AutomodDuration.BanExpiry(seconds, clock.GetUtcNow());
 
         await _gate.WaitAsync(ct);
 
@@ -87,12 +85,12 @@ public sealed class AutomodBanEnforcement(
         }
     }
 
+    public void Dispose() => _gate.Dispose();
+
     private static Expression<Func<AutomodBan, bool>> OutstandingBanFor(ulong guildId, ulong userId) =>
         value => value.GuildId == guildId
-                 && value.UserId == userId
-                 && (value.Status == "Pending" || value.Status == "Active" || value.Status == "Removing");
+            && value.UserId == userId
+            && (value.Status == "Pending" || value.Status == "Active" || value.Status == "Removing");
 
     private static RequestOptions Options(CancellationToken ct) => new RequestOptions { CancelToken = ct, RetryMode = RetryMode.AlwaysFail };
-
-    public void Dispose() => _gate.Dispose();
 }

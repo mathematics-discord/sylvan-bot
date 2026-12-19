@@ -1,39 +1,37 @@
-﻿using System.Data;
-using System.Collections.Concurrent;
-using SylvanBot.Application.Features.Tickets;
+﻿using System.Collections.Concurrent;
+using System.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using SylvanBot.Application.Features.Automod;
+using SylvanBot.Application.Features.Tickets;
 using SylvanBot.Application.Infrastructure.Data;
 
 namespace SylvanBot.Features.Automod;
-
-using DotNext;
 
 public sealed class AutomodRuntime(IDbContextFactory<BotDbContext> contexts, ILogger logger) : IHostedService, IDisposable
 {
     private readonly SemaphoreSlim _gate = new SemaphoreSlim(1, 1);
     private readonly ILogger _logger = logger.ForContext<AutomodRuntime>();
+    private readonly ConcurrentDictionary<ulong, byte> _closedGuilds = new ConcurrentDictionary<ulong, byte>();
     private ImmutableDictionary<ulong, AutomodConfiguration> _configurations = ImmutableDictionary<ulong, AutomodConfiguration>.Empty;
     private bool _loaded;
-    private readonly ConcurrentDictionary<ulong, byte> _closedGuilds = new ConcurrentDictionary<ulong, byte>();
 
     public bool IsEnabled(ulong guildId) => !_closedGuilds.ContainsKey(guildId)
-                                            && Current(guildId).TryGet(out AutomodConfiguration? configuration)
-                                            && configuration.Enabled;
+        && Current(guildId).TryGet(out AutomodConfiguration? configuration)
+        && configuration.Enabled;
 
     public void CloseGuild(ulong guildId) => _closedGuilds.TryAdd(guildId, 0);
 
     public void OpenGuild(ulong guildId) => _closedGuilds.TryRemove(guildId, out _);
 
 
-    public Optional<AutomodConfiguration> Current(ulong guildId)
+    public DotNext.Optional<AutomodConfiguration> Current(ulong guildId)
     {
         if (!Volatile.Read(ref _loaded))
             return default;
 
         ImmutableDictionary<ulong, AutomodConfiguration> configurations = Volatile.Read(ref _configurations);
-        return new Optional<AutomodConfiguration>(configurations.GetValueOrDefault(guildId, AutomodConfiguration.Empty));
+        return new DotNext.Optional<AutomodConfiguration>(configurations.GetValueOrDefault(guildId, AutomodConfiguration.Empty));
     }
 
     public async Task StartAsync(CancellationToken cancellationToken)
@@ -93,7 +91,7 @@ public sealed class AutomodRuntime(IDbContextFactory<BotDbContext> contexts, ILo
                     throw new InvalidOperationException("Automod startup loading has not completed.");
 
                 (AutomodRule[] rules, AutomodExemptRole[] roles, AutomodSettings[] settings, TicketConfiguration[] tickets) =
-                    await ReadAsync(new Optional<ulong>(guildId), ct);
+                    await ReadAsync(new DotNext.Optional<ulong>(guildId), ct);
 
                 IEnumerable<ulong> roleIds = roles
                     .Select(role => role.RoleId);
@@ -133,7 +131,7 @@ public sealed class AutomodRuntime(IDbContextFactory<BotDbContext> contexts, ILo
     public void Dispose() => _gate.Dispose();
 
     private async Task<(AutomodRule[] Rules, AutomodExemptRole[] Roles, AutomodSettings[] Settings, TicketConfiguration[] Tickets)> ReadAsync(
-        Optional<ulong> guildId,
+        DotNext.Optional<ulong> guildId,
         CancellationToken ct)
     {
         await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
