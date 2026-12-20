@@ -2,6 +2,13 @@
 
 Release notes are curated by hand with [Changie](https://changie.dev/).
 
+# v1.7.5 - 2026-12-20
+## General
+### Fixed
+- Crabs results ping the caller, and boards use Discord usernames.
+## Internal
+### Fixed
+- Restricted Crabs result mentions to the summoner and resolved board usernames from the socket cache.
 # v1.7.4 - 2026-12-20
 ## General
 ### Fixed
