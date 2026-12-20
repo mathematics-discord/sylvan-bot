@@ -1,4 +1,0 @@
-component: Internal
-kind: Fixed
-body: Skip inherited thread permissions when checking the Crabs subscription role.
-time: 2026-12-20T16:47:44.7651814Z

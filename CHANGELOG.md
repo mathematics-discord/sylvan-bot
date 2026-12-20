@@ -2,6 +2,13 @@
 
 Release notes are curated by hand with [Changie](https://changie.dev/).
 
+# v1.7.4 - 2026-12-20
+## General
+### Fixed
+- Fixed the role check used to render Crabs posts.
+## Internal
+### Fixed
+- Skip inherited thread permissions when checking the Crabs subscription role.
 # v1.7.3 - 2026-12-20
 ## General
 ### Changed
