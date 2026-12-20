@@ -189,7 +189,9 @@ public sealed partial class CrabPublisher
         if (!string.Equals(role.Name, GazetteRole, StringComparison.Ordinal) && !role.Name.StartsWith("crab-gazette-", StringComparison.Ordinal))
             throw new UnauthorizedAccessException("Unexpected Gazette role name.");
 
+        // Threads inherit overwrites from their parent channel. Discord.NET throws if asked for their own.
         var hasOverwrite = guild.Channels
+            .Where(channel => channel is not SocketThreadChannel)
             .SelectMany(channel => channel.PermissionOverwrites)
             .Any(entry => entry.TargetType == PermissionTarget.Role && entry.TargetId == role.Id);
 
