@@ -2,6 +2,13 @@
 
 Release notes are curated by hand with [Changie](https://changie.dev/).
 
+# v1.7.3 - 2026-12-20
+## General
+### Changed
+- Updated Crabs result rendering.
+## Internal
+### Changed
+- Updated Crabs roster persistence, score calculation, and publication recovery.
 # v1.7.2 - 2026-12-20
 ## General
 ### Fixed
