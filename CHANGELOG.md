@@ -2,6 +2,16 @@
 
 Release notes are curated by hand with [Changie](https://changie.dev/).
 
+# v1.7.0 - 2026-12-20
+## General
+### Changed
+- `/crab2` now calls officers from a Navy of 5,000. Open an expedition’s private manifest for 24 hours, or name an unnamed officer during a Service Inspection. AutoMod checks submissions and can time you out or ban you permanently. Use `/crab inspect`, `/crab named`, `/crab history`, and `/crab statistics` for private records. The Expedition Register ranks the top 50 players. The Office and Navy List show the Admiral of the Fleet and the top 50 officers. Read yesterday’s changes of command and promotions in the Admiralty Gazette at noon UTC, with a daily editorial on supreme command and a full supplement for busy days.
+## Moderation
+### Added
+- <@&1522665207225127034> and above can use `/mod crab2 service_number:` to remove a name privately and free the naming slot. Sylvan then updates the boards and current Gazette. A replacement supplement needs Attach Files. Enabled AutoMod Ban and Mute rules apply to submissions with the usual exemptions. If enforcement is unconfirmed, check the member’s status and audit log before acting on a notice in the private tickets channel.
+## Internal
+### Changed
+- Persist Navy service, personal bests, promotions, and tenures in PostgreSQL. Freeze daily proceedings and editorial copy without names. Checkpoint the search for interrupted sends across history pages and prune covered promotions only after verification. Temporary manifests and naming offers expire in Valkey. AutoMod ban records can identify a naming interaction without a message ID.
 # v1.6.3 - 2026-12-19
 ## General
 ### Added

@@ -1,0 +1,62 @@
+---
+title: /crab2 and /crab
+description: Call the Navy, name an officer, and look up private service records.
+---
+
+import RoleMention from '../../../components/RoleMention.astro';
+
+Run `/crab2` in the server’s crab channel. Sylvan posts the result there with
+your name, the number of crabs, and their combined crab power (CP). You can
+call again after six minutes and thirty seconds. If you call too early or in
+the wrong channel, only you see the reply.
+
+## Inspections and expeditions
+
+One crab answers a **Service Inspection**. If the officer is unnamed and
+you have fewer than 16 current names in this server, you can choose **Give
+them a name** within ten minutes. Only the caller can use the offer.
+
+**AutoMod checks the entire submission before spelling and spacing.** A
+match can result in a timeout or a ban, including a permanent ban. Use 1–32
+letters from A–Z or a–z, counting any spaces and hyphens towards the limit.
+Separate words with one space or hyphen. Names are public and may be shared
+by several officers. A retry keeps the original deadline.
+
+Two or more crabs sail on an expedition. The most senior officer commands.
+Anyone who can see the result can select **View expedition manifest** for
+24 hours. You get a private copy showing the crew in dispatch order, with
+their ranks and CP at the time. A removed or changed name is hidden.
+
+An Armada starts at 67 crabs. The chance of **more than 67** is 1 in 420.
+A larger call beats a smaller one for your personal best. Ties go to the
+higher CP, then the lower sum of the officers’ positions, then the earlier
+call.
+
+## Private records
+
+| Command | What you see |
+| --- | --- |
+| `/crab inspect service_number:32` | Current rank, naming credit, first sighting, service totals, and time in supreme command. Use a number from 1 to 5,000. |
+| `/crab named` | The officers you currently name. Select a member in `user` to see theirs. |
+| `/crab history` | Each term of supreme command, newest first, using current names. Page controls last 15 minutes. |
+| `/crab statistics` | Population, naming progress, inspections, expeditions, and changes of command. |
+
+## Remove a name
+
+<RoleMention id="1522665207225127034" /> and above can run
+`/mod crab2 service_number:32`. This clears the name and attribution, frees
+the member’s slot, and invalidates earlier offers. A future inspection can
+offer the officer a new name. Sylvan confirms removal privately.
+
+## Choose the channels
+
+<RoleMention id="administrators" /> can run
+`/config crabs2 channel:#crabs leaderboard:#crab-board`. Choose two
+different text channels in this server. Neither can host
+[announcement buttons](../config-announcements/). Sylvan needs **View
+Channel**, **Send Messages**, and **Read Message History** in both, plus
+**Attach Files** in the leaderboard channel.
+
+Play moves immediately and records carry over. The leaderboard channel
+is reserved. Sylvan leaves existing posts in place and does not update them.
+Servers with an earlier setup can keep playing in their original channel.
