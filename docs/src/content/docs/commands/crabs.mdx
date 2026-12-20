@@ -5,8 +5,8 @@ description: Call the Navy, name an officer, read the boards and Gazette, and lo
 
 import RoleMention from '../../../components/RoleMention.astro';
 
-Run `/crab2 call` in the server’s crab channel. Sylvan mentions you silently in
-one public result, including any new personal best. You can call again
+Run `/crab2 call` in the server’s crab channel. Sylvan pings only you in
+the public result, which includes any new personal best. You can call again
 after six minutes and thirty seconds. If you call too early or in the
 wrong channel, only you see the reply.
 
@@ -77,7 +77,10 @@ places, and known values beat missing ones at each step.
 ## The boards and Gazette
 
 The leaderboard channel has four permanent posts, followed by the latest
-issue of **The Admiralty Gazette** once the first issue is due.
+issue of **The Admiralty Gazette** once the first issue is due. The boards
+use Discord usernames for players and naming credits, with profile links
+where space permits. If a username is unavailable, the board shows the
+user ID.
 
 - **The Expedition Register** lists the best call from each of the top 50
   players in two posts, places 1–25 and 26–50. The same tie rules apply

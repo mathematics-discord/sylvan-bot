@@ -1,0 +1,4 @@
+component: Internal
+kind: Fixed
+body: Restricted Crabs result mentions to the summoner and resolved board usernames from the socket cache.
+time: 2026-12-20T16:56:37.4893729Z

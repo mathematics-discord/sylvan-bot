@@ -4,7 +4,7 @@ using SylvanBot.Application.Features.Crabs;
 
 namespace SylvanBot.Features.Crabs;
 
-// Resolved once per publication pass. Never use a display name for identity or ordering.
+// Resolve account usernames once per pass. Nicknames and global display names can break Discord links.
 internal sealed class CrabBoardMembers(CrabBoards boards, Func<ulong, string?> lookup)
 {
     private readonly Dictionary<ulong, string> _names = Resolve(boards, lookup);
@@ -16,20 +16,18 @@ internal sealed class CrabBoardMembers(CrabBoards boards, Func<ulong, string?> l
         SocketGuild? server = client.GetGuild(guild);
         var loading = false;
 
-        string? Name(ulong id)
+        string? Username(ulong id)
         {
             SocketGuildUser? member = server?.GetUser(id);
 
             if (member is null && server?.HasAllMembers != true)
                 loading = true;
 
-            return member?.DisplayName ?? Account(client.GetUser(id));
+            return member?.Username ?? client.GetUser(id)?.Username;
         }
 
-        return new CrabBoardMembers(boards, Name) { Loading = loading };
+        return new CrabBoardMembers(boards, Username) { Loading = loading };
     }
-
-    private static string? Account(SocketUser? user) => user?.GlobalName ?? user?.Username;
 
     private static Dictionary<ulong, string> Resolve(CrabBoards boards, Func<ulong, string?> lookup)
     {
@@ -103,8 +101,7 @@ internal sealed class CrabBoardMembers(CrabBoards boards, Func<ulong, string?> l
             .Replace('<', '＜')
             .Replace('>', '＞')
             .Replace('@', '＠')
-            .Replace(':', '：')
-            .Replace('.', '．');
+            .Replace(':', '：');
     }
 
     internal sealed class Layout
@@ -145,10 +142,12 @@ internal sealed class CrabBoardMembers(CrabBoards boards, Func<ulong, string?> l
         {
             var label = _labels[id];
             var link = FormattableString.Invariant($"[{label}](https://discord.com/users/{id})");
-            var cost = link.Length - label.Length;
+            // Keep the real dots in profile links. In plain text prevent website-like usernames from auto-linking.
+            var plain = label.Replace(".", @"\.", StringComparison.Ordinal);
+            var cost = link.Length - plain.Length;
 
             if (cost > LinkBudget)
-                return label;
+                return plain;
 
             LinkBudget -= cost;
             return link;

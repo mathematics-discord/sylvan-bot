@@ -169,7 +169,7 @@ public sealed class CrabTests
         CrabPresentation.Best(new Accepted(draw, default, prior)).ShouldContain("Higher Distinction wins (50.0005% against 50%).");
     }
 
-    /// <summary>Two halves preserve one unsigned ranking, even at the cutoff and with identical display names.</summary>
+    /// <summary>Two halves preserve one unsigned ranking, even at the cutoff and with identical labels.</summary>
     /// <param name="count">Players before ranking and taking the top fifty.</param>
     [TestCase(0)]
     [TestCase(1)]
@@ -203,6 +203,27 @@ public sealed class CrabTests
         }
     }
 
+    /// <summary>Username punctuation stays readable on the Register and both naming credits.</summary>
+    [Test]
+    public void ProfileLinksKeepUsernamePunctuation()
+    {
+        const ulong user = 1234567890123456789;
+        const string link = @"[snow\_blud.42](https://discord.com/users/1234567890123456789)";
+        CrabBoards.Standing player = new CrabBoards.Standing { UserId = user, Count = 56 };
+        Crab named = new Crab(1, 2, 2, 9)
+        {
+            Active = true, Name = "Snow", NamedBy = user, NamedAtUtc = DateTimeOffset.UnixEpoch,
+        };
+
+        CrabBoardText boards = Boards([player], [new RankedCrab(named, 2, CrabRank.ForGrade(9))], _ => "snow_blud.42");
+        boards.Register(false).ShouldContain(link);
+        boards.NavyList(Icon).ShouldContain(link);
+        boards.Office(Icon).ShouldContain(link);
+
+        CrabBoardMembers.Layout plain = new CrabBoardMembers.Layout(new Dictionary<ulong, string> { [user] = "www.crab.dev" }, 32);
+        plain.Member(user).ShouldBe(@"www\.crab\.dev");
+    }
+
     /// <summary>Untrusted labels never create extra links or mentions. The visible name is usable without a link.</summary>
     [Test]
     public void MemberLabelsRespectTheFinalEscapedBudget()
@@ -226,7 +247,7 @@ public sealed class CrabTests
         layout.LinkBudget.ShouldBe(0);
     }
 
-    /// <summary>A single oversized grapheme or an invisible nickname still leaves each member identifiable.</summary>
+    /// <summary>A single oversized grapheme or an invisible username still leaves each member identifiable.</summary>
     [Test]
     public void AnUnusableNameLeavesAReadableAccountLabel()
     {

@@ -11,7 +11,7 @@ namespace SylvanBot.Features.Crabs;
 /// <param name="logger">Records delivery progress without submitted names.</param>
 public sealed class CrabDelivery(CrabRecords records, CrabControls controls, CrabIcons icons, ILogger logger)
 {
-    /// <summary>Delivers one silent result followed by any genuine service honours.</summary>
+    /// <summary>Pings only the caller in the single result. Any subsequent honours are silent.</summary>
     /// <param name="channel">Original gameplay channel.</param>
     /// <param name="callId">Credited interaction ID.</param>
     /// <param name="result">Confirmed dispatch and delivery facts.</param>
@@ -52,8 +52,8 @@ public sealed class CrabDelivery(CrabRecords records, CrabControls controls, Cra
 
             await channel.SendMessageAsync(
                 components: draw.Build(button),
-                flags: MessageFlags.ComponentsV2 | MessageFlags.SuppressNotification,
-                allowedMentions: AllowedMentions.None,
+                flags: MessageFlags.ComponentsV2,
+                allowedMentions: new AllowedMentions { UserIds = [dispatch.SummonerId] },
                 options: Options(ct));
 
             sent++;
