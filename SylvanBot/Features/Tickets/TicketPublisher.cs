@@ -73,7 +73,7 @@ public sealed class TicketPublisher(
             {
                 sent = await SendAsync(destination, ticket, token);
             }
-            catch (Exception exception) when (exception is RateLimitedException || exception is HttpException http && IsRefusal(http.HttpCode))
+            catch (Exception exception) when (exception is RateLimitedException || (exception is HttpException http && IsRefusal(http.HttpCode)))
             {
                 ticket.SendUncertain = false;
                 await db.SaveChangesAsync(token);

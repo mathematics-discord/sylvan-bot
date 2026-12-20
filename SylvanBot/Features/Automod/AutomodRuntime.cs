@@ -10,7 +10,7 @@ namespace SylvanBot.Features.Automod;
 
 public sealed class AutomodRuntime(IDbContextFactory<BotDbContext> contexts, ILogger logger) : IHostedService, IDisposable
 {
-    private readonly SemaphoreSlim _gate = new SemaphoreSlim(1, 1);
+    private readonly SemaphoreSlim _gate = new SemaphoreSlim(initialCount: 1, maxCount: 1);
     private readonly ILogger _logger = logger.ForContext<AutomodRuntime>();
     private readonly ConcurrentDictionary<ulong, byte> _closedGuilds = new ConcurrentDictionary<ulong, byte>();
     private ImmutableDictionary<ulong, AutomodConfiguration> _configurations = ImmutableDictionary<ulong, AutomodConfiguration>.Empty;
@@ -20,7 +20,7 @@ public sealed class AutomodRuntime(IDbContextFactory<BotDbContext> contexts, ILo
         && Current(guildId).TryGet(out AutomodConfiguration? configuration)
         && configuration.Enabled;
 
-    public void CloseGuild(ulong guildId) => _closedGuilds.TryAdd(guildId, 0);
+    public void CloseGuild(ulong guildId) => _closedGuilds.TryAdd(guildId, value: 0);
 
     public void OpenGuild(ulong guildId) => _closedGuilds.TryRemove(guildId, out _);
 
@@ -41,7 +41,7 @@ public sealed class AutomodRuntime(IDbContextFactory<BotDbContext> contexts, ILo
         try
         {
             (AutomodRule[] rules, AutomodExemptRole[] roles, AutomodSettings[] settings, TicketConfiguration[] tickets) =
-                await ReadAsync(default, cancellationToken);
+                await ReadAsync(guildId: default, cancellationToken);
 
             ILookup<ulong, AutomodRule> rulesByGuild = rules.ToLookup(rule => rule.GuildId);
             ILookup<ulong, ulong> rolesByGuild = roles.ToLookup(role => role.GuildId, role => role.RoleId);
@@ -66,7 +66,7 @@ public sealed class AutomodRuntime(IDbContextFactory<BotDbContext> contexts, ILo
                         tickets.Any(configuration => configuration.GuildId == id && configuration.Enabled)));
 
             Volatile.Write(ref _configurations, configurations);
-            Volatile.Write(ref _loaded, true);
+            Volatile.Write(ref _loaded, value: true);
         }
         catch (Exception ex)
         {

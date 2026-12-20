@@ -16,7 +16,7 @@ partial class BotDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261219224058_AddSylvanMailSilences";
+    public override string LastMigrationId => "20261220023739_CrabNavyAndPublication";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -175,10 +175,13 @@ partial class BotDbContextModelSnapshot : ModelSnapshot
                 b.Property<long>("GuildId")
                     .HasColumnType("bigint");
 
+                b.Property<long?>("InteractionId")
+                    .HasColumnType("bigint");
+
                 b.Property<DateTimeOffset>("LastAttemptAt")
                     .HasColumnType("timestamp with time zone");
 
-                b.Property<long>("MessageId")
+                b.Property<long?>("MessageId")
                     .HasColumnType("bigint");
 
                 b.Property<DateTimeOffset>("NextCheckAt")
@@ -279,12 +282,105 @@ partial class BotDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("automod_settings");
             });
 
+        modelBuilder.Entity("SylvanBot.Application.Features.Crabs.Crab", b =>
+            {
+                b.Property<long>("GuildId")
+                    .HasColumnType("bigint");
+
+                b.Property<int>("ServiceNumber")
+                    .HasColumnType("integer");
+
+                b.Property<int>("CareerHigh")
+                    .HasColumnType("integer");
+
+                b.Property<long>("Commands")
+                    .HasColumnType("bigint");
+
+                b.Property<long>("Expeditions")
+                    .HasColumnType("bigint");
+
+                b.Property<long>("GrandArmadaCommands")
+                    .HasColumnType("bigint");
+
+                b.Property<long>("GrandFleetCommands")
+                    .HasColumnType("bigint");
+
+                b.Property<long>("Inspections")
+                    .HasColumnType("bigint");
+
+                b.Property<int>("LargestForce")
+                    .HasColumnType("integer");
+
+                b.Property<long>("NameRevision")
+                    .HasColumnType("bigint");
+
+                b.Property<DateTimeOffset?>("StoredFirstSighting")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("FirstSeenUtc");
+
+                b.Property<string>("StoredName")
+                    .HasColumnType("text")
+                    .HasColumnName("Name");
+
+                b.Property<long?>("StoredNamer")
+                    .HasColumnType("bigint")
+                    .HasColumnName("NamedBy");
+
+                b.Property<DateTimeOffset?>("StoredNamingTime")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("NamedAtUtc");
+
+                b.Property<int>("TiePosition")
+                    .HasColumnType("integer");
+
+                b.HasKey("GuildId", "ServiceNumber");
+
+                b.HasIndex("GuildId", "StoredNamer");
+
+                b.HasIndex("GuildId", "TiePosition")
+                    .IsUnique();
+
+                b.ToTable("crabs", t =>
+                    {
+                        t.HasCheckConstraint("CK_crabs_name", "num_nonnulls(\"Name\", \"NamedBy\", \"NamedAtUtc\") IN (0, 3)");
+                    });
+            });
+
+        modelBuilder.Entity("SylvanBot.Application.Features.Crabs.CrabEdition", b =>
+            {
+                b.Property<long>("GuildId")
+                    .HasColumnType("bigint");
+
+                b.Property<DateOnly>("Day")
+                    .HasColumnType("date");
+
+                b.Property<string>("Proceedings")
+                    .IsRequired()
+                    .HasColumnType("jsonb");
+
+                b.HasKey("GuildId", "Day");
+
+                b.ToTable("crab_editions");
+            });
+
         modelBuilder.Entity("SylvanBot.Application.Features.Crabs.CrabPlayer", b =>
             {
                 b.Property<long>("GuildId")
                     .HasColumnType("bigint");
 
                 b.Property<long>("UserId")
+                    .HasColumnType("bigint");
+
+                b.Property<DateTimeOffset?>("BestAchievedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<int>("BestCp")
+                    .HasColumnType("integer");
+
+                b.Property<int?>("BestPositionSum")
+                    .HasColumnType("integer");
+
+                b.Property<long?>("LastInteractionId")
                     .HasColumnType("bigint");
 
                 b.Property<DateTimeOffset>("LastInvokedAt")
@@ -298,20 +394,104 @@ partial class BotDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("crab_players");
             });
 
+        modelBuilder.Entity("SylvanBot.Application.Features.Crabs.CrabPromotion", b =>
+            {
+                b.Property<long>("GuildId")
+                    .HasColumnType("bigint");
+
+                b.Property<long>("InteractionId")
+                    .HasColumnType("bigint");
+
+                b.Property<int>("ServiceNumber")
+                    .HasColumnType("integer");
+
+                b.Property<int>("FromGrade")
+                    .HasColumnType("integer");
+
+                b.Property<long>("NameRevision")
+                    .HasColumnType("bigint");
+
+                b.Property<DateTimeOffset>("OccurredAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<int>("ToGrade")
+                    .HasColumnType("integer");
+
+                b.HasKey("GuildId", "InteractionId", "ServiceNumber");
+
+                b.HasIndex("GuildId", "OccurredAtUtc");
+
+                b.ToTable("crab_promotions");
+            });
+
         modelBuilder.Entity("SylvanBot.Application.Features.Crabs.CrabSettings", b =>
             {
                 b.Property<long>("GuildId")
                     .HasColumnType("bigint");
 
+                b.Property<long?>("BoardChannelId")
+                    .HasColumnType("bigint");
+
                 b.Property<long>("ChannelId")
+                    .HasColumnType("bigint");
+
+                b.Property<DateOnly?>("ClosedThrough")
+                    .HasColumnType("date");
+
+                b.Property<DateTimeOffset?>("CommissionedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<long?>("GameplayChannelId")
                     .HasColumnType("bigint");
 
                 b.Property<long>("MessageId")
                     .HasColumnType("bigint");
 
+                b.Property<string>("Publication")
+                    .HasColumnType("jsonb");
+
                 b.HasKey("GuildId");
 
                 b.ToTable("crab_settings");
+            });
+
+        modelBuilder.Entity("SylvanBot.Application.Features.Crabs.CrabTenure", b =>
+            {
+                b.Property<long>("GuildId")
+                    .HasColumnType("bigint");
+
+                b.Property<long>("Sequence")
+                    .HasColumnType("bigint");
+
+                b.Property<DateTimeOffset?>("EndedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<int>("Holder")
+                    .HasColumnType("integer");
+
+                b.Property<long?>("IncomingRevision")
+                    .HasColumnType("bigint");
+
+                b.Property<long?>("InteractionId")
+                    .HasColumnType("bigint");
+
+                b.Property<long?>("OutgoingRevision")
+                    .HasColumnType("bigint");
+
+                b.Property<DateTimeOffset>("StartedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.HasKey("GuildId", "Sequence");
+
+                b.HasIndex("GuildId")
+                    .IsUnique()
+                    .HasFilter("\"EndedAtUtc\" IS NULL");
+
+                b.HasIndex("GuildId", "Holder");
+
+                b.HasIndex("GuildId", "StartedAtUtc");
+
+                b.ToTable("crab_tenures");
             });
 
         modelBuilder.Entity("SylvanBot.Application.Features.Logging.LoggingConfiguration", b =>
@@ -1174,6 +1354,15 @@ partial class BotDbContextModelSnapshot : ModelSnapshot
 
                         t.HasCheckConstraint("CK_working_hours_settings_target", "\"PingRoleId\" IS NULL OR (\"PingRoleId\" <> 0 AND \"PingRoleId\" <> \"GuildId\")");
                     });
+            });
+
+        modelBuilder.Entity("SylvanBot.Application.Features.Crabs.CrabTenure", b =>
+            {
+                b.HasOne("SylvanBot.Application.Features.Crabs.Crab", null)
+                    .WithMany()
+                    .HasForeignKey("GuildId", "Holder")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("SylvanBot.Application.Features.Polls.PollVote", b =>

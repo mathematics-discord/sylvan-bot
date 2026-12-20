@@ -10,7 +10,11 @@ public sealed class AutomodBan
 
     public ulong UserId { get; init; }
 
-    public ulong MessageId { get; init; }
+    /// <summary>The triggering message, absent for a naming interaction.</summary>
+    public ulong? MessageId { get; init; }
+
+    /// <summary>The naming submission, absent for a message rule.</summary>
+    public ulong? InteractionId { get; init; }
 
     public long RuleId { get; init; }
 
@@ -57,8 +61,8 @@ public sealed class AutomodBan
     public bool AuditCoverageLost(DateTimeOffset now) => now - CheckedAt >= TimeSpan.FromDays(45);
 
     public bool CanExpire(DateTimeOffset now) => AuditId != 0
-                                                 && Status is "Active" or "Removing"
-                                                 && ExpiresAt.HasValue
-                                                 && ExpiresAt.Value <= now
-                                                 && LastAttemptAt <= now.AddSeconds(-30);
+        && Status is "Active" or "Removing"
+        && ExpiresAt.HasValue
+        && ExpiresAt.Value <= now
+        && LastAttemptAt <= now.AddSeconds(-30);
 }

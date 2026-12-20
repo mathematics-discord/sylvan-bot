@@ -70,7 +70,7 @@ public sealed class TicketModule(
     [CommandContextType(InteractionContextType.Guild)]
     public Task HideMessageAsync(IMessage message) => ExecuteAsync(async (actor, token) =>
         await ChangedAsync(
-            await coordinator.SetVisibilityAsync(actor, new TicketMessage(message.Channel.Id, message.Id), null, hidden: true, token)));
+            await coordinator.SetVisibilityAsync(actor, new TicketMessage(message.Channel.Id, message.Id), version: null, hidden: true, token)));
 
     [SlashCommand("note", "Save a moderator note and publish it to the staff tickets channel.")]
     public Task NoteAsync(
@@ -94,9 +94,9 @@ public sealed class TicketModule(
 
                 await ChangedAsync(await coordinator.CreateAsync(actor, subject, comment, token));
         },
-        defer: comment is not null);
+        comment is not null);
 
-    [ModalInteraction("ticket-note:*:*:*", true)]
+    [ModalInteraction("ticket-note:*:*:*", ignoreGroupNames: true)]
     public Task SaveNoteAsync(ulong guild, ulong owner, ulong subject, TicketCommentModal modal) => ExecuteAsync(async (actor, token) =>
     {
         RequireOwner(actor, guild, owner);
@@ -152,10 +152,10 @@ public sealed class TicketModule(
     public Task HideAsync([MinValue(1)] long id) => ExecuteAsync(async (actor, token) => await ChangedAsync(
         await coordinator.SetVisibilityAsync(actor, id, version: null, hidden: true, token)));
 
-    [ComponentInteraction("ticket:hide:*", true)]
+    [ComponentInteraction("ticket:hide:*", ignoreGroupNames: true)]
     public Task HideButtonAsync(long id) => HideAsync(id);
 
-    [ComponentInteraction("ticket:moderation-hide:*:*", true)]
+    [ComponentInteraction("ticket:moderation-hide:*:*", ignoreGroupNames: true)]
     public Task HideModerationAsync(long number, int version) => ExecuteAsync(async (actor, token) => await ChangedAsync(
         await coordinator.SetVisibilityAsync(actor, number, version, hidden: true, token)));
 
@@ -170,22 +170,22 @@ public sealed class TicketModule(
     [SlashCommand("edit", "Open a ticket's existing details in an editor.")]
     public Task EditAsync([MinValue(1)] long id) => OpenEditorAsync(id);
 
-    [ComponentInteraction("ticket:edit:*", true)]
+    [ComponentInteraction("ticket:edit:*", ignoreGroupNames: true)]
     public Task EditButtonAsync(long id) => OpenEditorAsync(id);
 
-    [ModalInteraction("ticket-kick-edit:*:*:*:*", true)]
+    [ModalInteraction("ticket-kick-edit:*:*:*:*", ignoreGroupNames: true)]
     public Task SaveKickAsync(ulong guild, ulong interaction, long number, int version, TicketCommentModal modal) =>
         SaveCommentAsync(guild, interaction, number, version, modal.Comment);
 
-    [ModalInteraction("ticket-edit:*:*:*:*", true)]
+    [ModalInteraction("ticket-edit:*:*:*:*", ignoreGroupNames: true)]
     public Task SaveNoteEditAsync(ulong guild, ulong interaction, long number, int version, TicketEditModal modal) =>
         SaveCommentAsync(guild, interaction, number, version, modal.Comment, modal.Hidden);
 
-    [ModalInteraction("ticket-moderation-edit:*:*:*:*", true)]
+    [ModalInteraction("ticket-moderation-edit:*:*:*:*", ignoreGroupNames: true)]
     public Task SaveModerationAsync(ulong guild, ulong interaction, long number, int version, TicketModerationEditModal modal) =>
         SaveDetailsAsync(guild, interaction, number, version, modal, review: false);
 
-    [ComponentInteraction("ticket:approve:*:*", true)]
+    [ComponentInteraction("ticket:approve:*:*", ignoreGroupNames: true)]
     public Task ApproveAsync(long number, int version) => ExecuteAsync(async (actor, token) =>
     {
         (Ticket Ticket, string Response) approval = await coordinator.ApproveAsync(actor, number, version, token);
@@ -194,12 +194,12 @@ public sealed class TicketModule(
     });
 
     [SlashCommand("review", "Work through tickets awaiting approval.")]
-    public Task ReviewAsync() => ExecuteAsync((actor, token) => QueueAsync(actor, 0, token));
+    public Task ReviewAsync() => ExecuteAsync((actor, token) => QueueAsync(actor, after: 0, token));
 
-    [ComponentInteraction(TicketReviewSummary.ReviewButtonId, true)]
+    [ComponentInteraction(TicketReviewSummary.ReviewButtonId, ignoreGroupNames: true)]
     public Task OpenReviewAsync() => ReviewAsync();
 
-    [ComponentInteraction("ticket:review-page:*:*", true)]
+    [ComponentInteraction("ticket:review-page:*:*", ignoreGroupNames: true)]
     public Task ReviewPageAsync(ulong owner, long after) => ExecuteAsync((actor, token) =>
     {
         RequireReviewOwner(actor, owner);
@@ -207,14 +207,14 @@ public sealed class TicketModule(
     });
 
     // Previously posted buttons also carried the navigation verb.
-    [ComponentInteraction("ticket:review:*:*:*", true)]
+    [ComponentInteraction("ticket:review:*:*:*", ignoreGroupNames: true)]
     public Task ReviewButtonAsync(ulong owner, long after, string action) => action switch
     {
         "skip" or "refresh" or "start" => ReviewPageAsync(owner, after),
         _ => throw new BotCommandException("Unknown review action."),
     };
 
-    [ComponentInteraction("ticket:review-approve:*:*:*", true)]
+    [ComponentInteraction("ticket:review-approve:*:*:*", ignoreGroupNames: true)]
     public Task ReviewApproveAsync(ulong owner, long number, int version) => ExecuteAsync(async (actor, token) =>
     {
         RequireReviewOwner(actor, owner);
@@ -232,10 +232,10 @@ public sealed class TicketModule(
         worker.Wake(Context.Guild!.Id);
     });
 
-    [ComponentInteraction("ticket:review-open:*:*", true)]
+    [ComponentInteraction("ticket:review-open:*:*", ignoreGroupNames: true)]
     public Task ReviewEditAsync(ulong owner, long number) => OpenEditorAsync(number, owner);
 
-    [ModalInteraction("ticket-review-edit:*:*:*:*", true)]
+    [ModalInteraction("ticket-review-edit:*:*:*:*", ignoreGroupNames: true)]
     public Task SaveReviewAsync(ulong guild, ulong interaction, long number, int version, TicketModerationEditModal modal) =>
         SaveDetailsAsync(guild, interaction, number, version, modal, review: true);
 
@@ -258,7 +258,7 @@ public sealed class TicketModule(
             interaction,
             async (actor, token) =>
             {
-                TicketDetails details = TicketDetails.ParseFields(null, comment);
+                TicketDetails details = TicketDetails.ParseFields(duration: null, comment);
                 (Ticket Ticket, string Response) edit = await coordinator.EditAsync(actor, number, version, details, token, hidden);
                 await ChangedAsync(edit.Response);
             });
@@ -407,12 +407,12 @@ public sealed class TicketModule(
         await ModifyOriginalResponseAsync(properties =>
         {
             properties.Content = (outcome is null ? string.Empty : outcome + "\n")
-                                 + TicketPresentation.OperationalDetails(ticket)
-                                 + (publication is null
-                                     ? string.Empty
-                                     : $"\n[Jump to ticket message]({
-                                         TicketPresentation.Link(actor.GuildId, publication.ChannelId, publication.MessageId)
-                                     })");
+                + TicketPresentation.OperationalDetails(ticket)
+                + (publication is null
+                    ? string.Empty
+                    : $"\n[Jump to ticket message]({
+                        TicketPresentation.Link(actor.GuildId, publication.ChannelId, publication.MessageId)
+                    })");
 
             properties.Embed = TicketPresentation.Describe(ticket);
             properties.Components = TicketPresentation.Buttons(ticket, actor);

@@ -23,21 +23,21 @@ public sealed class RoleColourReconciler(IDbContextFactory<BotDbContext> dbConte
 
     public async Task<ImmutableArray<IRole>> ListEligibleColoursAsync(IGuild guild, ulong userId, CancellationToken ct)
     {
-        Optional<IGuildUser> memberResult = await ReadMemberAsync(guild: guild, userId: userId, new RequestOptions { CancelToken = ct });
+        Optional<IGuildUser> memberResult = await ReadMemberAsync(guild, userId, new RequestOptions { CancelToken = ct });
 
         return memberResult is { HasValue: true, Value: var member }
-            ? EligibleColours(guild: guild, roles: member.RoleIds, await ReadMappingsAsync(guildId: guild.Id, ct: ct))
+            ? EligibleColours(guild, member.RoleIds, await ReadMappingsAsync(guild.Id, ct))
             : [];
     }
 
     public async Task<Optional<ulong>> TrySetUserColourAsync(IGuild guild, ulong userId, ulong? colourId, CancellationToken ct)
     {
-        SemaphoreSlim gate = _guildGates.GetOrAdd(key: guild.Id, _ => new SemaphoreSlim(initialCount: 1, maxCount: 1));
+        SemaphoreSlim gate = _guildGates.GetOrAdd(guild.Id, _ => new SemaphoreSlim(initialCount: 1, maxCount: 1));
         await gate.WaitAsync(ct);
 
         try
         {
-            return await SetUserColourAsync(guild: guild, userId: userId, colourId: colourId, ct: ct);
+            return await SetUserColourAsync(guild, userId, colourId, ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -46,10 +46,10 @@ public sealed class RoleColourReconciler(IDbContextFactory<BotDbContext> dbConte
         catch (Exception ex) when (ex is not BotCommandException)
         {
             _logger.Error(
-                exception: ex,
+                ex,
                 "Role colour update incomplete for guild {GuildId}, member {MemberId}",
-                propertyValue0: guild.Id,
-                propertyValue1: userId);
+                guild.Id,
+                userId);
 
             throw new BotCommandException("Discord could not complete the colour update. Your roles may have changed; please try again.", ex);
         }
@@ -66,17 +66,17 @@ public sealed class RoleColourReconciler(IDbContextFactory<BotDbContext> dbConte
         Optional<ImmutableArray<RoleColourOption>> previousMappings,
         CancellationToken ct)
     {
-        SemaphoreSlim gate = _guildGates.GetOrAdd(key: guild.Id, _ => new SemaphoreSlim(initialCount: 1, maxCount: 1));
+        SemaphoreSlim gate = _guildGates.GetOrAdd(guild.Id, _ => new SemaphoreSlim(initialCount: 1, maxCount: 1));
         await gate.WaitAsync(ct);
 
         try
         {
             return await ProcessRoleColourReconciliation(
-                guild: guild,
-                userId: userId,
-                previousRoleIds: previousRoleIds,
-                previousMappings: previousMappings,
-                ct: ct);
+                guild,
+                userId,
+                previousRoleIds,
+                previousMappings,
+                ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -85,10 +85,10 @@ public sealed class RoleColourReconciler(IDbContextFactory<BotDbContext> dbConte
         catch (Exception ex)
         {
             _logger.Error(
-                exception: ex,
+                ex,
                 "Role colour update incomplete for guild {GuildId}, member {MemberId}",
-                propertyValue0: guild.Id,
-                propertyValue1: userId);
+                guild.Id,
+                userId);
 
             return false;
         }
@@ -106,7 +106,7 @@ public sealed class RoleColourReconciler(IDbContextFactory<BotDbContext> dbConte
     {
         try
         {
-            ImmutableArray<RoleColourOption> current = await ReadMappingsAsync(guildId: guild.Id, ct: ct);
+            ImmutableArray<RoleColourOption> current = await ReadMappingsAsync(guild.Id, ct);
             ImmutableArray<RoleColourOption> old = previousMappings is { HasValue: true, Value: var supplied } ? supplied : [];
 
             if (current.IsEmpty && old.IsEmpty)
@@ -119,25 +119,25 @@ public sealed class RoleColourReconciler(IDbContextFactory<BotDbContext> dbConte
                 throw new InvalidOperationException("Guild member cache is incomplete.");
 
             IReadOnlyCollection<IGuildUser> members = await guild.GetUsersAsync(
-                mode: CacheMode.AllowDownload,
+                CacheMode.AllowDownload,
                 new RequestOptions { CancelToken = ct });
 
             var incomplete = 0;
 
             foreach (IGuildUser member in members)
             {
-                var participates = HeldGrants(guildId: guild.Id, roles: member.RoleIds, mappings: current).Any();
-                var participated = HeldGrants(guildId: guild.Id, roles: member.RoleIds, mappings: old).Any();
+                var participates = HeldGrants(guild.Id, member.RoleIds, current).Any();
+                var participated = HeldGrants(guild.Id, member.RoleIds, old).Any();
 
                 if (!participates && !participated)
                     continue;
 
                 var complete = await ReconcileUserRolesAsync(
-                    guild: guild,
-                    userId: member.Id,
-                    previousRoleIds: new Optional<ImmutableArray<ulong>>(member.RoleIds.ToImmutableArray()),
-                    previousMappings: new Optional<ImmutableArray<RoleColourOption>>(old),
-                    ct: ct);
+                    guild,
+                    member.Id,
+                    new Optional<ImmutableArray<ulong>>(member.RoleIds.ToImmutableArray()),
+                    new Optional<ImmutableArray<RoleColourOption>>(old),
+                    ct);
 
                 if (!complete)
                     incomplete++;
@@ -151,7 +151,7 @@ public sealed class RoleColourReconciler(IDbContextFactory<BotDbContext> dbConte
         }
         catch (Exception ex)
         {
-            _logger.Error(exception: ex, "Role colour guild check incomplete for guild {GuildId}", propertyValue: guild.Id);
+            _logger.Error(ex, "Role colour guild check incomplete for guild {GuildId}", guild.Id);
             return 1;
         }
     }
@@ -181,11 +181,11 @@ public sealed class RoleColourReconciler(IDbContextFactory<BotDbContext> dbConte
 
     private static ImmutableArray<IRole> EligibleColours(IGuild guild, IReadOnlyCollection<ulong> roles, ImmutableArray<RoleColourOption> mappings) =>
     [
-        .. HeldGrants(guildId: guild.Id, roles: roles, mappings: mappings)
-            .Where(o => MappingProblem(guild: guild, sourceId: o.SourceRoleId, colourId: o.DisplayRoleId) is null)
+        .. HeldGrants(guild.Id, roles, mappings)
+            .Where(o => MappingProblem(guild, o.SourceRoleId, o.DisplayRoleId) is null)
             .Select(o => guild.GetRole(o.DisplayRoleId))
             .DistinctBy(role => role.Id)
-            .OrderBy(role => role.Name, comparer: StringComparer.OrdinalIgnoreCase)
+            .OrderBy(role => role.Name, StringComparer.OrdinalIgnoreCase)
             .ThenBy(role => role.Id),
     ];
 
@@ -196,12 +196,12 @@ public sealed class RoleColourReconciler(IDbContextFactory<BotDbContext> dbConte
         ulong guildId,
         IReadOnlyCollection<ulong> roles,
         ImmutableArray<RoleColourOption> mappings)
-        => mappings.Where(o => HoldsSource(guildId: guildId, roles: roles, sourceId: o.SourceRoleId));
+        => mappings.Where(o => HoldsSource(guildId, roles, o.SourceRoleId));
 
     private static async Task RemoveColoursAsync(IGuildUser member, IEnumerable<ulong> colours, RequestOptions request)
     {
         foreach (var roleId in colours)
-            await member.RemoveRoleAsync(roleId: roleId, options: request);
+            await member.RemoveRoleAsync(roleId, request);
     }
 
     private static Optional<ulong> SoleColour(HashSet<ulong> colours) => colours.Count == 1
@@ -225,22 +225,22 @@ public sealed class RoleColourReconciler(IDbContextFactory<BotDbContext> dbConte
     private async Task<Optional<ulong>> SetUserColourAsync(IGuild guild, ulong userId, ulong? colourId, CancellationToken ct)
     {
         RequestOptions request = new RequestOptions { CancelToken = ct };
-        Optional<IGuildUser> memberResult = await ReadMemberAsync(guild: guild, userId: userId, request: request);
+        Optional<IGuildUser> memberResult = await ReadMemberAsync(guild, userId, request);
 
         if (memberResult is not { HasValue: true, Value: var member })
             throw new BotCommandException("The member is no longer in this guild.");
 
-        ImmutableArray<RoleColourOption> mappings = await ReadMappingsAsync(guildId: guild.Id, ct: ct);
+        ImmutableArray<RoleColourOption> mappings = await ReadMappingsAsync(guild.Id, ct);
 
         if (colourId.HasValue)
         {
-            ImmutableArray<IRole> eligible = EligibleColours(guild: guild, roles: member.RoleIds, mappings: mappings);
+            ImmutableArray<IRole> eligible = EligibleColours(guild, member.RoleIds, mappings);
 
             if (!eligible.Any(role => role.Id == colourId.Value))
                 throw new BotCommandException("That colour is no longer available to you.");
         }
 
-        HashSet<ulong> worn = ManagedDisplayRoles(roles: member.RoleIds, mappings: mappings);
+        HashSet<ulong> worn = ManagedDisplayRoles(member.RoleIds, mappings);
 
         HashSet<ulong> remove = worn
             .Where(id => id != colourId)
@@ -251,17 +251,17 @@ public sealed class RoleColourReconciler(IDbContextFactory<BotDbContext> dbConte
         if (remove.Count == 0 && !addColour)
             return SoleColour(worn);
 
-        await RemoveColoursAsync(member: member, colours: remove, request: request);
+        await RemoveColoursAsync(member, remove, request);
 
         if (addColour)
-            await member.AddRoleAsync(roleId: colourId!.Value, options: request);
+            await member.AddRoleAsync(colourId!.Value, request);
 
-        Optional<IGuildUser> actualResult = await ReadMemberAsync(guild: guild, userId: userId, request: request);
+        Optional<IGuildUser> actualResult = await ReadMemberAsync(guild, userId, request);
 
         if (actualResult is not { HasValue: true, Value: var actual })
             throw RolesChangedError();
 
-        HashSet<ulong> actualColours = ManagedDisplayRoles(roles: actual.RoleIds, mappings: mappings);
+        HashSet<ulong> actualColours = ManagedDisplayRoles(actual.RoleIds, mappings);
 
         if (colourId.HasValue)
         {
@@ -269,9 +269,7 @@ public sealed class RoleColourReconciler(IDbContextFactory<BotDbContext> dbConte
                 throw RolesChangedError();
         }
         else if (actualColours.Count != 0)
-        {
             throw RolesChangedError();
-        }
 
         return SoleColour(actualColours);
     }
@@ -284,49 +282,49 @@ public sealed class RoleColourReconciler(IDbContextFactory<BotDbContext> dbConte
         CancellationToken ct)
     {
         RequestOptions request = new RequestOptions { CancelToken = ct };
-        Optional<IGuildUser> memberResult = await ReadMemberAsync(guild: guild, userId: userId, request: request);
+        Optional<IGuildUser> memberResult = await ReadMemberAsync(guild, userId, request);
 
         if (memberResult is not { HasValue: true, Value: var member })
             return false;
 
-        ImmutableArray<RoleColourOption> mappings = await ReadMappingsAsync(guildId: guild.Id, ct: ct);
+        ImmutableArray<RoleColourOption> mappings = await ReadMappingsAsync(guild.Id, ct);
         ImmutableArray<RoleColourOption> old = previousMappings is { HasValue: true, Value: var supplied } ? supplied : mappings;
 
         HashSet<ulong> worn = ManagedDisplayRoles(
-            roles: member.RoleIds,
+            member.RoleIds,
             mappings
                 .Concat(old));
 
-        var holdsGrant = HeldGrants(guildId: guild.Id, roles: member.RoleIds, mappings: mappings)
+        var holdsGrant = HeldGrants(guild.Id, member.RoleIds, mappings)
             .Any();
 
-        HashSet<ulong> eligible = EligibleColours(guild: guild, roles: member.RoleIds, mappings: mappings)
+        HashSet<ulong> eligible = EligibleColours(guild, member.RoleIds, mappings)
             .Select(role => role.Id)
             .ToHashSet();
 
         IReadOnlyCollection<ulong> before = previousRoleIds is { HasValue: true, Value: var roles } ? roles : member.RoleIds;
 
-        HashSet<ulong> previouslyGranted = HeldGrants(guildId: guild.Id, roles: before, mappings: old)
+        HashSet<ulong> previouslyGranted = HeldGrants(guild.Id, before, old)
             .Select(mapping => mapping.DisplayRoleId)
             .ToHashSet();
 
         IReadOnlySet<ulong> remove = RoleColourSelection.Removals(
-            worn: worn,
-            holdsGrant: holdsGrant,
-            eligible: eligible,
-            previouslyGranted: previouslyGranted);
+            worn,
+            holdsGrant,
+            eligible,
+            previouslyGranted);
 
         if (remove.Count == 0)
             return true;
 
-        await RemoveColoursAsync(member: member, colours: remove, request: request);
-        Optional<IGuildUser> actualResult = await ReadMemberAsync(guild: guild, userId: userId, request: request);
+        await RemoveColoursAsync(member, remove, request);
+        Optional<IGuildUser> actualResult = await ReadMemberAsync(guild, userId, request);
 
         if (actualResult is not { HasValue: true, Value: var actual })
             return false;
 
         HashSet<ulong> actualColours = ManagedDisplayRoles(
-            roles: actual.RoleIds,
+            actual.RoleIds,
             mappings
                 .Concat(old));
 
@@ -350,8 +348,8 @@ public sealed class RoleColourReconciler(IDbContextFactory<BotDbContext> dbConte
     {
         IGuildUser? member =
             guild is SocketGuild
-                ? await discordClient.Rest.GetGuildUserAsync(guildId: guild.Id, id: userId, options: request)
-                : await guild.GetUserAsync(id: userId, mode: CacheMode.AllowDownload, options: request);
+                ? await discordClient.Rest.GetGuildUserAsync(guild.Id, userId, request)
+                : await guild.GetUserAsync(userId, CacheMode.AllowDownload, request);
 
         return member is null ? default : new Optional<IGuildUser>(member);
     }

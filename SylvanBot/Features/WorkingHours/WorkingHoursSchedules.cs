@@ -126,9 +126,7 @@ public sealed class WorkingHoursSchedules(
             preference.EnableSchedule(schedule);
         }
         else
-        {
             preference?.DisableSchedule();
-        }
 
         await db.SaveChangesAsync(ct);
     }

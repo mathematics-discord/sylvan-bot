@@ -86,7 +86,7 @@ public sealed class TicketTimeoutEnforcement(DiscordSocketClient client, TicketB
             return;
 
         var enforcementStopped = !ticket.IsActiveTimeout
-                                 || (ticket.ExpirySuspended && ticket.Pending?.RequestedBy is null);
+            || (ticket.ExpirySuspended && ticket.Pending?.RequestedBy is null);
 
         if (enforcementStopped)
         {
@@ -201,9 +201,9 @@ public sealed class TicketTimeoutEnforcement(DiscordSocketClient client, TicketB
 
                     var newer = observations
                         .Any(value => value.Action == TicketAction.Timeout
-                                      && value.SubjectUserId == ticket.SubjectUserId
-                                      && value.AuditId > ticket.LastAuditId
-                                      && (!value.OperationId.HasValue || value.OperationId.Value != pending.Id));
+                            && value.SubjectUserId == ticket.SubjectUserId
+                            && value.AuditId > ticket.LastAuditId
+                            && (!value.OperationId.HasValue || value.OperationId.Value != pending.Id));
 
                     if (newer)
                         return string.Empty;

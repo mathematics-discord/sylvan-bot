@@ -21,6 +21,7 @@ public sealed class SylvanMailSilence
         try
         {
             TicketDetails details = TicketDetails.ParseFields(duration, comment: null);
+
             if (details.Expiry(now) is { } expiry)
                 return expiry;
         }

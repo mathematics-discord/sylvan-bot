@@ -8,14 +8,14 @@ public sealed record SylvanMailReply(string Content)
         var nicknameMention = $"<@!{botId}>";
 
         var explicitMention =
-            content.Contains(value: mention, comparisonType: StringComparison.Ordinal)
-            || content.Contains(value: nicknameMention, comparisonType: StringComparison.Ordinal);
+            content.Contains(mention, StringComparison.Ordinal)
+            || content.Contains(nicknameMention, StringComparison.Ordinal);
 
         if (explicitMention)
         {
             var body = content
-                .Replace(oldValue: mention, newValue: string.Empty, comparisonType: StringComparison.Ordinal)
-                .Replace(oldValue: nicknameMention, newValue: string.Empty, comparisonType: StringComparison.Ordinal)
+                .Replace(mention, string.Empty, StringComparison.Ordinal)
+                .Replace(nicknameMention, string.Empty, StringComparison.Ordinal)
                 .Trim();
 
             return new SylvanMailReply(Content: body);

@@ -30,7 +30,7 @@ public sealed class ModerationLogPublisher(
         if (logChannel is null)
             return;
 
-        await SendLogAsync(logChannel, [], ct, text: MemberLogFormatter.Format(entry));
+        await SendLogAsync(logChannel, [], ct, MemberLogFormatter.Format(entry));
     }
 
     public async Task PublishEditAsync(
@@ -44,19 +44,19 @@ public sealed class ModerationLogPublisher(
         CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        IMessageChannel? logChannel = await scope.GetLogChannelAsync(guildId: guildId, sourceChannel: sourceChannel, forEdits: true, ct: ct);
+        IMessageChannel? logChannel = await scope.GetLogChannelAsync(guildId, sourceChannel, forEdits: true, ct);
 
         if (logChannel is null || expiresAtUtc <= DateTimeOffset.UtcNow)
             return;
 
         ModerationLogComponents.ModerationLogMessage compactLog = ModerationLogComponents.BuildEditLog(
-            messageJumpUrl: messageJumpUrl,
-            channelId: sourceChannel.Id,
-            authorId: authorId,
-            beforeContent: beforeContent,
-            afterContent: afterContent);
+            messageJumpUrl,
+            sourceChannel.Id,
+            authorId,
+            beforeContent,
+            afterContent);
 
-        await SendLogAsync(logChannel: logChannel, attachments: compactLog.Attachments, ct: ct, components: compactLog.Components);
+        await SendLogAsync(logChannel, compactLog.Attachments, ct, components: compactLog.Components);
     }
 
     public async Task<bool> PublishDeletionAsync(
@@ -68,13 +68,13 @@ public sealed class ModerationLogPublisher(
         var messageId = deletedMessage.MessageId;
 
         ct.ThrowIfCancellationRequested();
-        IMessageChannel? logChannel = await scope.GetLogChannelAsync(guildId: guildId, sourceChannel: sourceChannel, forEdits: false, ct: ct);
+        IMessageChannel? logChannel = await scope.GetLogChannelAsync(guildId, sourceChannel, forEdits: false, ct);
 
         if (logChannel is null)
             return false;
 
         List<DownloadedAttachment> attachments = [];
-        var precedingMessageJumpUrl = await TryGetPrecedingMessageJumpUrlAsync(sourceChannel: sourceChannel, deletedMessageId: messageId, ct: ct);
+        var precedingMessageJumpUrl = await TryGetPrecedingMessageJumpUrlAsync(sourceChannel, messageId, ct);
         int omittedAttachmentCount;
 
         using (CancellationTokenSource downloadTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct))
@@ -82,25 +82,25 @@ public sealed class ModerationLogPublisher(
             downloadTimeout.CancelAfter(TimeSpan.FromSeconds(10));
 
             omittedAttachmentCount = await DownloadAttachmentsAsync(
-                deletedMessage: deletedMessage,
-                attachments: attachments,
-                ct: downloadTimeout.Token);
+                deletedMessage,
+                attachments,
+                downloadTimeout.Token);
         }
 
         ct.ThrowIfCancellationRequested();
 
         ModerationLogComponents.ModerationLogMessage compactLog = ModerationLogComponents.BuildDeleteLog(
-            channelId: sourceChannel.Id,
-            authorId: deletedMessage.AuthorId,
-            precedingMessageJumpUrl: precedingMessageJumpUrl,
-            content: deletedMessage.Content,
-            attachments: attachments,
-            omittedAttachmentCount: omittedAttachmentCount);
+            sourceChannel.Id,
+            deletedMessage.AuthorId,
+            precedingMessageJumpUrl,
+            deletedMessage.Content,
+            attachments,
+            omittedAttachmentCount);
 
         if (deletedMessage.ExpiresAtUtc <= DateTimeOffset.UtcNow)
             return false;
 
-        await SendLogAsync(logChannel: logChannel, attachments: compactLog.Attachments, ct: ct, components: compactLog.Components);
+        await SendLogAsync(logChannel, compactLog.Attachments, ct, components: compactLog.Components);
 
         return true;
     }
@@ -119,21 +119,21 @@ public sealed class ModerationLogPublisher(
             return false;
 
         IMessageChannel? logChannel = await scope.GetLogChannelAsync(
-            guildId: guildChannel.GuildId,
-            sourceChannel: sourceChannel,
+            guildChannel.GuildId,
+            sourceChannel,
             forEdits: false,
-            ct: ct);
+            ct);
 
         if (logChannel is null)
             return false;
 
         var moderatorId = await audit.TryGetBulkDeleteModeratorAsync(
-            guildId: guildChannel.GuildId,
-            channelId: sourceChannel.Id,
-            originalMessageCount: originalMessageCount,
-            soleAuthorId: soleAuthorId,
-            deletedAt: deletedAt,
-            ct: ct);
+            guildChannel.GuildId,
+            sourceChannel.Id,
+            originalMessageCount,
+            soleAuthorId,
+            deletedAt,
+            ct);
 
         var timestamp = ModerationLogComponents.FormatTimestamp(deletedAt);
 
@@ -195,20 +195,24 @@ public sealed class ModerationLogPublisher(
         (DateTimeOffset CreatedAtUtc, string Name, string, string Content)[] rows = included
             .Select(message => (message.CreatedAtUtc, sourceChannel.Name, usernames[message.AuthorId], message.Content))
             .ToArray();
+
         DownloadedAttachment transcript = new DownloadedAttachment("bulk-delete.txt", "text/plain; charset=utf-8", BulkDeleteTranscript.Create(rows));
 
         IEnumerable<ulong> affected = included
             .Select(message => message.AuthorId)
             .Distinct();
+
         var heading = $"{text}\nAffected:";
         var summary = heading;
         IReadOnlyCollection<DownloadedAttachment> attachments = [transcript];
+
         foreach (var authorId in affected)
         {
             var mention = $" <@{authorId}>";
+
             if (summary.Length + mention.Length > DiscordConfig.MaxMessageSize)
             {
-                await SendLogAsync(logChannel, attachments, ct, text: summary);
+                await SendLogAsync(logChannel, attachments, ct, summary);
                 attachments = [];
                 summary = heading;
             }
@@ -216,7 +220,7 @@ public sealed class ModerationLogPublisher(
             summary += mention;
         }
 
-        await SendLogAsync(logChannel, attachments, ct, text: summary);
+        await SendLogAsync(logChannel, attachments, ct, summary);
 
         return true;
     }
@@ -235,7 +239,7 @@ public sealed class ModerationLogPublisher(
         if (attachments.Count == 0)
         {
             await logChannel.SendMessageAsync(
-                text: text,
+                text,
                 options: request,
                 allowedMentions: AllowedMentions.None,
                 components: components,
@@ -250,12 +254,12 @@ public sealed class ModerationLogPublisher(
         {
             files.AddRange(
                 attachments.Select(attachment => new FileAttachment(
-                    stream: new MemoryStream(buffer: attachment.Bytes, writable: false),
-                    fileName: attachment.FileName)));
+                    new MemoryStream(attachment.Bytes, writable: false),
+                    attachment.FileName)));
 
             await logChannel.SendFilesAsync(
-                attachments: files,
-                text: text,
+                files,
+                text,
                 options: request,
                 allowedMentions: AllowedMentions.None,
                 components: components,
@@ -289,7 +293,7 @@ public sealed class ModerationLogPublisher(
             if (uploadLimitReached)
                 break;
 
-            var maxBytes = Math.Min(val1: _options.MaxAttachmentBytesPerAttachment, val2: remainingBytes);
+            var maxBytes = Math.Min(_options.MaxAttachmentBytesPerAttachment, remainingBytes);
             var url = string.IsNullOrWhiteSpace(attachment.Url) ? attachment.ProxyUrl : attachment.Url;
             var cannotDownload = attachment.Size > maxBytes || string.IsNullOrWhiteSpace(url);
 
@@ -299,23 +303,23 @@ public sealed class ModerationLogPublisher(
             try
             {
                 Optional<byte[]> downloadResult = await AttachmentEvidenceDownloader.TryDownloadAsync(
-                    httpClient: httpClient,
-                    url: url,
-                    maxBytes: maxBytes,
-                    logger: _logger,
-                    ct: ct);
+                    httpClient,
+                    url,
+                    maxBytes,
+                    _logger,
+                    ct);
 
                 if (downloadResult is { HasValue: true, Value: var bytes })
                 {
                     var contentType = attachment.ContentType ?? "application/octet-stream";
-                    var fileName = ModerationLogComponents.GetAttachmentFileName(attachments.Count + 1, contentType: contentType);
-                    attachments.Add(new DownloadedAttachment(FileName: fileName, ContentType: contentType, Bytes: bytes));
+                    var fileName = ModerationLogComponents.GetAttachmentFileName(attachments.Count + 1, contentType);
+                    attachments.Add(new DownloadedAttachment(fileName, contentType, bytes));
                     remainingBytes -= bytes.LongLength;
                 }
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
-                _logger.Debug("Attachment download cancelled for deleted message {MessageId}", propertyValue: deletedMessage.MessageId);
+                _logger.Debug("Attachment download cancelled for deleted message {MessageId}", deletedMessage.MessageId);
 
                 break;
             }
@@ -334,7 +338,7 @@ public sealed class ModerationLogPublisher(
             RequestOptions request = new RequestOptions { CancelToken = lookupTimeout.Token };
 
             IEnumerable<IMessage> messages = await sourceChannel
-                .GetMessagesAsync(fromMessageId: deletedMessageId, dir: Direction.Before, limit: 1, options: request)
+                .GetMessagesAsync(deletedMessageId, Direction.Before, limit: 1, options: request)
                 .FlattenAsync();
 
             IMessage? precedingMessage = messages.FirstOrDefault();
@@ -347,13 +351,13 @@ public sealed class ModerationLogPublisher(
         }
         catch (OperationCanceledException) when (lookupTimeout.IsCancellationRequested)
         {
-            _logger.Debug("Preceding message lookup timed out for deleted message {MessageId}", propertyValue: deletedMessageId);
+            _logger.Debug("Preceding message lookup timed out for deleted message {MessageId}", deletedMessageId);
 
             return null;
         }
         catch (Exception ex)
         {
-            _logger.Debug(exception: ex, "Failed to fetch preceding message for deleted message {MessageId}", propertyValue: deletedMessageId);
+            _logger.Debug(ex, "Failed to fetch preceding message for deleted message {MessageId}", deletedMessageId);
 
             return null;
         }

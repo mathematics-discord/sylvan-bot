@@ -18,10 +18,11 @@ public sealed class SylvanMailReporting(ISylvanMailDiscord discord, ISylvanMailD
 
             Optional<ulong> receipt = await discord.ReportAsync(
                 message,
-                threadId: thread,
-                receiptId: previousReceipt,
+                thread,
+                previousReceipt,
                 operation.Detail,
                 noticeToken);
+
             operation.ReceiptMessageId = receipt is { HasValue: true, Value: var receiptId } ? receiptId : null;
             await db.SaveChangesAsync(noticeToken);
             return;
@@ -44,13 +45,13 @@ public sealed class SylvanMailReporting(ISylvanMailDiscord discord, ISylvanMailD
                     && item.SourceChannelId == message.SourceChannelId
                     && item.ToStaff
                     && item.AcknowledgementStarted,
-                cancellationToken: noticeToken);
+                noticeToken);
 
         // Persist the start so a crash after Discord accepts the acknowledgement cannot trigger a second one.
         operation.AcknowledgementStarted = true;
         await db.SaveChangesAsync(noticeToken);
 
-        Optional<ulong> acknowledgement = await discord.AcknowledgeAsync(message, first: !previouslyAcknowledged, noticeToken);
+        Optional<ulong> acknowledgement = await discord.AcknowledgeAsync(message, !previouslyAcknowledged, noticeToken);
         operation.AcknowledgementMessageId = acknowledgement is { HasValue: true, Value: var acknowledgementId } ? acknowledgementId : null;
         await db.SaveChangesAsync(noticeToken);
     }

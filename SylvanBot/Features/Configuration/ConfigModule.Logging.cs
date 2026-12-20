@@ -205,7 +205,7 @@ public sealed partial class ConfigModule
                 .Skip(1);
 
             foreach (var followup in followups)
-                await FollowupAsync(text: followup, ephemeral: true);
+                await FollowupAsync(followup, ephemeral: true);
         }
 
         private static string FormatConfiguration(LoggingConfiguration configuration)
@@ -216,10 +216,10 @@ public sealed partial class ConfigModule
             var memberLogChannel = configuration.MemberLogChannelId is null ? "unset" : $"<#{configuration.MemberLogChannelId.Value}>";
 
             return "Logging configuration:\n"
-                   + $"- Enabled: {configuration.Enabled}\n"
-                   + $"- Delete log channel: {deleteLogChannel}\n"
-                   + $"- Edit log channel: {editLogChannel}\n"
-                   + $"- Member log channel: {memberLogChannel}";
+                + $"- Enabled: {configuration.Enabled}\n"
+                + $"- Delete log channel: {deleteLogChannel}\n"
+                + $"- Edit log channel: {editLogChannel}\n"
+                + $"- Member log channel: {memberLogChannel}";
         }
 
         private async Task<bool> ValidateTextContextAsync()

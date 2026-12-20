@@ -44,12 +44,12 @@ public sealed class WorkingHoursPreference
                 throw new InvalidOperationException("Invalid persisted availability window.");
 
             WorkingHoursWindow window = new WorkingHoursWindow(
-                start: start.Value.Time,
-                end: end.Value.Time,
-                offsetMinutes: OffsetMinutes,
-                zoneId: ZoneId);
+                start.Value.Time,
+                end.Value.Time,
+                OffsetMinutes,
+                ZoneId);
 
-            return WorkingHoursResponses.Rejection(window: window, username: string.Empty) is not null
+            return WorkingHoursResponses.Rejection(window, string.Empty) is not null
                 ? throw new InvalidOperationException("Invalid persisted availability window.")
                 : window;
         }
@@ -59,7 +59,7 @@ public sealed class WorkingHoursPreference
     {
         ArgumentNullException.ThrowIfNull(window);
 
-        if (WorkingHoursResponses.Rejection(window: window, username: string.Empty) is not null)
+        if (WorkingHoursResponses.Rejection(window, string.Empty) is not null)
             throw new ArgumentException("Schedules must last at least twenty minutes.", nameof(window));
 
         StartTime = window.StartText;

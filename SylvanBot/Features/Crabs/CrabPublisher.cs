@@ -4,9 +4,17 @@ using System.Net;
 using Discord.Net;
 using SylvanBot.Application.Features.Crabs;
 using SylvanBot.Gateway;
+using static SylvanBot.Application.Features.Crabs.CrabGame;
 
 namespace SylvanBot.Features.Crabs;
 
+/// <summary>Sole Discord writer for the ordered boards and Gazette, including catch-up and repair.</summary>
+/// <param name="client">Reads gateway state and accesses Discord posts.</param>
+/// <param name="game">Closes days and saves durable publication progress.</param>
+/// <param name="records">Reads current boards and retained proceedings.</param>
+/// <param name="icons">Provides consistent artwork for each refresh.</param>
+/// <param name="clock">Schedules UTC close, noon publication, and retries.</param>
+/// <param name="logger">Records delivery and recovery evidence.</param>
 public sealed class CrabPublisher(
     DiscordSocketClient client,
     CrabGame game,
@@ -24,6 +32,8 @@ public sealed class CrabPublisher(
     private int _artwork;
     private int _ready;
 
+    /// <summary>Subscribes to readiness and deletion events that schedule board checks.</summary>
+    /// <param name="ct">Gateway startup token. Subscription performs no network work.</param>
     public Task InitializeAsync(CancellationToken ct)
     {
         client.Ready += ReadyAsync;
@@ -33,6 +43,7 @@ public sealed class CrabPublisher(
         return Task.CompletedTask;
     }
 
+    /// <summary>Detaches the gateway callbacks when the publisher stops.</summary>
     public void Unsubscribe()
     {
         client.Ready -= ReadyAsync;
@@ -41,11 +52,13 @@ public sealed class CrabPublisher(
         client.MessagesBulkDeleted -= BulkDeletedAsync;
     }
 
+    /// <summary>Runs a single publication loop, including UTC sweeps when nobody is playing.</summary>
+    /// <param name="stoppingToken">Stops discovery, retries, and outstanding publication work.</param>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         using PeriodicTimer timer = new PeriodicTimer(TimeSpan.FromSeconds(3), clock);
+
         while (await timer.WaitForNextTickAsync(stoppingToken))
-        {
             try
             {
                 await TickAsync(stoppingToken);
@@ -55,12 +68,11 @@ public sealed class CrabPublisher(
                 _log.Warning("Crab publication discovery failed ({FailureType})", ex.GetType().Name);
                 await Task.Delay(TimeSpan.FromSeconds(30), clock, stoppingToken);
             }
-        }
     }
 
     private Task ReadyAsync()
     {
-        Interlocked.Exchange(ref _ready, 1);
+        Interlocked.Exchange(ref _ready, value: 1);
         return Task.CompletedTask;
     }
 
@@ -74,14 +86,16 @@ public sealed class CrabPublisher(
     {
         if (_watched.TryGetValue(message.Id, out var guild))
             game.Refresh(guild);
+
         return Task.CompletedTask;
     }
 
     private Task BulkDeletedAsync(IReadOnlyCollection<Cacheable<IMessage, ulong>> messages, Cacheable<IMessageChannel, ulong> channel)
     {
-        foreach (var message in messages)
+        foreach (Cacheable<IMessage, ulong> message in messages)
             if (_watched.TryGetValue(message.Id, out var guild))
                 game.Refresh(guild);
+
         return Task.CompletedTask;
     }
 
@@ -89,8 +103,9 @@ public sealed class CrabPublisher(
     {
         DateTimeOffset now = clock.GetUtcNow();
         var artwork = icons.Revision;
-        var sweep = Interlocked.Exchange(ref _ready, 0) != 0 || artwork != _artwork || now >= _sweep;
-        ulong[] commissioned = sweep ? await records.CommissionedAsync(ct) : [];
+        var sweep = Interlocked.Exchange(ref _ready, value: 0) != 0 || artwork != _artwork || now >= _sweep;
+        var commissioned = sweep ? await records.CommissionedAsync(ct) : [];
+
         if (sweep)
         {
             _deferredCleanup.Clear();
@@ -98,31 +113,36 @@ public sealed class CrabPublisher(
             _sweep = NextSweep(now);
         }
 
-        var guilds = CollectWork(now, sweep, commissioned);
-        foreach (var guild in guilds)
+        IEnumerable<(ulong Guild, bool ScoresOnly)> guilds = CollectWork(now, sweep, commissioned);
+
+        foreach (var (guild, scoresOnly) in guilds)
         {
             ct.ThrowIfCancellationRequested();
-            await RefreshAsync(guild, ct);
+            await RefreshAsync(guild, scoresOnly, ct);
         }
     }
 
-    private IEnumerable<ulong> CollectWork(DateTimeOffset now, bool sweep, ulong[] commissioned)
+    private IEnumerable<(ulong Guild, bool ScoresOnly)> CollectWork(DateTimeOffset now, bool sweep, ulong[] commissioned)
     {
-        var changes = game.TakeChanges();
+        IReadOnlyDictionary<ulong, RefreshScope> changes = game.TakeChanges();
         HashSet<ulong> guilds = [.. changes.Keys, .. commissioned];
+
         foreach ((var guild, Retry retry) in _retries)
             if (retry.At <= now)
                 guilds.Add(guild);
 
         foreach (var guild in guilds)
         {
-            var configured = changes.TryGetValue(guild, out var changed) && changed;
-            if (configured)
+            RefreshScope scope = changes.GetValueOrDefault(guild, RefreshScope.All);
+
+            if (scope == RefreshScope.Configuration)
                 _retries.Remove(guild);
+
             if (!sweep && _retries.TryGetValue(guild, out Retry? retry) && retry.At > now)
                 continue;
 
-            yield return guild;
+            var scoresOnly = scope == RefreshScope.Scores && !sweep && !_retries.ContainsKey(guild);
+            yield return (guild, scoresOnly);
         }
     }
 
@@ -130,16 +150,20 @@ public sealed class CrabPublisher(
     internal static DateTimeOffset NextSweep(DateTimeOffset now) =>
         DateTimeOffset.FromUnixTimeSeconds(((now.ToUnixTimeSeconds() / 900) + 1) * 900);
 
-    private async Task RefreshAsync(ulong guild, CancellationToken ct)
+    private async Task RefreshAsync(ulong guild, bool scoresOnly, CancellationToken ct)
     {
         var started = Stopwatch.GetTimestamp();
+
         ILogger log = _log
             .ForContext("GuildId", guild)
             .ForContext("event_kind", "crab.refresh");
+
         ulong? destination = null;
+
         try
         {
-            var snapshot = await records.SettingsAsync(guild, ct);
+            DotNext.Optional<CrabSettings> snapshot = await records.SettingsAsync(guild, ct);
+
             if (!snapshot.TryGet(out CrabSettings? settings))
             {
                 _retries.Remove(guild);
@@ -147,24 +171,27 @@ public sealed class CrabPublisher(
             }
 
             DateOnly nextDay = settings.ClosedThrough?.AddDays(1) ?? GazetteIssue.Day(settings.CommissionedAtUtc!.Value);
+
             if (nextDay < GazetteIssue.Day(clock.GetUtcNow()))
                 settings = await CloseAsync(settings, log, ct);
 
             destination = settings.BoardChannelId;
             Watch(settings);
-            if (!CanPublish(settings, log))
+
+            if (!IsReady(settings, log))
             {
                 _retries.Remove(guild);
                 return;
             }
 
             if (_retries.ContainsKey(guild))
-                log.Information("Retrying crab publication in {ChannelId}", destination);
+                log.Debug("Retrying crab publication in {ChannelId}", destination);
 
             CrabPublicationRun run = new CrabPublicationRun(client, game, records, icons, clock, log, settings, ct);
+
             try
             {
-                await run.PublishAsync(_deferredCleanup);
+                await run.PublishAsync(_deferredCleanup, scoresOnly);
             }
             finally
             {
@@ -174,6 +201,13 @@ public sealed class CrabPublisher(
 
             _retries.Remove(guild);
             _faults.Remove(guild);
+
+            if (run.Searching)
+            {
+                game.Refresh(guild);
+                return;
+            }
+
             log.Debug("Crab refresh {Outcome} in {ElapsedMs} ms", "verified", Stopwatch.GetElapsedTime(started).TotalMilliseconds);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
@@ -196,7 +230,8 @@ public sealed class CrabPublisher(
     private void Watch(CrabSettings settings)
     {
         CrabPublication state = CrabPublication.Read(settings.Publication);
-        foreach ((var id, var guild) in _watched)
+
+        foreach (var (id, guild) in _watched)
             if (guild == settings.GuildId && !Array.Exists(state.Active, post => post.Id == id))
                 _watched.TryRemove(id, out _);
 
@@ -204,47 +239,48 @@ public sealed class CrabPublisher(
             _watched[post.Id] = settings.GuildId;
     }
 
-    private bool CanPublish(CrabSettings settings, ILogger log)
+    private bool IsReady(CrabSettings settings, ILogger log)
     {
         var guild = settings.GuildId;
+
         if (settings.BoardChannelId is not { } channel || channel == settings.GameplayChannel)
         {
             Fault(guild, settings.BoardChannelId, "No separate board channel", log);
             return false;
         }
 
-        if (client.ConnectionState != ConnectionState.Connected || client.GetGuild(guild) is not { IsConnected: true } server)
-            return false;
-
-        SocketTextChannel? board = server.GetTextChannel(channel);
-        if (board is null || server.CurrentUser.GetPermissions(board) is not
-            { ViewChannel: true, ReadMessageHistory: true, SendMessages: true, AttachFiles: true })
-        {
-            Fault(guild, channel, "Missing board channel or permissions", log);
-            return false;
-        }
-
-        return true;
+        return client.ConnectionState == ConnectionState.Connected && client.GetGuild(guild) is { IsConnected: true };
     }
 
     private void RetryLater(ulong guild, ulong? channel, ILogger log, long started, Exception ex)
     {
-        var attempts = _retries.TryGetValue(guild, out Retry? retry) ? Math.Min(6, retry.Attempts + 1) : 1;
-        var seconds = Math.Min(300, 5 << attempts);
+        var attempts = _retries.TryGetValue(guild, out Retry? retry) ? Math.Min(val1: 6, retry.Attempts + 1) : 1;
+        var seconds = Math.Min(val1: 300, 5 << attempts);
         _retries[guild] = new Retry(clock.GetUtcNow().AddSeconds(seconds), attempts);
+
+        if (ex is CrabPublicationRun.Blocked blocked)
+        {
+            Fault(guild, blocked.Channel, blocked.Message, log);
+            return;
+        }
+
         if (ex is UnauthorizedAccessException or HttpException { HttpCode: HttpStatusCode.Forbidden or HttpStatusCode.NotFound })
         {
             Fault(guild, channel, ex.GetType().Name, log);
             return;
         }
 
-        log.Warning("Crab refresh {Outcome} in {ElapsedMs} ms ({FailureType}), retry in {RetrySeconds}s",
-            "pending", Stopwatch.GetElapsedTime(started).TotalMilliseconds, ex.GetType().Name, seconds);
+        log.Warning(
+            "Crab refresh {Outcome} in {ElapsedMs} ms ({FailureType}), retry in {RetrySeconds}s",
+            "pending",
+            Stopwatch.GetElapsedTime(started).TotalMilliseconds,
+            ex.GetType().Name,
+            seconds);
     }
 
     private void Fault(ulong guild, ulong? channel, string reason, ILogger log)
     {
-        if (_faults.TryGetValue(guild, out var previous) && previous == (channel, reason))
+        if (_faults.TryGetValue(guild, out (ulong? Channel, string Reason) previous) && previous == (channel, reason))
             return;
 
         _faults[guild] = (channel, reason);

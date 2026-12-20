@@ -19,9 +19,9 @@ public sealed partial class TicketCoordinator
         List<Guid> due = await db.AutomodBans
             .AsNoTracking()
             .Where(op => op.NextCheckAt <= now
-                         && (op.Status == "Active"
-                             || op.Status == "Pending"
-                             || op.Status == "Removing"))
+                && (op.Status == "Active"
+                    || op.Status == "Pending"
+                    || op.Status == "Removing"))
             .OrderBy(op => op.NextCheckAt)
             .Select(op => op.Id)
             .Take(100)
@@ -72,10 +72,10 @@ public sealed partial class TicketCoordinator
         {
             ModerationAuditChange[] matches = changes
                 .Where(o => !o.Removed
-                            && o.ModeratorUserId == client.CurrentUser.Id
-                            && o.CreatedAtUtc >= op.RequestedAt.AddSeconds(-1)
-                            && o.CreatedAtUtc <= op.RequestedAt.AddMinutes(5)
-                            && string.Equals(o.Reason, op.Reason, Ordinal))
+                    && o.ModeratorUserId == client.CurrentUser.Id
+                    && o.CreatedAtUtc >= op.RequestedAt.AddSeconds(-1)
+                    && o.CreatedAtUtc <= op.RequestedAt.AddMinutes(5)
+                    && string.Equals(o.Reason, op.Reason, Ordinal))
                 .ToArray();
 
             if (matches.Length != 1)
@@ -96,8 +96,8 @@ public sealed partial class TicketCoordinator
 
         Ticket? ticket = await db.Tickets.SingleOrDefaultAsync(
             candidateTicket => candidateTicket.GuildId == op.GuildId
-                               && candidateTicket.Action == TicketAction.Ban
-                               && candidateTicket.SourceAuditId == op.AuditId,
+                && candidateTicket.Action == TicketAction.Ban
+                && candidateTicket.SourceAuditId == op.AuditId,
             token);
 
         if (config is null)
@@ -106,9 +106,7 @@ public sealed partial class TicketCoordinator
             db.TicketConfigurations.Add(config);
         }
         else
-        {
             config.CaptureFromUtc ??= op.RequestedAt;
-        }
 
         if (ticket is null)
         {
@@ -137,7 +135,7 @@ public sealed partial class TicketCoordinator
             && ticket.ModificationHistory.All(h => h.Action != TicketHistoryAction.SetDuration)
             && op.ExpiresAtUtc is { } deadline)
 
-            ticket.SetDuration(Math.Max(1, (long)Math.Ceiling((deadline - ticket.CreatedAtUtc).TotalSeconds)), null, deadline);
+            ticket.SetDuration(Math.Max(val1: 1, (long)Math.Ceiling((deadline - ticket.CreatedAtUtc).TotalSeconds)), moderatorId: null, deadline);
 
         // Unbans still end existing tickets when capture is disabled.
         ModerationAuditChange? later = changes.FirstOrDefault(o => o.Removed && o.AuditId > ticket.LastAuditId);

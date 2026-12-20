@@ -4,7 +4,7 @@ namespace SylvanBot.Features.Polls;
 
 internal static class PollPresentation
 {
-    internal static int PageCount(StaffPoll poll) => Math.Max(1, (poll.Votes.Count + PageSize(poll) - 1) / PageSize(poll));
+    internal static int PageCount(StaffPoll poll) => Math.Max(val1: 1, ((poll.Votes.Count + PageSize(poll)) - 1) / PageSize(poll));
 
     internal static MessageComponent Build(StaffPoll poll, int page = 1)
     {
@@ -26,14 +26,14 @@ internal static class PollPresentation
         if (poll.Type != PollType.Anonymous)
         {
             var pages = PageCount(poll);
-            page = Math.Clamp(page, 1, pages);
+            page = Math.Clamp(page, min: 1, pages);
 
             card.WithTextDisplay(VoterList(poll, page))
                 .WithSeparator()
                 .WithTextDisplay($"-# Page {page}/{pages}");
 
-            buttons.WithButton(null, $"poll:page:{page - 1}", ButtonStyle.Secondary, new Emoji("⬅️"), disabled: page == 1);
-            buttons.WithButton(null, $"poll:page:{page + 1}", ButtonStyle.Secondary, new Emoji("➡️"), disabled: page == pages);
+            buttons.WithButton(label: null, $"poll:page:{page - 1}", ButtonStyle.Secondary, new Emoji("⬅️"), disabled: page == 1);
+            buttons.WithButton(label: null, $"poll:page:{page + 1}", ButtonStyle.Secondary, new Emoji("➡️"), disabled: page == pages);
         }
 
         return card.WithActionRow(buttons).Build();

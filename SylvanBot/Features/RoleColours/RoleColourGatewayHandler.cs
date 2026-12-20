@@ -43,18 +43,18 @@ public sealed class RoleColourGatewayHandler(DiscordSocketClient discordClient, 
         }
 
         await colours.ReconcileUserRolesAsync(
-            guild: after.Guild,
-            userId: after.Id,
-            previousRoleIds: previous,
+            after.Guild,
+            after.Id,
+            previous,
             previousMappings: default,
-            ct: lifetime.ApplicationStopping);
+            lifetime.ApplicationStopping);
     }
 
     private Task HandleMemberJoinedAsync(SocketGuildUser member) =>
         colours.ReconcileUserRolesAsync(
-            guild: member.Guild,
-            userId: member.Id,
+            member.Guild,
+            member.Id,
             previousRoleIds: default,
             previousMappings: default,
-            ct: lifetime.ApplicationStopping);
+            lifetime.ApplicationStopping);
 }

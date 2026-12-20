@@ -2,6 +2,10 @@
 
 Release notes are curated by hand with [Changie](https://changie.dev/).
 
+# v1.7.1 - 2026-12-20
+## Administration
+### Changed
+- Administrators can use `/config crabs2` to configure separate gameplay and leaderboard channels.
 # v1.7.0 - 2026-12-20
 ## General
 ### Changed

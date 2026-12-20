@@ -76,14 +76,17 @@ public sealed class AutomodMatcher
 
         return new AutomodMatchResult(winner, timedOutRuleIds.ToImmutable());
 
-        static int Priority(AutomodAction action) => action switch
+        static int Priority(AutomodAction action)
         {
-            AutomodAction.Ban => 1,
-            AutomodAction.Mute => 2,
-            AutomodAction.Delete => 3,
-            AutomodAction.Note => 4,
-            _ => int.MaxValue,
-        };
+            return action switch
+            {
+                AutomodAction.Ban => 1,
+                AutomodAction.Mute => 2,
+                AutomodAction.Delete => 3,
+                AutomodAction.Note => 4,
+                _ => int.MaxValue,
+            };
+        }
     }
 
     internal static Regex CreateRegex(string pattern, AutomodMatchType matchType)
@@ -114,7 +117,7 @@ public sealed class AutomodMatcher
         if (text.Length > contextLimit)
         {
             const int retainedLength = contextLimit - 6;
-            var start = Math.Clamp(position - (Math.Max(0, retainedLength - length) / 2), 0, text.Length - retainedLength);
+            var start = Math.Clamp(position - (Math.Max(val1: 0, retainedLength - length) / 2), min: 0, text.Length - retainedLength);
             var end = start + retainedLength;
             context = (start > 0 ? "..." : string.Empty) + text[start..end] + (end < text.Length ? "..." : string.Empty);
         }

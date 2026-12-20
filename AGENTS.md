@@ -32,6 +32,7 @@ staged, unstaged, and untracked work.
 
 ## Code and verification
 
+- Sylvan runs with Administrator. Do not pre-emptively check the bot's own Discord permissions.
 - Keep Discord parsing and presentation in the module. Keep persistence out of Discord modules and substantial rules in feature-local application
   code. Use Discord.NET and `BotDbContext` directly where owned. Introduce an interface or service when the feature needs it.
 - Use `DotNext.Optional<T>` for meaningful absence inside bot contracts. Preserve omitted, set, and cleared states where they differ. Use ordinary

@@ -57,18 +57,20 @@ internal static class GazetteCopy
     internal static string Appointments(GazetteIssue issue, int grade, string[] officers)
     {
         var title = CrabRank.ForGrade(grade).Title;
+
         var names = officers.Length switch
         {
             1 => officers[0],
             2 => $"{officers[0]} and {officers[1]}",
-            _ => $"{string.Join(", ", officers, 0, officers.Length - 1)}, and {officers[^1]}",
+            _ => $"{string.Join(", ", officers, startIndex: 0, officers.Length - 1)}, and {officers[^1]}",
         };
+
         var verb = officers.Length == 1 ? "is" : "are";
         var citation = Citations[grade][(issue.Copy + grade) % 3];
         return $"{names} {verb} promoted to the rank of {title}. {citation}";
     }
 
-    internal static string Succession(GazetteIssue issue, int count) => (issue.Copy, count) switch
+    internal static string LegacySuccession(GazetteIssue issue, int count) => (issue.Copy, count) switch
     {
         (0, 1) => "The transfer of the seal is to be entered in the minutes.",
         (1, 1) => "The Fleet will take its orders from the new flag.",

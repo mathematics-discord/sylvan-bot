@@ -24,6 +24,27 @@ If those matches start at the same position, the lowest rule ID wins. Editing a 
 For Ban, Mute, or Delete, Automod first makes one attempt to delete the message. If the message is already gone, that counts as success.
 If deletion fails, Automod still attempts the selected ban or timeout. It never falls back to another rule.
 
+## Crab names
+
+When someone [names a crab](../../commands/crabs/#inspections-and-expeditions),
+Sylvan checks the submitted text against enabled Ban and Mute rules before
+checking the name format. The same priority, durations, and exemptions apply.
+A match rejects the name. The inspection stays in place. Staff can identify
+the rule and interaction in the audit reason without seeing the submitted text.
+If a regex times out and no rule matches, the member can retry within the
+original naming window.
+
+If Sylvan cannot confirm a ban or timeout, it tries to send a private
+notice to the enabled [tickets channel](../../commands/config-tickets/).
+Check the member’s current ban or timeout and the Discord audit log for
+the interaction before intervening. The notice omits the submitted name.
+It does not open a ticket or repeat the action.
+
+Keep this channel separate from crab gameplay and the boards. Deny
+**View Channel** to `@everyone` and grant it only to staff roles and
+Sylvan. If Sylvan cannot verify staff-only access, it logs a delivery
+error and sends nothing publicly.
+
 ## Exemptions and settings
 
 Members holding any configured exempt role are skipped. Staff are not automatically exempt: configure their roles if they should be excluded. If

@@ -77,8 +77,8 @@ public sealed class Ticket
 
     [NotMapped]
     public bool Complete => !string.IsNullOrWhiteSpace(Comment)
-                            && (Action != TicketAction.Timeout
-                                || (DurationSeconds is > 0 && ExpiresAtUtc is not null));
+        && (Action != TicketAction.Timeout
+            || (DurationSeconds is > 0 && ExpiresAtUtc is not null));
 
     public static DateTimeOffset NativeTimeoutExpiry(DateTimeOffset expiry, DateTimeOffset now)
     {
@@ -96,10 +96,10 @@ public sealed class Ticket
     }
 
     public bool CanCorrect(TicketActor actor) => actor.GuildId == GuildId
-                                                 && actor.UserId != 0
-                                                 && (actor.IsAdministrator
-                                                     || actor.CanViewAuditLog
-                                                     || (actor.UserId == ModeratorUserId && actor.CanApply(Action)));
+        && actor.UserId != 0
+        && (actor.IsAdministrator
+            || actor.CanViewAuditLog
+            || (actor.UserId == ModeratorUserId && actor.CanApply(Action)));
 
     public void RequireEdit(TicketActor actor, int version)
     {
@@ -171,8 +171,8 @@ public sealed class Ticket
         var durationChanged = DurationSeconds != seconds || ExpiresAtUtc != expiry;
 
         var needsReview = !string.Equals(Status, TicketStatus.Reverted, Ordinal)
-                          && durationChanged
-                          && (requiresApproval || (moderatorId is not null && !canReview));
+            && durationChanged
+            && (requiresApproval || (moderatorId is not null && !canReview));
 
         if (needsReview)
         {
@@ -206,7 +206,7 @@ public sealed class Ticket
         RequireVisibilityChange(actor, version);
 
         var restrictionUnresolved = Action is not (TicketAction.Note or TicketAction.Kick)
-                                    && (Status == TicketStatus.Active || Pending is not null);
+            && (Status == TicketStatus.Active || Pending is not null);
 
         if (hidden && restrictionUnresolved)
             throw new BotCommandException("Lift the restriction and resolve pending changes before hiding this ticket.");
@@ -311,11 +311,11 @@ public sealed class Ticket
     }
 
     public bool NeedsTimeoutRenewal(DateTimeOffset now) => IsActiveTimeout
-                                                           && !ExpirySuspended
-                                                           && ExpiresAtUtc > now
-                                                           && (AppliedTimeoutUntilUtc is null
-                                                               || (AppliedTimeoutUntilUtc < ExpiresAtUtc
-                                                                   && AppliedTimeoutUntilUtc <= now.AddDays(7)));
+        && !ExpirySuspended
+        && ExpiresAtUtc > now
+        && (AppliedTimeoutUntilUtc is null
+            || (AppliedTimeoutUntilUtc < ExpiresAtUtc
+                && AppliedTimeoutUntilUtc <= now.AddDays(7)));
 
     public void ObserveTimeoutWindow(DateTimeOffset? expiry, DateTimeOffset now)
     {
@@ -331,7 +331,7 @@ public sealed class Ticket
             throw new InvalidOperationException("The pending operation is not a timeout change.");
 
         SetDuration(
-            Math.Max(1, (long)Math.Ceiling((pending.ExpiryUtc.Value - CreatedAtUtc).TotalSeconds)),
+            Math.Max(val1: 1, (long)Math.Ceiling((pending.ExpiryUtc.Value - CreatedAtUtc).TotalSeconds)),
             pending.RequestedBy,
             pending.ExpiryUtc.Value,
             canReview);

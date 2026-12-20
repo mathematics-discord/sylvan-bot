@@ -93,7 +93,7 @@ public sealed class DictionaryModule(HttpClient http) : SlashCommandBase
 
         return new EmbedBuilder()
             .WithTitle(word)
-            .WithUrl($"https://en.wiktionary.org/wiki/{Uri.EscapeDataString(word.Replace(' ', '_'))}#English")
+            .WithUrl($"https://en.wiktionary.org/wiki/{Uri.EscapeDataString(word.Replace(oldChar: ' ', newChar: '_'))}#English")
             .WithDescription(Definitions(entries))
             .WithFooter("Wiktionary · CC BY-SA 4.0 · via FreeDictionaryAPI.com")
             .Build();

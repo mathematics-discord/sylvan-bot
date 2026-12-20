@@ -8,9 +8,9 @@ public sealed partial class ConfigModule
     public async Task TicketsAsync(
         [Summary("enabled", "Enable or disable ticket capture and Automod.")]
         bool? enabled = null,
-        [Summary("channel", "Staff tickets channel."), ChannelTypes(ChannelType.Text)]
+        [Summary("channel", "Staff tickets channel.")] [ChannelTypes(ChannelType.Text)]
         ITextChannel? channel = null,
-        [Summary("reminder-minutes", "DM reminder interval in minutes (default 1440)."), MinValue(1), MaxValue(35791394)]
+        [Summary("reminder-minutes", "DM reminder interval in minutes (default 1440).")] [MinValue(1)] [MaxValue(35791394)]
         int? reminderMinutes = null,
         [Summary("tracked-role-add", "Create tickets when this role is granted.")]
         IRole? trackedAdd = null,
@@ -32,9 +32,7 @@ public sealed partial class ConfigModule
         var viewOnly = enabled is null && channel is null && reminderMinutes is null && trackedAdd is null && trackedRemove is null;
 
         if (viewOnly)
-        {
             configuration = await ticketCoordinator.GetConfigurationAsync(Context.Guild.Id, lifetime.ApplicationStopping);
-        }
         else
         {
             configuration = await ticketCoordinator.ConfigureAsync(
@@ -57,8 +55,8 @@ public sealed partial class ConfigModule
         await ModifyOriginalResponseAsync(properties =>
         {
             properties.Content = $"Ticket capture and Automod: {(configuration.Enabled ? "enabled" : "disabled")}\nDestination: {destination}\n"
-                                 + $"DM reminder interval: {configuration.ReminderIntervalSeconds / 60} minutes\n"
-                                 + $"Tracked roles: {tracked}\n";
+                + $"DM reminder interval: {configuration.ReminderIntervalSeconds / 60} minutes\n"
+                + $"Tracked roles: {tracked}\n";
 
             properties.AllowedMentions = AllowedMentions.None;
         });

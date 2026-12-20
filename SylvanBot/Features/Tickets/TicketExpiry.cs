@@ -30,10 +30,10 @@ public sealed class TicketExpiry(DiscordSocketClient client, TicketBoundary boun
         ImmutableArray<ModerationAuditChange> changes = await boundary.ReadAuditAsync(ticket.GuildId, lastScan.Value.AddMinutes(-10), token);
 
         if (changes.Any(change => change.Action == ticket.Action
-                                  && change.SubjectUserId == ticket.SubjectUserId
-                                  && change.RoleId == ticket.RoleId
-                                  && change.AuditId > ticket.LastAuditId
-                                  && !(change.OperationId.TryGet(out Guid operation) && ticket.Pending?.Id == operation)))
+                && change.SubjectUserId == ticket.SubjectUserId
+                && change.RoleId == ticket.RoleId
+                && change.AuditId > ticket.LastAuditId
+                && !(change.OperationId.TryGet(out Guid operation) && ticket.Pending?.Id == operation)))
             return;
 
         if (ticket.Action == TicketAction.Ban)
@@ -45,10 +45,10 @@ public sealed class TicketExpiry(DiscordSocketClient client, TicketBoundary boun
     internal static Task<bool> HasNewerRestrictionAsync(BotDbContext db, Ticket ticket, CancellationToken token) =>
         db.Tickets.AnyAsync(
             other => other.GuildId == ticket.GuildId
-                     && other.SubjectUserId == ticket.SubjectUserId
-                     && other.Action == ticket.Action
-                     && other.RoleId == ticket.RoleId
-                     && other.SourceAuditId > ticket.SourceAuditId,
+                && other.SubjectUserId == ticket.SubjectUserId
+                && other.Action == ticket.Action
+                && other.RoleId == ticket.RoleId
+                && other.SourceAuditId > ticket.SourceAuditId,
             token);
 
     private async Task RemoveRoleAsync(BotDbContext db, Ticket ticket, CancellationToken token)

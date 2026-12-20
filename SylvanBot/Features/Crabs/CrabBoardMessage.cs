@@ -13,16 +13,22 @@ internal sealed class CrabBoardMessage(string text, GazetteIssue? issue = null, 
     internal Proof Proof => new Proof(Hash(text), _file?.Length ?? 0, _file is null ? null : Convert.ToHexString(SHA256.HashData(_file)));
 
     internal static bool Owned(IMessage message, ulong guild, ulong channel, ulong bot) =>
-        message is IUserMessage && message.Source == MessageSource.Bot && message.Author.Id == bot
-        && message.Channel is ITextChannel destination && destination.GuildId == guild && destination.Id == channel;
+        message is IUserMessage
+        && message.Source == MessageSource.Bot
+        && message.Author.Id == bot
+        && message.Channel is ITextChannel destination
+        && destination.GuildId == guild
+        && destination.Id == channel;
 
     internal static bool Identifies(IMessage message, Attempt attempt)
     {
         if (message.Flags?.HasFlag(MessageFlags.ComponentsV2) != true
-            || message.Components.FirstOrDefault() is not TextDisplayComponent display || display.Id != attempt.Component)
+            || message.Components.FirstOrDefault() is not TextDisplayComponent display
+            || display.Id != attempt.Component)
             return false;
 
-        var heading = display.Content.Split('\n', 2)[0];
+        var heading = display.Content.Split(separator: '\n', count: 2)[0];
+
         return attempt.Slot switch
         {
             Slot.Register => heading.EndsWith(CrabBoardText.RegisterTitle, StringComparison.Ordinal),
@@ -52,6 +58,7 @@ internal sealed class CrabBoardMessage(string text, GazetteIssue? issue = null, 
     {
         ComponentBuilderV2 card = new ComponentBuilderV2()
             .WithTextDisplay(text, component);
+
         if (_file is not null)
             card.WithFile(new FileComponentBuilder(new UnfurledMediaItemProperties($"attachment://{GazetteText.FileName(issue!)}")));
 
@@ -62,27 +69,38 @@ internal sealed class CrabBoardMessage(string text, GazetteIssue? issue = null, 
     {
         if (_file is null)
             return await channel.SendMessageAsync(
-                components: components, flags: MessageFlags.ComponentsV2, allowedMentions: AllowedMentions.None, options: options);
+                components: components,
+                flags: MessageFlags.ComponentsV2,
+                allowedMentions: AllowedMentions.None,
+                options: options);
 
         await using MemoryStream stream = new MemoryStream(_file, writable: false);
+
         return await channel.SendFileAsync(
             new FileAttachment(stream, GazetteText.FileName(issue!)),
-            components: components, flags: MessageFlags.ComponentsV2, allowedMentions: AllowedMentions.None, options: options);
+            components: components,
+            flags: MessageFlags.ComponentsV2,
+            allowedMentions: AllowedMentions.None,
+            options: options);
     }
 
     internal async Task EditAsync(IUserMessage message, int component, RequestOptions options)
     {
         await using MemoryStream? stream = _file is null ? null : new MemoryStream(_file, writable: false);
-        await message.ModifyAsync(properties =>
-        {
-            properties.AllowedMentions = AllowedMentions.None;
-            properties.Flags = MessageFlags.ComponentsV2;
-            properties.Components = Components(component);
-            if (stream is not null)
-                properties.Attachments = new[] { new FileAttachment(stream, GazetteText.FileName(issue!)) };
-            else if (message.Attachments.Count != 0)
-                properties.Attachments = Array.Empty<FileAttachment>();
-        }, options);
+
+        await message.ModifyAsync(
+            properties =>
+            {
+                properties.AllowedMentions = AllowedMentions.None;
+                properties.Flags = MessageFlags.ComponentsV2;
+                properties.Components = Components(component);
+
+                if (stream is not null)
+                    properties.Attachments = new[] { new FileAttachment(stream, GazetteText.FileName(issue!)) };
+                else if (message.Attachments.Count != 0)
+                    properties.Attachments = Array.Empty<FileAttachment>();
+            },
+            options);
     }
 
     private static string Hash(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
@@ -93,7 +111,11 @@ internal sealed class CrabBoardMessage(string text, GazetteIssue? issue = null, 
             return false;
 
         IAttachment attachment = message.Attachments.Single();
-        return attachment.Id != 0 && attachment.Size == bytes && string.Equals(attachment.Filename, name, StringComparison.Ordinal)
-            && string.Equals(file.Name, name, StringComparison.Ordinal) && file.Size == (ulong)bytes;
+
+        return attachment.Id != 0
+            && attachment.Size == bytes
+            && string.Equals(attachment.Filename, name, StringComparison.Ordinal)
+            && string.Equals(file.Name, name, StringComparison.Ordinal)
+            && file.Size == (ulong)bytes;
     }
 }

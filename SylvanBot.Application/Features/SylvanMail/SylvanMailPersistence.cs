@@ -34,7 +34,7 @@ public sealed class SylvanMailPersistence
         builder.HasIndex(item => item.Number).IsUnique();
 
         builder
-            .HasIndex(item => new { item.GuildId, item.ForumId, item.UserId, })
+            .HasIndex(item => new { item.GuildId, item.ForumId, item.UserId })
             .IsUnique()
             .HasFilter("NOT \"Retired\"");
 

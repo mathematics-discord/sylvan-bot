@@ -19,7 +19,7 @@ public static class Program
 
         using IHost host = Host.CreateDefaultBuilder(args)
             .ConfigureAppConfiguration((_, configurationBuilder) => configurationBuilder.AddEnvironmentVariables())
-            .UseSerilog((ctx, _, loggerConfiguration) => ConfigureSerilog(config: ctx.Configuration, loggerConfiguration: loggerConfiguration))
+            .UseSerilog((ctx, _, loggerConfiguration) => ConfigureSerilog(ctx.Configuration, loggerConfiguration))
             .ConfigureServices((ctx, services) => services.AddSylvanBot(ctx.Configuration, ctx.HostingEnvironment))
             .Build();
 
@@ -35,45 +35,45 @@ public static class Program
 
         loggerConfiguration
             .MinimumLevel.Verbose()
-            .MinimumLevel.Override("Microsoft.EntityFrameworkCore", minimumLevel: LogEventLevel.Warning)
+            .MinimumLevel.Override("Microsoft.EntityFrameworkCore", LogEventLevel.Warning)
             .Enrich.FromLogContext()
             .Enrich.WithProperty("service_name", "sylvan-bot")
-            .Enrich.WithProperty("service_instance_id", value: serviceInstanceId)
+            .Enrich.WithProperty("service_instance_id", serviceInstanceId)
             .Enrich.WithProperty("environment", config["ASPNETCORE_ENVIRONMENT"] ?? "production")
             .WriteTo.Logger(ordinary =>
                 ordinary
                     .MinimumLevel.Verbose()
                     .Filter.ByExcluding(Matching.WithProperty("MessageCacheSample"))
                     .WriteTo.Console(
-                        restrictedToMinimumLevel: LogEventLevel.Debug,
+                        LogEventLevel.Debug,
                         "[{Timestamp:yyyy-MM-dd HH:mm:ss.fff'Z'} {Level:u3}] [{SourceContext}] {Message:lj}{NewLine}{Exception}"
                     )
                     .WriteTo.File(
-                        formatter: jsonFormatter,
-                        Path.Combine(path1: logDirectory, "verbose-.jsonl"),
+                        jsonFormatter,
+                        Path.Combine(logDirectory, "verbose-.jsonl"),
                         rollingInterval: RollingInterval.Day)
                     .WriteTo.File(
-                        formatter: jsonFormatter,
-                        Path.Combine(path1: logDirectory, "debug-.jsonl"),
-                        restrictedToMinimumLevel: LogEventLevel.Debug,
+                        jsonFormatter,
+                        Path.Combine(logDirectory, "debug-.jsonl"),
+                        LogEventLevel.Debug,
                         rollingInterval: RollingInterval.Day
                     )
                     .WriteTo.File(
-                        formatter: jsonFormatter,
-                        Path.Combine(path1: logDirectory, "info-.jsonl"),
-                        restrictedToMinimumLevel: LogEventLevel.Information,
+                        jsonFormatter,
+                        Path.Combine(logDirectory, "info-.jsonl"),
+                        LogEventLevel.Information,
                         rollingInterval: RollingInterval.Day
                     )
                     .WriteTo.File(
-                        formatter: jsonFormatter,
-                        Path.Combine(path1: logDirectory, "warning-.jsonl"),
-                        restrictedToMinimumLevel: LogEventLevel.Warning,
+                        jsonFormatter,
+                        Path.Combine(logDirectory, "warning-.jsonl"),
+                        LogEventLevel.Warning,
                         rollingInterval: RollingInterval.Day
                     )
                     .WriteTo.File(
-                        formatter: jsonFormatter,
-                        Path.Combine(path1: logDirectory, "error-.jsonl"),
-                        restrictedToMinimumLevel: LogEventLevel.Error,
+                        jsonFormatter,
+                        Path.Combine(logDirectory, "error-.jsonl"),
+                        LogEventLevel.Error,
                         rollingInterval: RollingInterval.Day
                     )
             )
@@ -83,9 +83,9 @@ public static class Program
                     .Filter.ByIncludingOnly(Matching.WithProperty("MessageCacheSample"))
                     .WriteTo.File(
                         new JsonFormatter(),
-                        Path.Combine(path1: logDirectory, "cache-.jsonl"),
-                        restrictedToMinimumLevel: LogEventLevel.Debug,
-                        fileSizeLimitBytes: 10 * 1024 * 1024,
+                        Path.Combine(logDirectory, "cache-.jsonl"),
+                        LogEventLevel.Debug,
+                        10 * 1024 * 1024,
                         rollingInterval: RollingInterval.Day,
                         rollOnFileSizeLimit: true,
                         retainedFileCountLimit: 14

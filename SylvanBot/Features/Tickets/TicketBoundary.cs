@@ -115,7 +115,7 @@ public sealed class TicketBoundary(
     public async Task CheckCaptureAsync(ulong guildId, CancellationToken cancellationToken)
     {
         IGuildUser bot = await GetMemberAsync(guildId, socketClient.CurrentUser.Id, cancellationToken)
-                         ?? throw new BotCommandException("Sylvan is not available in this server.");
+            ?? throw new BotCommandException("Sylvan is not available in this server.");
 
         if (!bot.GuildPermissions.ViewAuditLog)
             throw new BotCommandException("Sylvan needs View Audit Log to capture and reconcile moderation actions.");
@@ -187,7 +187,7 @@ public sealed class TicketBoundary(
                 if (!double.IsFinite(seconds) || seconds < 0 || seconds > 300)
                     throw new HttpRequestException("Discord supplied an invalid audit retry interval.");
 
-                await Task.Delay(TimeSpan.FromSeconds(Math.Max(seconds, 0.1)), cancellationToken);
+                await Task.Delay(TimeSpan.FromSeconds(Math.Max(seconds, val2: 0.1)), cancellationToken);
                 continue;
             }
 

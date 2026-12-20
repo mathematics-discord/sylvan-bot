@@ -6,20 +6,20 @@ namespace SylvanBot.Application.Features.WorkingHours;
 public static class WorkingHoursResponses
 {
     public static string? Rejection(WorkingHoursWindow window, string username) =>
-        Evaluate(window: window, username: username, includeAccepted: false).Rejection;
+        Evaluate(window, username, includeAccepted: false).Rejection;
 
     public static IReadOnlyList<string> Accepted(WorkingHoursWindow window) =>
-        Evaluate(window: window, username: string.Empty, includeAccepted: true).Messages;
+        Evaluate(window, string.Empty, includeAccepted: true).Messages;
 
     private static (string? Rejection, IReadOnlyList<string> Messages) Evaluate(WorkingHoursWindow window, string username, bool includeAccepted)
     {
         // Exact decimal arithmetic belongs to response policy, not scheduler execution.
         var startFraction = window.StartText.Length > 8 ? window.StartText[9..] : string.Empty;
         var endFraction = window.EndText.Length > 8 ? window.EndText[9..] : string.Empty;
-        var digits = Math.Max(val1: startFraction.Length, val2: endFraction.Length);
-        BigInteger scale = BigInteger.Pow(value: 10, exponent: digits);
-        BigInteger start = Units(clock: window.StartText, fraction: startFraction, digits: digits, scale: scale);
-        BigInteger end = Units(clock: window.EndText, fraction: endFraction, digits: digits, scale: scale);
+        var digits = Math.Max(startFraction.Length, endFraction.Length);
+        BigInteger scale = BigInteger.Pow(value: 10, digits);
+        BigInteger start = Units(window.StartText, startFraction, digits, scale);
+        BigInteger end = Units(window.EndText, endFraction, digits, scale);
         BigInteger duration = end - start;
 
         if (duration < 0)
@@ -29,9 +29,9 @@ public static class WorkingHoursResponses
         {
             // Usernames are text, never mentions or code-block delimiters.
             var plain = username
-                .Replace("`", newValue: string.Empty, comparisonType: StringComparison.Ordinal)
-                .Replace("\r", newValue: string.Empty, comparisonType: StringComparison.Ordinal)
-                .Replace("\n", newValue: string.Empty, comparisonType: StringComparison.Ordinal);
+                .Replace("`", string.Empty, StringComparison.Ordinal)
+                .Replace("\r", string.Empty, StringComparison.Ordinal)
+                .Replace("\n", string.Empty, StringComparison.Ordinal);
 
             return ($"```text\n@{plain} is not in the time file.\nThis incident will be reported.\n```", []);
         }
@@ -49,14 +49,14 @@ public static class WorkingHoursResponses
 
         for (var day = -1; day <= 1; day++)
         {
-            BigInteger from = BigInteger.Max(left: start, ((day * 86400) + (22 * 3600)) * scale);
+            BigInteger from = BigInteger.Max(start, ((day * 86400) + (22 * 3600)) * scale);
             BigInteger to = BigInteger.Min(start + duration, (((day + 1) * 86400) + (7 * 3600)) * scale);
 
             if (to > from)
                 overlap += to - from;
         }
 
-        return (null, AcceptedMessages(duration: duration, overlap: overlap, end: end, scale: scale));
+        return (null, AcceptedMessages(duration, overlap, end, scale));
     }
 
     private static IReadOnlyList<string> AcceptedMessages(BigInteger duration, BigInteger overlap, BigInteger end, BigInteger scale)
@@ -85,7 +85,7 @@ public static class WorkingHoursResponses
 
             messages.Add("Your commitment has been noted. Your judgement has been questioned. It is past 10pm. Go to fucking bed.");
 
-        AddStatutoryNotices(messages: messages, duration: duration, overlap: overlap, scale: scale);
+        AddStatutoryNotices(messages, duration, overlap, scale);
 
         messages.Add(
             "Your availability has nevertheless been approved. Human Resources would like to remind you that statutory compliance remains your personal responsibility, especially where management has explicitly authorised the violation.");
@@ -133,14 +133,14 @@ public static class WorkingHoursResponses
     private static BigInteger Units(string clock, string fraction, int digits, BigInteger scale)
     {
         var seconds =
-            (int.Parse(clock.AsSpan(start: 0, length: 2), provider: CultureInfo.InvariantCulture) * 3600)
-            + (int.Parse(clock.AsSpan(start: 3, length: 2), provider: CultureInfo.InvariantCulture) * 60)
-            + int.Parse(clock.AsSpan(start: 6, length: 2), provider: CultureInfo.InvariantCulture);
+            (int.Parse(clock.AsSpan(start: 0, length: 2), CultureInfo.InvariantCulture) * 3600)
+            + (int.Parse(clock.AsSpan(start: 3, length: 2), CultureInfo.InvariantCulture) * 60)
+            + int.Parse(clock.AsSpan(start: 6, length: 2), CultureInfo.InvariantCulture);
 
         BigInteger fractionalUnits =
             digits == 0
                 ? BigInteger.Zero
-                : BigInteger.Parse(fraction.PadRight(totalWidth: digits, paddingChar: '0'), provider: CultureInfo.InvariantCulture);
+                : BigInteger.Parse(fraction.PadRight(digits, paddingChar: '0'), CultureInfo.InvariantCulture);
 
         return (seconds * scale) + fractionalUnits;
     }

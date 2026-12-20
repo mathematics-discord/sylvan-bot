@@ -17,15 +17,15 @@ internal static class MessageEditDiffer
     public static (string Before, string After) BuildDiff(string before, string after)
     {
         DiffResult diff = Differ.Instance.CreateDiffs(
-            oldText: before,
-            newText: after,
+            before,
+            after,
             ignoreWhiteSpace: false,
             ignoreCase: false,
-            chunker: TokenChunker);
+            TokenChunker);
 
         StringBuilder beforeBuilder = new StringBuilder();
         StringBuilder afterBuilder = new StringBuilder();
-        AppendDiff(diff: diff, before: beforeBuilder, after: afterBuilder, refineTokens: true);
+        AppendDiff(diff, beforeBuilder, afterBuilder, refineTokens: true);
 
         return (beforeBuilder.ToString(), afterBuilder.ToString());
     }
@@ -36,23 +36,23 @@ internal static class MessageEditDiffer
 
         foreach (DiffBlock? block in diff.DiffBlocks)
         {
-            AppendUnchanged(pieces: diff.PiecesOld, start: beforePosition, end: block.DeleteStartA, before: before, after: after);
-            DiffResult? characterDiff = refineTokens ? GetCharacterRefinement(tokenDiff: diff, block: block) : null;
+            AppendUnchanged(diff.PiecesOld, beforePosition, block.DeleteStartA, before, after);
+            DiffResult? characterDiff = refineTokens ? GetCharacterRefinement(diff, block) : null;
 
             if (characterDiff is null)
             {
-                AppendChanged(output: before, pieces: diff.PiecesOld, start: block.DeleteStartA, count: block.DeleteCountA, color: Red);
-                AppendChanged(output: after, pieces: diff.PiecesNew, start: block.InsertStartB, count: block.InsertCountB, color: Green);
+                AppendChanged(before, diff.PiecesOld, block.DeleteStartA, block.DeleteCountA, Red);
+                AppendChanged(after, diff.PiecesNew, block.InsertStartB, block.InsertCountB, Green);
             }
             else
 
-                AppendDiff(diff: characterDiff, before: before, after: after, refineTokens: false);
+                AppendDiff(characterDiff, before, after, refineTokens: false);
 
 
             beforePosition = block.DeleteStartA + block.DeleteCountA;
         }
 
-        AppendUnchanged(pieces: diff.PiecesOld, start: beforePosition, end: diff.PiecesOld.Count, before: before, after: after);
+        AppendUnchanged(diff.PiecesOld, beforePosition, diff.PiecesOld.Count, before, after);
     }
 
     private static DiffResult? GetCharacterRefinement(DiffResult tokenDiff, DiffBlock block)
@@ -66,11 +66,11 @@ internal static class MessageEditDiffer
         var afterToken = tokenDiff.PiecesNew[block.InsertStartB];
 
         DiffResult characterDiff = Differ.Instance.CreateDiffs(
-            oldText: beforeToken,
-            newText: afterToken,
+            beforeToken,
+            afterToken,
             ignoreWhiteSpace: false,
             ignoreCase: false,
-            chunker: CharacterChunker.Instance
+            CharacterChunker.Instance
         );
 
         var removedCharacters = characterDiff.DiffBlocks.Sum(change => change.DeleteCountA);
@@ -78,7 +78,7 @@ internal static class MessageEditDiffer
         var addedCharacters = characterDiff.DiffBlocks.Sum(change => change.InsertCountB);
 
         var commonCharacters = Math.Max(beforeToken.Length - removedCharacters, afterToken.Length - addedCharacters);
-        var longestTokenLength = Math.Max(val1: beforeToken.Length, val2: afterToken.Length);
+        var longestTokenLength = Math.Max(beforeToken.Length, afterToken.Length);
 
         var tokensAreSimilar = longestTokenLength > 0 && (double)commonCharacters / longestTokenLength >= SimilarTokenThreshold;
 

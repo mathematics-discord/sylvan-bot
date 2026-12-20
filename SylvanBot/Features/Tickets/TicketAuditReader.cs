@@ -71,7 +71,7 @@ public static class TicketAuditReader
                     AddVoiceChange(CreateChange(key == "mute" ? TicketAction.VoiceMute : TicketAction.VoiceDeafen), change, observations);
                     break;
                 case ActionType.MemberRoleUpdated when key is "$add" or "$remove":
-                    AddRoleChanges(CreateChange(TicketAction.Role, removed: key == "$remove"), change, observations);
+                    AddRoleChanges(CreateChange(TicketAction.Role, key == "$remove"), change, observations);
                     break;
             }
         }
@@ -102,7 +102,7 @@ public static class TicketAuditReader
         Guid parsedOperation = Guid.Empty;
 
         var hasOperationId = hasOperationMarker
-                             && Guid.TryParseExact(reason[(marker + operationMarker.Length)..], "D", out parsedOperation);
+            && Guid.TryParseExact(reason[(marker + operationMarker.Length)..], "D", out parsedOperation);
 
         DotNext.Optional<Guid> operationId = DotNext.Optional<Guid>.None;
 
@@ -172,7 +172,7 @@ public static class TicketAuditReader
 
         IEnumerable<ModerationAuditChange> roleChanges = roles
             .EnumerateArray()
-            .Select(role => observation with { RoleId = RequiredId(role, "id"), });
+            .Select(role => observation with { RoleId = RequiredId(role, "id") });
 
         observations.AddRange(roleChanges);
     }

@@ -24,12 +24,12 @@ public static class MessageChunker
                 break;
             }
 
-            var window = message.Substring(startIndex: index, length: chunkSize);
+            var window = message.Substring(index, chunkSize);
             var splitAt = window.LastIndexOf('\n');
 
             var chunkLength = splitAt > 0 ? splitAt + 1 : chunkSize;
 
-            chunks.Enqueue(message.Substring(startIndex: index, length: chunkLength));
+            chunks.Enqueue(message.Substring(index, chunkLength));
             index += chunkLength;
         }
 

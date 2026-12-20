@@ -35,7 +35,7 @@ public sealed class RolePersistenceWorker(DiscordSocketClient client, IDbContext
         _work.Writer.TryComplete();
     }
 
-    internal SemaphoreSlim Gate(ulong guild) => _gates.GetOrAdd(guild, _ => new SemaphoreSlim(1, 1));
+    internal SemaphoreSlim Gate(ulong guild) => _gates.GetOrAdd(guild, _ => new SemaphoreSlim(initialCount: 1, maxCount: 1));
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -99,9 +99,9 @@ public sealed class RolePersistenceWorker(DiscordSocketClient client, IDbContext
 
         var latestTickets = await db.Tickets
             .Where(ticket => ticket.GuildId == guildId
-                             && ticket.SubjectUserId == userId
-                             && ticket.Action == TicketAction.Role
-                             && configured.Contains(ticket.RoleId!.Value))
+                && ticket.SubjectUserId == userId
+                && ticket.Action == TicketAction.Role
+                && configured.Contains(ticket.RoleId!.Value))
             .GroupBy(ticket => ticket.RoleId!.Value)
             .Select(group => group
                 .OrderByDescending(ticket => ticket.CreatedAtUtc)
@@ -116,8 +116,8 @@ public sealed class RolePersistenceWorker(DiscordSocketClient client, IDbContext
             HashSet<ulong> selected = departedRoles
                 .Intersect(configured)
                 .Where(id => latestTickets.GetValueOrDefault(id) is not { Status: not TicketStatus.Active }
-                             && guild.GetRole(id) is { } role
-                             && PersistentRolePolicy.IsSafe(guild, role))
+                    && guild.GetRole(id) is { } role
+                    && PersistentRolePolicy.IsSafe(guild, role))
                 .ToHashSet();
 
             db.PendingRoles.RemoveRange(pending.Where(x => !selected.Contains(x.RoleId)));
@@ -155,15 +155,10 @@ public sealed class RolePersistenceWorker(DiscordSocketClient client, IDbContext
                 || role is null
                 || !PersistentRolePolicy.IsSafe(guild, role)
                 || member.RoleIds.Contains(saved.RoleId))
-            {
                 db.PendingRoles.Remove(saved);
-            }
             else if (!guild.CurrentUser.GuildPermissions.ManageRoles || guild.CurrentUser.Hierarchy <= role.Position)
-            {
                 logger.Warning("Role persistence blocked by hierarchy or permissions: guild {GuildId}, role {RoleId}", guildId, saved.RoleId);
-            }
             else
-            {
                 try
                 {
                     request.AuditLogReason = ticket is not null
@@ -177,7 +172,6 @@ public sealed class RolePersistenceWorker(DiscordSocketClient client, IDbContext
                 {
                     logger.Warning(ex, "Could not restore role {RoleId} for {UserId}", saved.RoleId, userId);
                 }
-            }
 
             await db.SaveChangesAsync(ct);
         }

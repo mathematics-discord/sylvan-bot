@@ -17,8 +17,8 @@ internal static class AutomodReply
             .Any(character => character != '\n' && char.IsControl(character));
 
         var attachPattern = rule.Pattern.Length > 2000 - details.Length - opening.Length - closing.Length
-                            || rule.Pattern.Contains("```", StringComparison.Ordinal)
-                            || hasControlCharacters;
+            || rule.Pattern.Contains("```", StringComparison.Ordinal)
+            || hasControlCharacters;
 
         return attachPattern
             ? (details + "\nThe full pattern is attached.", true)
@@ -29,7 +29,7 @@ internal static class AutomodReply
         refreshed
             ? response
             : response
-              + " Database operation completed, but runtime refresh failed; the previous configuration remains active. Retry a management change or restart the bot.";
+            + " Database operation completed, but runtime refresh failed; the previous configuration remains active. Retry a management change or restart the bot.";
 
     public static async Task SendAsync(IDiscordInteraction interaction, string text, bool ephemeral = true)
     {
@@ -53,7 +53,7 @@ internal static class AutomodReply
                 first = false;
             }
             else
-                await interaction.FollowupAsync(text: content, ephemeral: ephemeral, allowedMentions: AllowedMentions.None);
+                await interaction.FollowupAsync(content, ephemeral: ephemeral, allowedMentions: AllowedMentions.None);
         }
     }
 }

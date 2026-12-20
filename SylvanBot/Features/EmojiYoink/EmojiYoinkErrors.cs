@@ -62,6 +62,7 @@ internal static class EmojiYoinkErrors
         "Failure",
         "Discord could not create the emoji. Please try again.");
 }
+
 internal sealed class EmojiImportException(string code, string category, string description) : Exception(description)
 {
     public string Code { get; } = code;

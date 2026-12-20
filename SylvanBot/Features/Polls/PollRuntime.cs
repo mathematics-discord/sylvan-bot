@@ -6,7 +6,7 @@ namespace SylvanBot.Features.Polls;
 public sealed class PollRuntime(DiscordSocketClient client, PollService polls, TimeProvider clock, ILogger logger) : BackgroundService
 {
     // Keep database changes and message edits in the same order, even for simultaneous votes.
-    private readonly SemaphoreSlim _edits = new SemaphoreSlim(1, 1);
+    private readonly SemaphoreSlim _edits = new SemaphoreSlim(initialCount: 1, maxCount: 1);
 
     public Task VoteAsync(
         IUserMessage post,
@@ -60,7 +60,6 @@ public sealed class PollRuntime(DiscordSocketClient client, PollService polls, T
         using PeriodicTimer timer = new PeriodicTimer(TimeSpan.FromMinutes(1), clock);
 
         do
-        {
             try
             {
                 await CheckOpenPollsAsync(stoppingToken);
@@ -69,7 +68,7 @@ public sealed class PollRuntime(DiscordSocketClient client, PollService polls, T
             {
                 logger.Error(ex, "Could not load open polls");
             }
-        } while (await timer.WaitForNextTickAsync(stoppingToken));
+        while (await timer.WaitForNextTickAsync(stoppingToken));
     }
 
     private static async Task AnnounceAsync(IMessageChannel channel, StaffPoll poll, CancellationToken ct)
@@ -141,7 +140,7 @@ public sealed class PollRuntime(DiscordSocketClient client, PollService polls, T
     {
         StaffPoll poll = await polls.GetAsync(guildId, post.Id, ct);
         poll.Status = PollStatus.Closed;
-        await RenderAsync(post, poll, 1, ct);
+        await RenderAsync(post, poll, page: 1, ct);
         await polls.SaveStatusAsync(poll, ct);
 
         await AnnounceAsync(post.Channel, poll, ct);

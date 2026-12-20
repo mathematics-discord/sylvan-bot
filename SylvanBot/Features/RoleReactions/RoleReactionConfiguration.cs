@@ -25,7 +25,7 @@ public sealed class RoleReactionConfiguration(
         string emoji,
         CancellationToken ct)
     {
-        Optional<MessageLink> parsedLink = ParseMessageLink(text: messageLink, guildId: guild.Id);
+        Optional<MessageLink> parsedLink = ParseMessageLink(messageLink, guild.Id);
 
         if (parsedLink is not { HasValue: true, Value: var link })
             return "Provide a Discord message link from this server, not a message ID.";
@@ -45,7 +45,7 @@ public sealed class RoleReactionConfiguration(
             if (role is null)
                 return "The target must be an existing, ordinary role other than @everyone.";
 
-            Optional<string> roleError = ValidateRole(guild: guild, role: role);
+            Optional<string> roleError = ValidateRole(guild, role);
 
             if (roleError is { HasValue: true, Value: var reason })
                 return reason;
@@ -54,30 +54,30 @@ public sealed class RoleReactionConfiguration(
                 return "The target role must be below your highest role.";
 
             RequestOptions request = new RequestOptions { CancelToken = ct };
-            IMessageChannel? channel = await ReadChannelAsync(guildId: guild.Id, channelId: link.ChannelId, request: request);
+            IMessageChannel? channel = await ReadChannelAsync(guild.Id, link.ChannelId, request);
 
             if (channel is not IGuildChannel guildChannel)
                 return "The linked channel is unavailable or does not belong to this server.";
 
-            Optional<string> channelError = ValidateChannelAccess(guild: guild, moderator: moderator, channel: guildChannel);
+            Optional<string> channelError = ValidateChannelAccess(guild, moderator, guildChannel);
 
             if (channelError is { HasValue: true, Value: var channelReason })
                 return channelReason;
 
-            IMessage? message = await channel.GetMessageAsync(id: link.MessageId, options: request);
+            IMessage? message = await channel.GetMessageAsync(link.MessageId, options: request);
 
             if (message is null)
                 return "The linked message could not be found.";
 
-            return await ConfigureReactionAsync(guildId: guild.Id, message: message, roleId: roleId, emote: emote, request: request, ct: ct);
+            return await ConfigureReactionAsync(guild.Id, message, roleId, emote, request, ct);
         }
         catch (HttpException exception)
         {
             logger.Warning(
-                exception: exception,
+                exception,
                 "Could not read role reaction target in guild {GuildId} on message {MessageId}",
-                propertyValue0: guild.Id,
-                propertyValue1: link.MessageId);
+                guild.Id,
+                link.MessageId);
 
             return "The bot could not read the linked message. Check that it still exists and the bot can access its channel or thread.";
         }
@@ -89,7 +89,7 @@ public sealed class RoleReactionConfiguration(
 
     public async Task<string> RemoveAsync(SocketGuild guild, string messageLink, string emoji, CancellationToken ct)
     {
-        Optional<MessageLink> parsedLink = ParseMessageLink(text: messageLink, guildId: guild.Id);
+        Optional<MessageLink> parsedLink = ParseMessageLink(messageLink, guild.Id);
 
         if (parsedLink is not { HasValue: true, Value: var link })
             return "Provide a Discord message link from this server, not a message ID.";
@@ -114,7 +114,7 @@ public sealed class RoleReactionConfiguration(
                         && mapping.ChannelId == link.ChannelId
                         && mapping.MessageId == link.MessageId
                         && mapping.EmojiKey == emojiKey,
-                    cancellationToken: ct);
+                    ct);
 
             if (mapping is null)
                 return "No role reaction is configured for that message and emoji.";
@@ -122,7 +122,7 @@ public sealed class RoleReactionConfiguration(
             db.RoleReactions.Remove(mapping);
             await db.SaveChangesAsync(ct);
 
-            return await ClearReactionsAsync(mapping: mapping, emote: emote, ct: ct);
+            return await ClearReactionsAsync(mapping, emote, ct);
         }
         finally
         {
@@ -135,12 +135,12 @@ public sealed class RoleReactionConfiguration(
         try
         {
             RequestOptions request = new RequestOptions { CancelToken = ct };
-            IMessageChannel? channel = await ReadChannelAsync(guildId: mapping.GuildId, channelId: mapping.ChannelId, request: request);
-            IMessage? message = channel is null ? null : await channel.GetMessageAsync(id: mapping.MessageId, options: request);
+            IMessageChannel? channel = await ReadChannelAsync(mapping.GuildId, mapping.ChannelId, request);
+            IMessage? message = channel is null ? null : await channel.GetMessageAsync(mapping.MessageId, options: request);
             IEmote configuredEmote = ParseEmoji(mapping.EmojiText) is { HasValue: true, Value: var savedEmote } ? savedEmote : emote;
 
             if (message is not null)
-                await message.RemoveAllReactionsForEmoteAsync(emote: configuredEmote, options: request);
+                await message.RemoveAllReactionsForEmoteAsync(configuredEmote, request);
         }
         catch (HttpException exception) when (exception.HttpCode == HttpStatusCode.NotFound)
         {
@@ -149,10 +149,10 @@ public sealed class RoleReactionConfiguration(
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             logger.Warning(
-                exception: exception,
+                exception,
                 "Role reaction disabled but cleanup failed in guild {GuildId} on message {MessageId}",
-                propertyValue0: mapping.GuildId,
-                propertyValue1: mapping.MessageId);
+                mapping.GuildId,
+                mapping.MessageId);
 
             return
                 "The mapping is removed and existing roles are unchanged, but the bot could not clear the emoji reactions. Clear them manually; the bot needs Manage Messages for cleanup.";
@@ -164,7 +164,7 @@ public sealed class RoleReactionConfiguration(
     private async Task<IMessageChannel?> ReadChannelAsync(ulong guildId, ulong channelId, RequestOptions request)
     {
         IChannel? channel = client.GetChannel(channelId);
-        channel ??= await client.Rest.GetChannelAsync(id: channelId, options: request);
+        channel ??= await client.Rest.GetChannelAsync(channelId, request);
 
         return channel is IGuildChannel guildChannel && guildChannel.GuildId == guildId ? channel as IMessageChannel : null;
     }
@@ -183,7 +183,7 @@ public sealed class RoleReactionConfiguration(
         RoleReaction? mapping = await db.RoleReactions
             .SingleOrDefaultAsync(
                 mapping => mapping.GuildId == guildId && mapping.MessageId == message.Id && mapping.EmojiKey == emojiKey,
-                cancellationToken: ct);
+                ct);
 
         var conflicts = mapping is not null && (mapping.RoleId != roleId || mapping.ChannelId != message.Channel.Id);
 
@@ -208,15 +208,15 @@ public sealed class RoleReactionConfiguration(
 
         try
         {
-            await message.AddReactionAsync(emote: emote, options: request);
+            await message.AddReactionAsync(emote, request);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             logger.Warning(
-                exception: exception,
+                exception,
                 "Could not seed role reaction in guild {GuildId} on message {MessageId}",
-                propertyValue0: guildId,
-                propertyValue1: message.Id);
+                guildId,
+                message.Id);
 
             return
                 "The mapping is configured, but the bot could not add the reaction. Check emoji availability and bot permissions, then repeat this command.";

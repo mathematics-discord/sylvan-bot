@@ -41,8 +41,8 @@ public static class MemberLogFormatter
             UnicodeCategory category = char.GetUnicodeCategory(character);
 
             var unsafeCharacter = char.IsControl(character)
-                                  || character == '`'
-                                  || category is UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator or UnicodeCategory.Format;
+                || character == '`'
+                || category is UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator or UnicodeCategory.Format;
 
             if (unsafeCharacter)
                 result

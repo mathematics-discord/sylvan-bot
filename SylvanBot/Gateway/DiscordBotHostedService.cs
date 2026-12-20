@@ -34,7 +34,7 @@ public sealed class DiscordBotHostedService : IHostedService
 
         _discordClient.Log += message =>
         {
-            LogDiscordMessage("Gateway", message: message);
+            LogDiscordMessage("Gateway", message);
 
             return Task.CompletedTask;
         };
@@ -42,7 +42,7 @@ public sealed class DiscordBotHostedService : IHostedService
         interactionService.Log += message =>
         {
             if (message.Exception is not InteractionException)
-                LogDiscordMessage("Interactions", message: message);
+                LogDiscordMessage("Interactions", message);
 
             return Task.CompletedTask;
         };
@@ -54,7 +54,7 @@ public sealed class DiscordBotHostedService : IHostedService
         _discordClient.Disconnected += OnDisconnectedAsync;
         _discordClient.GuildMembersDownloaded += OnGuildMembersDownloadedAsync;
 
-        await _discordClient.LoginAsync(tokenType: TokenType.Bot, token: _options.Token);
+        await _discordClient.LoginAsync(TokenType.Bot, _options.Token);
 
         try
         {
@@ -71,21 +71,21 @@ public sealed class DiscordBotHostedService : IHostedService
             var configuredGuilds = await db
                 .LoggingConfigurations.AsNoTracking()
                 .Where(configuration => configuration.Enabled
-                                        && (configuration.EditLogChannelId != null || configuration.DeleteLogChannelId != null)
-                                        && guildIds.Contains(configuration.GuildId))
+                    && (configuration.EditLogChannelId != null || configuration.DeleteLogChannelId != null)
+                    && guildIds.Contains(configuration.GuildId))
                 .Select(configuration => configuration.GuildId)
                 .ToArrayAsync(cancellationToken);
 
-            await _cache.InitializeAsync(botId: bot.Id, configuredGuilds.ToImmutableArray(), ct: cancellationToken);
+            await _cache.InitializeAsync(bot.Id, configuredGuilds.ToImmutableArray(), cancellationToken);
 
             _logger.Information(
                 "Message cache hydrated for bot {BotId} across {GuildCount} configured guilds",
-                propertyValue0: bot.Id,
-                propertyValue1: configuredGuilds.Length);
+                bot.Id,
+                configuredGuilds.Length);
         }
         catch (Exception exception)
         {
-            _logger.Error("Message cache hydration failed: {ExceptionType}; gateway startup aborted", propertyValue: exception.GetType().Name);
+            _logger.Error("Message cache hydration failed: {ExceptionType}; gateway startup aborted", exception.GetType().Name);
 
             throw;
         }
@@ -130,23 +130,23 @@ public sealed class DiscordBotHostedService : IHostedService
         if (message.Exception is not null)
         {
             _logger.Write(
-                level: level,
-                exception: message.Exception,
+                level,
+                message.Exception,
                 "[{Category}] {Source}: {Message}",
-                propertyValue0: category,
-                propertyValue1: source,
-                propertyValue2: message.Message
+                category,
+                source,
+                message.Message
             );
 
             return;
         }
 
         _logger.Write(
-            level: level,
+            level,
             "[{Category}] {Source}: {Message}",
-            propertyValue0: category,
-            propertyValue1: source,
-            propertyValue2: message.Message
+            category,
+            source,
+            message.Message
         );
     }
 
@@ -165,7 +165,7 @@ public sealed class DiscordBotHostedService : IHostedService
 
         else
 
-            _logger.Warning(exception: exception, "Gateway disconnected with error");
+            _logger.Warning(exception, "Gateway disconnected with error");
 
 
         return Task.CompletedTask;

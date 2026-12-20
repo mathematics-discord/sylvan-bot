@@ -3,8 +3,25 @@ using System.Text.Json.Serialization;
 
 namespace SylvanBot.Application.Features.Crabs;
 
-public sealed record GazetteDay(int Version, DateOnly Date, GazetteDay.Change[] Changes, GazetteDay.Grade[] Grades)
+/// <summary>Immutable proceedings for one UTC reporting day, independent of when the issue appears.</summary>
+/// <param name="Version">Format version. Version one retains legacy copy until first reservation.</param>
+/// <param name="Date">UTC date of the reported events.</param>
+/// <param name="Changes">Handovers in order, excluding inauguration.</param>
+/// <param name="Grades">Highest ordinary promotion per officer, grouped by descending grade.</param>
+/// <param name="Editorial">Chosen command remark, absent for legacy proceedings.</param>
+public sealed record GazetteDay(int Version, DateOnly Date, GazetteDay.Change[] Changes, GazetteDay.Grade[] Grades, string? Editorial = null)
 {
+    /// <summary>Mandatory verdict when command returns to the opening holder after at least two changes.</summary>
+    public const string NoNetChange = "The Admiralty reports no net change in the senior leadership of the Service.";
+
+    private const string ImmediateReturn = "The outgoing Admiral has been advised to disregard the first of yesterday’s letters.";
+
+    /// <summary>Freezes daily order, credit, and the editorial using event-time facts.</summary>
+    /// <param name="date">UTC reporting day.</param>
+    /// <param name="changes">Accessions with outgoing tenure starts when known.</param>
+    /// <param name="promotions">Named ordinary promotions with the revisions held at dispatch.</param>
+    /// <param name="officers">Current officers used only to sort names whose revisions still match.</param>
+    /// <returns>Version-two proceedings without display names.</returns>
     public static GazetteDay Close(
         DateOnly date,
         IEnumerable<Change> changes,
@@ -15,6 +32,7 @@ public sealed record GazetteDay(int Version, DateOnly Date, GazetteDay.Change[] 
             .Where(change => change.Sequence > 1 && GazetteIssue.Day(change.Start) == date)
             .OrderBy(change => change.Sequence)
             .ToArray();
+
         Grade[] grades = promotions
             .Where(row => row.ToGrade is >= 1 and < 10 && GazetteIssue.Day(row.OccurredAtUtc) == date)
             .GroupBy(row => row.ServiceNumber)
@@ -27,14 +45,25 @@ public sealed record GazetteDay(int Version, DateOnly Date, GazetteDay.Change[] 
             .OrderByDescending(group => group.Key)
             .Select(group => new Grade(group.Key, Order(group, officers)))
             .ToArray();
-        return new GazetteDay(1, date, accessions, grades);
+
+        return new GazetteDay(Version: 2, date, accessions, grades, ChooseEditorial(accessions));
     }
 
+    /// <summary>Restores a legacy or editorial-bearing day without reselecting its copy.</summary>
+    /// <param name="json">Stored proceedings JSON.</param>
+    /// <returns>The closed day with its original order and revisions.</returns>
     public static GazetteDay Read(string json) =>
-        JsonSerializer.Deserialize<GazetteDay>(json) is { Version: 1 } day ? day : throw new InvalidDataException("Unknown Gazette format.");
+        JsonSerializer.Deserialize<GazetteDay>(json) is { } day
+        && (day.Version == 1 || day is { Version: 2, Editorial: not null })
+            ? day
+            : throw new InvalidDataException("Unknown Gazette format.");
 
+    /// <summary>Serialises the frozen day without retaining names or transient tenure starts.</summary>
+    /// <returns>Versioned proceedings JSON.</returns>
     public string Write() => JsonSerializer.Serialize(this);
 
+    /// <summary>Enumerates officer references needed for revision checks.</summary>
+    /// <returns>Service numbers in the day’s events, possibly repeated.</returns>
     public IEnumerable<int> ServiceNumbers()
     {
         foreach (Change change in Changes)
@@ -44,8 +73,92 @@ public sealed record GazetteDay(int Version, DateOnly Date, GazetteDay.Change[] 
         }
 
         foreach (Grade grade in Grades)
-            foreach (Officer officer in grade.Officers)
-                yield return officer.Number;
+        foreach (Officer officer in grade.Officers)
+            yield return officer.Number;
+    }
+
+    /// <summary>Selects copy from reliable legacy facts on first reservation.</summary>
+    /// <returns>An upgraded day, or the original day if its editorial is already frozen.</returns>
+    public GazetteDay WithEditorial() =>
+        Version == 1 ? this with { Version = 2, Editorial = ChooseEditorial(Changes) } : this;
+
+    /// <summary>Dates the chosen remark relative to the reserved issue.</summary>
+    /// <param name="issueDate">Publication date printed on the masthead.</param>
+    /// <returns>The frozen line with an explicit date for older correspondence.</returns>
+    public string EditorialFor(DateOnly issueDate)
+    {
+        if (Editorial is null)
+            throw new InvalidOperationException("Use the original issue copy for a legacy day.");
+
+        if (!string.Equals(Editorial, ImmediateReturn, StringComparison.Ordinal) || Date == issueDate.AddDays(-1))
+            return Editorial;
+
+        return FormattableString.Invariant($"The outgoing Admiral has been advised to disregard the first of the letters of {Date:d MMMM yyyy}.");
+    }
+
+    private static string ChooseEditorial(Change[] changes)
+    {
+        const int suspendEngravingAt = 10;
+
+        if (changes.Length >= 2 && changes[0].Outgoing.Number == changes[^1].Incoming.Number)
+            return NoNetChange;
+
+        if (changes.Length == 0)
+            return "The Admiralty is satisfied that the present arrangements remain tolerable.";
+
+        if (changes.Length >= suspendEngravingAt)
+            return "Their Lordships have suspended the engraving of nameplates until further notice.";
+
+        var repeatedRestorations = changes
+            .Where(change => change.Restoration)
+            .GroupBy(change => change.Incoming.Number)
+            .Any(returns => returns.Count() >= 3);
+
+        if (repeatedRestorations)
+            return "The Admiralty has authorised the purchase of a revolving door.";
+
+        if (HasBriefTenure(changes))
+            return "The customary inspection of the Fleet was regrettably curtailed.";
+
+        if (Array.Exists(changes, change => change.Incoming.WasUnnamed))
+            return "Enquiries into the identity of the commanding officer are proceeding satisfactorily.";
+
+        if (HasImmediateReturn(changes))
+            return ImmediateReturn;
+
+        return changes.Length == 1
+            ? "The customary assurances of continuity have been issued."
+            : "The Admiralty confirms that its succession arrangements have been extensively tested.";
+    }
+
+    private static bool HasImmediateReturn(Change[] changes)
+    {
+        for (var i = 1; i < changes.Length; i++)
+            if (changes[i].Incoming.Number == changes[i - 1].Outgoing.Number)
+                return true;
+
+        return false;
+    }
+
+    private static bool HasBriefTenure(Change[] changes)
+    {
+        Change? previous = null;
+
+        foreach (Change change in changes)
+        {
+            // Version one recorded accessions only. It cannot establish the first outgoing term’s start.
+            DateTimeOffset? start = change.OutgoingStartedAtUtc;
+
+            if (previous?.Sequence == change.Sequence - 1 && previous.Incoming.Number == change.Outgoing.Number)
+                start ??= previous.Start;
+
+            if (start.HasValue && change.Start >= start && change.Start - start < TimeSpan.FromMinutes(1))
+                return true;
+
+            previous = change;
+        }
+
+        return false;
     }
 
     private static Officer[] Order(IEnumerable<CrabPromotion> promotions, IReadOnlyDictionary<int, Crab> officers) =>
@@ -58,12 +171,42 @@ public sealed record GazetteDay(int Version, DateOnly Date, GazetteDay.Change[] 
             .Select(row => row.Officer)
             .ToArray();
 
-    public sealed record Change(long Sequence, DateTimeOffset Start, Officer Incoming, Officer Outgoing, bool Restoration);
+    /// <summary>One change of command, dated by the incoming appointment.</summary>
+    /// <param name="Sequence">Guild-wide appointment sequence.</param>
+    /// <param name="Start">Effective UTC handover time.</param>
+    /// <param name="Incoming">New holder at accession.</param>
+    /// <param name="Outgoing">Relieved officer at handover.</param>
+    /// <param name="Restoration">True if the incoming officer served before, including on an earlier day.</param>
+    /// <param name="OutgoingStartedAtUtc">Actual start of the preceding tenure, used only at close and absent from stored copy.</param>
+    public sealed record Change(
+        long Sequence,
+        DateTimeOffset Start,
+        Officer Incoming,
+        Officer Outgoing,
+        bool Restoration,
+        [property: JsonIgnore]
+        DateTimeOffset? OutgoingStartedAtUtc = null);
 
+    /// <summary>A group of ordinary promotions to the same grade.</summary>
+    /// <param name="Rank">Numeric grade below supreme command.</param>
+    /// <param name="Officers">Recipients in the order fixed at close.</param>
     public sealed record Grade(int Rank, Officer[] Officers);
 
-    public sealed record Officer([property: JsonPropertyName("n")] int Number, [property: JsonPropertyName("r")] long? Revision)
+    /// <summary>Historical reference that cannot reveal a replacement name.</summary>
+    /// <param name="Number">Permanent service number from 1 to 5,000.</param>
+    /// <param name="Revision">Name revision at the event, absent when unknown.</param>
+    public sealed record Officer(
+        [property: JsonPropertyName("n")]
+        int Number,
+        [property: JsonPropertyName("r")]
+        long? Revision)
     {
+        // Commission starts at zero. Assignments and removals alternate. A missing revision proves neither.
+        internal bool WasUnnamed => Revision is >= 0 && Revision % 2 == 0;
+
+        /// <summary>Resolves a display name without substituting a later assignment.</summary>
+        /// <param name="officers">Live officers keyed by service number in this guild.</param>
+        /// <returns>The name only when the recorded revision still matches.</returns>
         public Optional<string> CurrentName(IReadOnlyDictionary<int, Crab> officers) =>
             officers.TryGetValue(Number, out Crab? crab) && crab.NameRevision == Revision ? crab.Name : default;
     }

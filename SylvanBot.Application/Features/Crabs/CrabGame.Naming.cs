@@ -10,59 +10,85 @@ namespace SylvanBot.Application.Features.Crabs;
 
 public sealed partial class CrabGame
 {
+    /// <summary>Rechecks a consumed offer and screens the original submission before saving a valid name.</summary>
+    /// <param name="offer">Offer already claimed atomically by the caller.</param>
+    /// <param name="summonerId">Authenticated submitter.</param>
+    /// <param name="input">Unmodified modal input.</param>
+    /// <param name="roles">Current member roles, absent if unavailable.</param>
+    /// <param name="ct">Cancels the operation during shutdown.</param>
+    /// <returns>
+    /// The saved officer, a rule for one enforcement attempt, or a refusal. Only format and inconclusive reads permit a
+    /// fresh control.
+    /// </returns>
     public async Task<CrabNaming> NameAsync(CrabOffer offer, ulong summonerId, string input, Optional<ulong[]> roles, CancellationToken ct)
     {
-        var reading = true;
-        await _calls.WaitAsync(ct);
+        var writeStarted = false;
+        await _writer.WaitAsync(ct);
+
         try
         {
             await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
             await using IDbContextTransaction snapshot = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+
             Crab? crab = await db.Crabs
                 .AsNoTracking()
                 .SingleOrDefaultAsync(c => c.GuildId == offer.GuildId && c.ServiceNumber == offer.ServiceNumber, ct);
+
             CrabSettings? settings = await db.CrabSettings.FindAsync([offer.GuildId], ct);
+
             if (crab is null || !offer.IsCurrent(crab, settings, summonerId, clock.GetUtcNow()))
                 return Refusal.InvalidOffer;
 
             var names = await db.Crabs
                 .CountAsync(c => c.GuildId == offer.GuildId && c.StoredNamer == summonerId, ct);
+
             if (names >= CrabOffer.Limit)
                 return Refusal.Quota;
 
             AutomodConfiguration policy = await NamingPolicyAsync(db, offer.GuildId, ct);
             DateTimeOffset now = NowUtc();
+
             if (now >= offer.ExpiresUtc)
                 return Refusal.InvalidOffer;
 
-            reading = false;
             CrabNaming verdict = Decide(crab, summonerId, input, now, policy, roles);
-            if (verdict is Crab named)
-            {
-                db.Attach(named).OriginalValues.SetValues(crab);
-                await db.SaveChangesAsync(ct);
-                await snapshot.CommitAsync(ct);
-            }
 
-            return verdict;
+            if (verdict is not Crab named)
+                return verdict;
+
+            db.Attach(named)
+                .OriginalValues.SetValues(crab);
+
+            writeStarted = true;
+            await db.SaveChangesAsync(ct);
+            await snapshot.CommitAsync(ct);
+            Refresh(offer.GuildId);
+            return named;
         }
-        catch (Exception ex) when (reading && ex is (DbException or TimeoutException or FormatException))
+        catch (Exception ex) when (!writeStarted && ex is DbException or TimeoutException or FormatException)
         {
             // A failed read is retryable. Never reissue an offer after an uncertain write.
             return Refusal.Inconclusive;
         }
         finally
         {
-            _calls.Release();
+            _writer.Release();
         }
     }
 
+    /// <summary>Clears a current name and its attribution, advances the revision, and schedules redaction.</summary>
+    /// <param name="guildId">The guild that owns the Navy.</param>
+    /// <param name="number">Permanent service number from 1 to 5,000.</param>
+    /// <param name="ct">Cancels the operation during shutdown.</param>
+    /// <returns>True after removal is saved. Discord edits may still be pending.</returns>
     public async Task<bool> ClearNameAsync(ulong guildId, int number, CancellationToken ct)
     {
-        await _calls.WaitAsync(ct);
+        await _writer.WaitAsync(ct);
+
         try
         {
             await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
+
             Crab? crab = await db.Crabs
                 .AsNoTracking()
                 .SingleOrDefaultAsync(c => c.GuildId == guildId && c.ServiceNumber == number, ct);
@@ -71,13 +97,17 @@ public sealed partial class CrabGame
                 return false;
 
             Crab cleared = crab with { Name = default, NamedBy = default, NamedAtUtc = default, NameRevision = checked(crab.NameRevision + 1) };
-            db.Attach(cleared).OriginalValues.SetValues(crab);
+
+            db.Attach(cleared)
+                .OriginalValues.SetValues(crab);
+
             await db.SaveChangesAsync(ct);
+            Refresh(guildId);
             return true;
         }
         finally
         {
-            _calls.Release();
+            _writer.Release();
         }
     }
 
@@ -85,6 +115,7 @@ public sealed partial class CrabGame
     {
         var enabled = await db.TicketConfigurations
             .AnyAsync(row => row.GuildId == guildId && row.Enabled, ct);
+
         if (!enabled)
             return AutomodConfiguration.Empty;
 
@@ -93,14 +124,19 @@ public sealed partial class CrabGame
             .Where(rule => rule.GuildId == guildId && !rule.Disabled)
             .Where(rule => rule.Action == AutomodAction.Ban || rule.Action == AutomodAction.Mute)
             .ToArrayAsync(ct);
+
         AutomodAction[] disabled = await db.AutomodSettings
             .Where(row => row.GuildId == guildId && !row.Enabled)
             .Select(row => row.Action)
             .ToArrayAsync(ct);
-        if (rules.All(rule => disabled.Contains(rule.Action)))
+
+        var allDisabled = rules
+            .All(rule => disabled.Contains(rule.Action));
+
+        if (allDisabled)
             return AutomodConfiguration.Empty;
 
-        ulong[] exemptions = await db.AutomodExemptRoles
+        var exemptions = await db.AutomodExemptRoles
             .Where(role => role.GuildId == guildId)
             .Select(role => role.RoleId)
             .ToArrayAsync(ct);

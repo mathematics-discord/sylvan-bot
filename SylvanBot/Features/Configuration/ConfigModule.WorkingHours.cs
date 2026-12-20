@@ -1,9 +1,9 @@
 ﻿namespace SylvanBot.Features.Configuration;
 
-using SylvanBot.Features.WorkingHours;
-using SylvanBot.Interactions;
+using WorkingHours;
+using Interactions;
 using DotNext;
-using static SylvanBot.Features.WorkingHours.WorkingConditionsChange;
+using static WorkingHours.WorkingConditionsChange;
 
 public sealed partial class ConfigModule
 {
@@ -22,13 +22,13 @@ public sealed partial class ConfigModule
         public async Task ShowAsync()
         {
             await DeferAsync(ephemeral: true);
-            var message = await configuration.ShowAsync(guildId: Context.Guild.Id, ct: lifetime.ApplicationStopping);
+            var message = await configuration.ShowAsync(Context.Guild.Id, lifetime.ApplicationStopping);
 
-            await WorkingHoursReply.SendAsync(interaction: Context.Interaction, message);
+            await WorkingHoursReply.SendAsync(Context.Interaction, message);
         }
 
         [SlashCommand("ping-role", "Set the ping role while scheduling is disabled; the old role is left unchanged")]
-        public Task PingRoleAsync(IRole role) => UpdateAsync(change: PingRole, role: role);
+        public Task PingRoleAsync(IRole role) => UpdateAsync(PingRole, role);
 
         [SlashCommand("enable", "Enable scheduling once configuration is complete and valid")]
         public Task EnableAsync() => UpdateAsync(Enable);
@@ -42,17 +42,17 @@ public sealed partial class ConfigModule
 
             if (role is not null && role.Guild.Id != Context.Guild.Id)
             {
-                await WorkingHoursReply.SendAsync(interaction: Context.Interaction, "Choose a role from this guild. No settings changed.");
+                await WorkingHoursReply.SendAsync(Context.Interaction, "Choose a role from this guild. No settings changed.");
                 return;
             }
 
             var result = await coordinator.UpdateAsync(
-                guildId: Context.Guild.Id,
-                change: change,
+                Context.Guild.Id,
+                change,
                 role is null ? default : new Optional<ulong>(role.Id),
-                ct: lifetime.ApplicationStopping);
+                lifetime.ApplicationStopping);
 
-            await WorkingHoursReply.SendAsync(interaction: Context.Interaction, result);
+            await WorkingHoursReply.SendAsync(Context.Interaction, result);
         }
     }
 }

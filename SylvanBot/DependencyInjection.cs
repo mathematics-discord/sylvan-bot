@@ -36,6 +36,12 @@ public static class DependencyInjection
 {
     extension(IServiceCollection services)
     {
+        /// <summary>
+        /// Registers bot services, sharing one Navy writer and one publisher across commands, gateway events, and
+        /// background work.
+        /// </summary>
+        /// <param name="configuration">Host configuration for persistence and integrations.</param>
+        /// <param name="environment">Runtime environment used for service selection.</param>
         public void AddSylvanBot(IConfiguration configuration, IHostEnvironment environment)
         {
             services.AddHostedService<DatabaseMigrationHostedService>();
@@ -47,7 +53,7 @@ public static class DependencyInjection
             {
                 IConfigurationSection valkey = configuration.GetSection("Valkey");
                 var host = valkey["Host"] ?? "127.0.0.1";
-                var port = valkey.GetValue("Port", 6379);
+                var port = valkey.GetValue("Port", defaultValue: 6379);
 
                 if (Uri.CheckHostName(host) == UriHostNameType.Unknown || port is < 1 or > 65535)
                     throw new InvalidOperationException("Invalid Valkey host or port.");
@@ -88,9 +94,13 @@ public static class DependencyInjection
             services.AddHostedService(sp => sp.GetRequiredService<PollRuntime>());
 
             services.AddSingleton<CrabGame>();
-            services.AddSingleton<CrabLeaderboard>();
-            services.AddSingleton<IDiscordGatewayHandler>(sp => sp.GetRequiredService<CrabLeaderboard>());
-            services.AddHostedService(sp => sp.GetRequiredService<CrabLeaderboard>());
+            services.AddSingleton<CrabRecords>();
+            services.AddSingleton<CrabControls>();
+            services.AddSingleton<CrabIcons>();
+            services.AddSingleton<CrabDelivery>();
+            services.AddSingleton<CrabPublisher>();
+            services.AddSingleton<IDiscordGatewayHandler>(sp => sp.GetRequiredService<CrabPublisher>());
+            services.AddHostedService(sp => sp.GetRequiredService<CrabPublisher>());
 
             services.AddSingleton<RpsGames>();
             services.AddHostedService<RpsExpiryWorker>();
@@ -114,13 +124,11 @@ public static class DependencyInjection
             services.AddSingleton<IDiscordGatewayHandler>(sp => sp.GetRequiredService<AutomodGatewayHandler>());
 
             if (enableMail)
-            {
                 services.AddOptions<SylvanMailOptions>()
                     .Bind(configuration.GetSection(SylvanMailOptions.SectionName))
                     .Validate(options => !string.IsNullOrWhiteSpace(options.Token), "ModMail token is required.")
                     .Validate(options => options.BotId != 0, "ModMail bot ID is required.")
                     .ValidateOnStart();
-            }
 
             services.AddSingleton<SylvanMailClient>();
 
@@ -228,7 +236,7 @@ public static class DependencyInjection
 
             services.AddDbContextFactory<BotDbContext>(options =>
                 options.UseNpgsql(
-                    connectionString: connectionString,
+                    connectionString,
                     postgres => postgres.MigrationsAssembly("SylvanBot")));
         }
 

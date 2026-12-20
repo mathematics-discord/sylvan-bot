@@ -20,12 +20,12 @@ internal static class ModerationLogComponents
         var after = afterContent ?? "*Unavailable*";
 
         if (beforeContent is not null && afterContent is not null)
-            (before, after) = MessageEditDiffer.BuildDiff(before: beforeContent, after: afterContent);
+            (before, after) = MessageEditDiffer.BuildDiff(beforeContent, afterContent);
 
         var blockLength = (MaxComponentTextLength - header.Length - 1) / 2;
 
         var content =
-            $"{CodeBlock(value: before, maxLength: blockLength, ansi: true)}\n{CodeBlock(value: after, maxLength: blockLength, ansi: true)}";
+            $"{CodeBlock(before, blockLength, ansi: true)}\n{CodeBlock(after, blockLength, ansi: true)}";
 
         MessageComponent components = new ComponentBuilderV2(
             new ContainerBuilder()
@@ -34,7 +34,7 @@ internal static class ModerationLogComponents
                 .WithTextDisplay(new TextDisplayBuilder().WithContent(content))
         ).Build();
 
-        return new ModerationLogMessage(Components: components, Attachments: ImmutableArray<DownloadedAttachment>.Empty);
+        return new ModerationLogMessage(components, ImmutableArray<DownloadedAttachment>.Empty);
     }
 
     public static ModerationLogMessage BuildDeleteLog(
@@ -56,7 +56,7 @@ internal static class ModerationLogComponents
             omittedAttachmentCount > 0 ? $"\n*{omittedAttachmentCount} attachment(s) omitted (download failures or limits).*" : string.Empty;
 
         var contentLength = MaxComponentTextLength - header.Length - attachmentNotice.Length;
-        var contentBlock = string.IsNullOrWhiteSpace(content) ? string.Empty : CodeBlock(value: content, maxLength: contentLength, ansi: false);
+        var contentBlock = string.IsNullOrWhiteSpace(content) ? string.Empty : CodeBlock(content, contentLength, ansi: false);
         var body = (contentBlock + attachmentNotice).TrimStart('\n');
 
         ContainerBuilder container = new ContainerBuilder()
@@ -69,19 +69,19 @@ internal static class ModerationLogComponents
 
 
         if (attachments.Count > 0)
-            AddAttachmentComponents(container: container, attachments: attachments);
+            AddAttachmentComponents(container, attachments);
 
-        return new ModerationLogMessage(new ComponentBuilderV2(container).Build(), Attachments: attachments);
+        return new ModerationLogMessage(new ComponentBuilderV2(container).Build(), attachments);
     }
 
     public static string FormatTimestamp(DateTimeOffset timestamp) =>
-        timestamp.ToUniversalTime().ToString(format: TimestampFormat, formatProvider: CultureInfo.InvariantCulture);
+        timestamp.ToUniversalTime().ToString(TimestampFormat, CultureInfo.InvariantCulture);
 
     public static string GetAttachmentFileName(int index, string contentType) =>
         string.Format(
-            provider: CultureInfo.InvariantCulture,
+            CultureInfo.InvariantCulture,
             "evidence-{0}{1}",
-            arg0: index,
+            index,
             contentType.ToLowerInvariant() switch
             {
                 "image/jpeg" => ".jpg",
@@ -118,14 +118,14 @@ internal static class ModerationLogComponents
     }
 
     private static bool IsMediaAttachment(DownloadedAttachment attachment) =>
-        attachment.ContentType.StartsWith("image/", comparisonType: StringComparison.OrdinalIgnoreCase)
-        || attachment.ContentType.StartsWith("video/", comparisonType: StringComparison.OrdinalIgnoreCase);
+        attachment.ContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase)
+        || attachment.ContentType.StartsWith("video/", StringComparison.OrdinalIgnoreCase);
 
     private static string CodeBlock(string value, int maxLength, bool ansi)
     {
         var opening = ansi ? "```ansi\n" : "```";
         var closing = ansi ? "\n```" : "```";
-        var sanitized = value.Replace("```", "`\u200b``", comparisonType: StringComparison.Ordinal);
+        var sanitized = value.Replace("```", "`\u200b``", StringComparison.Ordinal);
         var contentLength = maxLength - opening.Length - closing.Length;
 
         if (sanitized.Length <= contentLength)
@@ -138,7 +138,7 @@ internal static class ModerationLogComponents
         if (ansi)
         {
             var escapeStart = sanitized.LastIndexOf(value: '\e', prefixLength - 1);
-            var cutsEscapeSequence = escapeStart >= 0 && sanitized.IndexOf(value: 'm', startIndex: escapeStart) >= prefixLength;
+            var cutsEscapeSequence = escapeStart >= 0 && sanitized.IndexOf(value: 'm', escapeStart) >= prefixLength;
 
             if (cutsEscapeSequence)
                 prefixLength = escapeStart;
@@ -149,7 +149,7 @@ internal static class ModerationLogComponents
         if (cutsSurrogatePair)
             prefixLength--;
 
-        sanitized = $"{sanitized.AsSpan(start: 0, length: prefixLength)}{reset}{notice}";
+        sanitized = $"{sanitized.AsSpan(start: 0, prefixLength)}{reset}{notice}";
 
         return $"{opening}{sanitized}{closing}";
     }

@@ -13,14 +13,14 @@ public sealed record TicketActor(
     bool CanViewAuditLog = false)
 {
     public bool CanApply(TicketAction action) => IsAdministrator
-                                                 || action switch
-                                                 {
-                                                     TicketAction.Note or TicketAction.Timeout => CanTimeoutMembers,
-                                                     TicketAction.Ban => CanBanMembers,
-                                                     TicketAction.Kick => CanKickMembers,
-                                                     TicketAction.Role => CanManageRoles,
-                                                     TicketAction.VoiceMute => CanMuteMembers,
-                                                     TicketAction.VoiceDeafen => CanDeafenMembers,
-                                                     _ => false,
-                                                 };
+        || action switch
+        {
+            TicketAction.Note or TicketAction.Timeout => CanTimeoutMembers,
+            TicketAction.Ban => CanBanMembers,
+            TicketAction.Kick => CanKickMembers,
+            TicketAction.Role => CanManageRoles,
+            TicketAction.VoiceMute => CanMuteMembers,
+            TicketAction.VoiceDeafen => CanDeafenMembers,
+            _ => false,
+        };
 }

@@ -109,7 +109,6 @@ public sealed class SylvanMailGatewayHandler(
     private async Task ProcessStaffMessageAsync(MailWork message, CancellationToken ct)
     {
         if (message is DraftUpdated { NewMessage: true })
-        {
             try
             {
                 await lifecycle.MarkReadAsync(message.ChannelId, ct);
@@ -118,7 +117,6 @@ public sealed class SylvanMailGatewayHandler(
             {
                 logger.Warning(exception, "ModMail could not update status for post {ThreadId}", message.ChannelId);
             }
-        }
 
         if (message is DraftUpdated { PrepareDraft: false })
             return;
@@ -138,7 +136,7 @@ public sealed class SylvanMailGatewayHandler(
         if (source.Channel is IDMChannel || source is not IUserMessage message || !IsUserMessage(message))
             return Task.CompletedTask;
 
-        return QueueDraftAsync(message: message, edited: false);
+        return QueueDraftAsync(message, edited: false);
     }
 
     private Task DmReceivedAsync(SocketMessage source)
@@ -146,7 +144,7 @@ public sealed class SylvanMailGatewayHandler(
         if (source.Channel is not IDMChannel || source is not IUserMessage message || !IsUserMessage(message))
             return Task.CompletedTask;
 
-        SylvanMailMessage input = ReadMessage(source: message, guildId: null);
+        SylvanMailMessage input = ReadMessage(message, guildId: null);
 
         if (!mail.IsReady)
             return RefuseBusyAsync(input, unavailable: true);
@@ -160,7 +158,7 @@ public sealed class SylvanMailGatewayHandler(
         // Edits only refresh the draft marker. They can never send a reply.
         after is IUserMessage message
         && IsUserMessage(message)
-            ? QueueDraftAsync(message: message, edited: true)
+            ? QueueDraftAsync(message, edited: true)
             : Task.CompletedTask;
 
     private Task QueueDraftAsync(IUserMessage message, bool edited)
@@ -169,7 +167,7 @@ public sealed class SylvanMailGatewayHandler(
             return Task.CompletedTask;
 
         var hasBodyMention =
-            SylvanMailReply.Parse(message.Content ?? string.Empty, botId: client.CurrentUser.Id, replyToBot: false, replyPingEnabled: false)
+            SylvanMailReply.Parse(message.Content ?? string.Empty, client.CurrentUser.Id, replyToBot: false, replyPingEnabled: false)
                 is not null;
 
         var hasReplyPing = message.Type == MessageType.Reply && message.MentionedUserIds.Contains(client.CurrentUser.Id);
@@ -179,8 +177,8 @@ public sealed class SylvanMailGatewayHandler(
             message.Channel.Id,
             message.Id,
             message.Author.Id,
-            NewMessage: !edited,
-            PrepareDraft: edited || hasBodyMention || hasReplyPing);
+            !edited,
+            edited || hasBodyMention || hasReplyPing);
 
         if (_messages.Writer.TryWrite(work) || edited)
             return Task.CompletedTask;
@@ -204,12 +202,12 @@ public sealed class SylvanMailGatewayHandler(
             return Task.CompletedTask;
 
         MailWork work = cancel
-            ? new DraftCancelled(ChannelId: channel.Id, MessageId: message.Id, AuthorId: reaction.UserId)
+            ? new DraftCancelled(channel.Id, message.Id, reaction.UserId)
             : new DraftConfirmed(
-                ChannelId: channel.Id,
-                MessageId: message.Id,
-                AuthorId: reaction.UserId,
-                Action: signed ? SylvanMailDraftAction.SendSigned : SylvanMailDraftAction.SendAnonymous);
+                channel.Id,
+                message.Id,
+                reaction.UserId,
+                signed ? SylvanMailDraftAction.SendSigned : SylvanMailDraftAction.SendAnonymous);
 
         return !_messages.Writer.TryWrite(work) ? RefuseConfirmationAsync(work) : Task.CompletedTask;
     }
@@ -221,18 +219,18 @@ public sealed class SylvanMailGatewayHandler(
         try
         {
             await drafts.RefuseConfirmationAsync(
-                threadId: work.ChannelId,
-                messageId: work.MessageId,
-                authorId: work.AuthorId,
-                action: work is DraftConfirmed confirmation ? confirmation.Action : SylvanMailDraftAction.Cancel,
-                ct: timeout.Token);
+                work.ChannelId,
+                work.MessageId,
+                work.AuthorId,
+                work is DraftConfirmed confirmation ? confirmation.Action : SylvanMailDraftAction.Cancel,
+                timeout.Token);
         }
         catch (Exception exception)
         {
             logger.Warning(
                 "ModMail confirmation refusal failed for source {SourceId}: {ExceptionType}",
-                propertyValue0: work.MessageId,
-                propertyValue1: exception.GetType().Name);
+                work.MessageId,
+                exception.GetType().Name);
         }
     }
 
@@ -244,34 +242,34 @@ public sealed class SylvanMailGatewayHandler(
         {
             if (unavailable)
 
-                await workflow.RefuseUnavailableAsync(message: message, ct: timeout.Token);
+                await workflow.RefuseUnavailableAsync(message, timeout.Token);
 
             else
 
-                await workflow.RefuseBusyAsync(message: message, ct: timeout.Token);
+                await workflow.RefuseBusyAsync(message, timeout.Token);
         }
         catch (Exception exception)
         {
             logger.Warning(
                 "ModMail overload refusal failed for source {SourceId}: {ExceptionType}",
-                propertyValue0: message.SourceMessageId,
-                propertyValue1: exception.GetType().Name);
+                message.SourceMessageId,
+                exception.GetType().Name);
 
             try
             {
                 await discord.ReportAsync(
-                    source: message,
+                    message,
                     threadId: default,
                     receiptId: default,
                     "Not relayed: ModMail is temporarily unavailable. Please try again later.",
-                    ct: timeout.Token);
+                    timeout.Token);
             }
             catch (Exception noticeException)
             {
                 logger.Warning(
                     "ModMail overload notice failed for source {SourceId}: {ExceptionType}",
-                    propertyValue0: message.SourceMessageId,
-                    propertyValue1: noticeException.GetType().Name);
+                    message.SourceMessageId,
+                    noticeException.GetType().Name);
             }
         }
     }
@@ -283,18 +281,18 @@ public sealed class SylvanMailGatewayHandler(
         try
         {
             await discord.ReportAsync(
-                source: message,
+                message,
                 threadId: default,
                 receiptId: default,
                 "ModMail processing failed or was interrupted. Delivery is unconfirmed; do not assume it arrived. No automatic resend.",
-                ct: timeout.Token);
+                timeout.Token);
         }
         catch (Exception exception)
         {
             logger.Warning(
                 "ModMail failure notice failed for source {SourceId}: {ExceptionType}",
-                propertyValue0: message.SourceMessageId,
-                propertyValue1: exception.GetType().Name);
+                message.SourceMessageId,
+                exception.GetType().Name);
         }
     }
 
@@ -304,16 +302,16 @@ public sealed class SylvanMailGatewayHandler(
     }
 
     private sealed record InboundMail(SylvanMailMessage Message) : MailWork(
-        ChannelId: Message.SourceChannelId,
-        MessageId: Message.SourceMessageId,
-        AuthorId: Message.AuthorId);
+        Message.SourceChannelId,
+        Message.SourceMessageId,
+        Message.AuthorId);
 
     private sealed record DraftUpdated(ulong ChannelId, ulong MessageId, ulong AuthorId, bool NewMessage, bool PrepareDraft)
-        : MailWork(ChannelId: ChannelId, MessageId: MessageId, AuthorId: AuthorId);
+        : MailWork(ChannelId, MessageId, AuthorId);
 
     private sealed record DraftConfirmed(ulong ChannelId, ulong MessageId, ulong AuthorId, SylvanMailDraftAction Action)
-        : MailWork(ChannelId: ChannelId, MessageId: MessageId, AuthorId: AuthorId);
+        : MailWork(ChannelId, MessageId, AuthorId);
 
     private sealed record DraftCancelled(ulong ChannelId, ulong MessageId, ulong AuthorId)
-        : MailWork(ChannelId: ChannelId, MessageId: MessageId, AuthorId: AuthorId);
+        : MailWork(ChannelId, MessageId, AuthorId);
 }

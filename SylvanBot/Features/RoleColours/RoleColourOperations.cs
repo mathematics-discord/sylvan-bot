@@ -30,7 +30,7 @@ public sealed class RoleColourOperations(BotDbContext db)
 
         RoleColourOption? option = optionId.HasValue
             ? await db.RoleColourOptions
-                .SingleOrDefaultAsync(o => o.GuildId == guildId && o.OptionId == optionId.Value, cancellationToken: ct)
+                .SingleOrDefaultAsync(o => o.GuildId == guildId && o.OptionId == optionId.Value, ct)
             : null;
 
         if (optionId.HasValue && option is null)
@@ -55,12 +55,13 @@ public sealed class RoleColourOperations(BotDbContext db)
 
         if (option is null)
         {
-            option = RoleColourOption.Create(guildId: guildId, sourceRoleId: sourceRoleId, displayRoleId: displayRoleId);
+            option = RoleColourOption.Create(guildId, sourceRoleId, displayRoleId);
 
             db.RoleColourOptions.Add(option);
         }
         else
-            option.Update(sourceRoleId: sourceRoleId, displayRoleId: displayRoleId);
+            option.Update(sourceRoleId, displayRoleId);
+
         await db.SaveChangesAsync(ct);
 
         return (option, created);
@@ -72,7 +73,7 @@ public sealed class RoleColourOperations(BotDbContext db)
             throw new BotCommandException("Mapping ID must be positive.");
 
         RoleColourOption? option = await db.RoleColourOptions
-            .SingleOrDefaultAsync(o => o.GuildId == guildId && o.OptionId == optionId, cancellationToken: ct);
+            .SingleOrDefaultAsync(o => o.GuildId == guildId && o.OptionId == optionId, ct);
 
         if (option is null)
             throw new BotCommandException($"Colour mapping {optionId} was not found in this guild.");

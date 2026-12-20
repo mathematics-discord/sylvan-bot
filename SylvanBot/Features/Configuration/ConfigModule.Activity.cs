@@ -19,7 +19,7 @@ public sealed partial class ConfigModule
         public async Task WeightAsync(
             [Summary("channel", "Thread, channel, or category to configure.")]
             IChannel channel,
-            [Summary("weight", "XP multiplier from 0.0 to 100.0. Omit to restore inheritance.")] [MinValue(0), MaxValue(100)]
+            [Summary("weight", "XP multiplier from 0.0 to 100.0. Omit to restore inheritance.")] [MinValue(0)] [MaxValue(100)]
             double? weight = null)
         {
             RequireAdministrator();
@@ -79,7 +79,7 @@ public sealed partial class ConfigModule
                 foreach (var id in new[] { first, second })
                 {
                     SocketRole role = Context.Guild.GetRole(id)
-                                      ?? throw new BotCommandException("Both activity roles must be configured in this server.");
+                        ?? throw new BotCommandException("Both activity roles must be configured in this server.");
 
                     DotNext.Optional<string> error = RoleReactionPolicy.ValidateRole(Context.Guild, role);
 
@@ -110,7 +110,7 @@ public sealed partial class ConfigModule
         {
             RequireAdministrator();
             await DeferAsync(ephemeral: isPrivate);
-            await RenderAsync(0, Context.User.Id);
+            await RenderAsync(page: 0, Context.User.Id);
         }
 
         [ComponentInteraction("activity-page:*:*:*", ignoreGroupNames: true)]
@@ -137,7 +137,7 @@ public sealed partial class ConfigModule
                 async db =>
                 {
                     ActivitySettings settings = await db.ActivitySettings.FindAsync([Context.Guild.Id], lifetime.ApplicationStopping)
-                                                ?? new ActivitySettings();
+                        ?? new ActivitySettings();
 
                     Dictionary<ulong, decimal> weights = await db.ActivityWeights
                         .AsNoTracking()

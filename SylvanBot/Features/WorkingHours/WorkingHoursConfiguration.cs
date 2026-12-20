@@ -22,7 +22,7 @@ public sealed class WorkingHoursConfiguration(
         var isNew = settings is null;
         settings ??= new WorkingHoursSettings { GuildId = guildId };
 
-        ApplyConfigurationChange(settings: settings, change: change, roleId: roleId);
+        ApplyConfigurationChange(settings, change, roleId);
 
         if (isNew)
             db.WorkingHoursSettings.Add(settings);
@@ -63,10 +63,10 @@ public sealed class WorkingHoursConfiguration(
         {
             case WorkingConditionsChange.Enable:
             {
-                ICollection<string> problems = rules.ConfigurationProblems(settings: settings, guild: guild);
+                ICollection<string> problems = rules.ConfigurationProblems(settings, guild);
 
                 if (problems.Count > 0)
-                    throw new BotCommandException(string.Join(separator: '\n', values: problems));
+                    throw new BotCommandException(string.Join(separator: '\n', problems));
 
                 settings.Enabled = true;
 

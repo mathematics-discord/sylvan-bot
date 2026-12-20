@@ -4,112 +4,178 @@ using static SylvanBot.Features.Crabs.CrabPresentation;
 
 namespace SylvanBot.Features.Crabs;
 
+/// <summary>Delivers confirmed draws in public message order without repeating credit.</summary>
+/// <param name="records">Reads current name revisions and available quota.</param>
+/// <param name="controls">Issues short-lived naming and manifest controls.</param>
+/// <param name="icons">Resolves application emoji, with an empty string for missing artwork.</param>
+/// <param name="logger">Records delivery progress without submitted names.</param>
 public sealed class CrabDelivery(CrabRecords records, CrabControls controls, CrabIcons icons, ILogger logger)
 {
+    /// <summary>Sends the reveal, reunions, personal best, and honours in order with mentions suppressed.</summary>
+    /// <param name="channel">Original gameplay channel.</param>
+    /// <param name="callId">Credited interaction ID.</param>
+    /// <param name="result">Confirmed dispatch and delivery facts.</param>
+    /// <param name="ct">Cancels the operation during shutdown.</param>
+    /// <returns>True when all public sends completed. False can mean partial delivery and never permits another draw.</returns>
     public async Task<bool> SendAsync(IMessageChannel channel, ulong callId, Accepted result, CancellationToken ct)
     {
+        ILogger log = logger.ForContext("event_kind", "crab.delivery").ForContext("CallId", callId);
         var step = "control";
         var sent = 0;
+
         try
         {
             Dispatch dispatch = result.Dispatch;
+
             RankedCrab lead = result.Deployment switch
             {
                 RankedCrab inspected => inspected,
                 Voyage expedition => expedition.Commander,
             };
+
             var guild = lead.Crab.GuildId;
             (MessageComponent? button, var notice) = await ControlAsync(channel.Id, callId, result, lead, ct);
-            step = "draw";
-            var current = await records.OfficersAsync(guild, [lead.Crab.ServiceNumber], ct);
+            IReadOnlyDictionary<int, Crab> current = await records.OfficersAsync(guild, [lead.Crab.ServiceNumber], ct);
             var portrait = icons.Get(lead.Rank.PortraitKey);
+
+            step = "draw";
 
             foreach (var text in Messages(result, portrait, current, notice))
             {
                 await SendAsync(channel, text, sent == 0 ? button : null, ct);
                 sent++;
+
+                if (sent == 1 && button is not null && result.Deployment is RankedCrab)
+                    logger.ForContext("event_kind", "crab.naming_offer")
+                        .Information("Naming opportunity delivered for inspection {CallId}", callId);
             }
 
             step = "reunions";
-            foreach (RankedCrab[] batch in dispatch.Reunions.Chunk(16))
-            {
-                var numbers = batch
-                    .Select(row => row.Crab.ServiceNumber)
-                    .ToArray();
-                var live = await records.OfficersAsync(guild, numbers, ct);
-                var names = batch
-                    .Where(row => Current(row.Crab, live))
-                    .Select(Identity)
-                    .ToArray();
-
-                if (names.Length > 0)
-                {
-                    var verb = names.Length == 1 ? "has" : "have";
-                    await SendAsync(channel, $"{string.Join(", ", names)} {verb} returned to <@{dispatch.SummonerId}>.", null, ct);
-                }
-            }
+            await ReunionsAsync(channel, guild, dispatch, ct);
 
             step = "personal best";
+
             if (dispatch.Record == RecordChange.Improved)
-                await SendAsync(channel, Best(result), null, ct);
+                await SendAsync(channel, Best(result), button: null, ct);
 
             step = "honours";
+
             if (result.Deployment is Voyage voyage)
                 await HonoursAsync(channel, guild, voyage, dispatch.SummonerId, ct);
 
+            log.Information("Crab delivery {Outcome} after {DrawBatches} batches", "delivered", sent);
             return true;
         }
         catch (Exception ex)
         {
-            logger.Warning("Crab delivery {CallId} stopped at {Step} after {DrawBatches} batches ({FailureType})", callId, step, sent, ex.GetType().Name);
+            log.Warning(
+                "Crab delivery {Outcome} at {Step} after {DrawBatches} batches ({FailureType})",
+                "unconfirmed",
+                step,
+                sent,
+                ex.GetType().Name);
+
             return false;
         }
     }
 
+    /// <summary>Announces a saved assignment only while its name revision remains current.</summary>
+    /// <param name="channel">Gameplay channel of the inspection.</param>
+    /// <param name="named">Officer returned by the confirmed name save.</param>
+    /// <param name="ct">Cancels the operation during shutdown.</param>
     public async Task AnnounceNameAsync(IMessageChannel channel, Crab named, CancellationToken ct)
     {
-        var service = await records.InspectAsync(named.GuildId, named.ServiceNumber, ct);
-        if (!service.TryGet(out CrabRecords.Service? current) || current.Officer.Crab.NameRevision != named.NameRevision)
+        DotNext.Optional<RankedCrab> officer = await records.OfficerAsync(named.GuildId, named.ServiceNumber, ct);
+
+        if (!officer.TryGet(out RankedCrab? current) || current.Crab.NameRevision != named.NameRevision || !current.Crab.Name.HasValue)
             return;
 
-        var text = $"{icons.Get(current.Officer.Rank.PortraitKey)} <@{named.NamedBy.Value}> has named {Identity(current.Officer)}.";
-        await SendAsync(channel, text, null, ct);
+        var text = $"{icons.Get(current.Rank.PortraitKey)} <@{named.NamedBy.Value}> has named {Identity(current)}.";
+        await SendAsync(channel, text, button: null, ct);
     }
 
     private static Task SendAsync(IMessageChannel channel, string text, MessageComponent? button, CancellationToken ct) =>
         channel.SendMessageAsync(
-            text: text,
+            text,
             components: button,
             allowedMentions: AllowedMentions.None,
             options: new RequestOptions { CancelToken = ct, RetryMode = RetryMode.RetryRatelimit });
 
     private async Task<(MessageComponent? Button, string Notice)> ControlAsync(
-        ulong channelId, ulong callId, Accepted result, RankedCrab lead, CancellationToken ct)
+        ulong channelId,
+        ulong callId,
+        Accepted result,
+        RankedCrab lead,
+        CancellationToken ct)
     {
         try
         {
             Dispatch dispatch = result.Dispatch;
+
             if (result.Deployment is Voyage voyage)
             {
                 CrabManifest manifest = CrabManifest.Freeze(channelId, callId, dispatch, voyage);
                 var token = await controls.ManifestAsync(manifest);
-                return (new ComponentBuilder().WithButton("View expedition manifest", token).Build(), "");
+
+                return (new ComponentBuilder()
+                    .WithButton("View expedition manifest", token)
+                    .Build(), "");
             }
 
             Crab crab = lead.Crab;
+
             if (crab.Name.HasValue || !await records.CanOfferAsync(crab.GuildId, dispatch.SummonerId, ct))
                 return (null, "");
 
             CrabOffer offer = new CrabOffer(
-                crab.GuildId, channelId, dispatch.SummonerId, callId, crab.ServiceNumber, crab.NameRevision,
+                crab.GuildId,
+                channelId,
+                dispatch.SummonerId,
+                callId,
+                crab.ServiceNumber,
+                crab.NameRevision,
                 dispatch.Score.AchievedAtUtc.Value.AddMinutes(10));
+
             var id = await controls.OfferAsync(offer);
-            return (new ComponentBuilder().WithButton("Give them a name", id).Build(), "");
+
+            return (new ComponentBuilder()
+                .WithButton("Give them a name", id)
+                .Build(), "");
         }
         catch (Exception ex)
         {
-            logger.Warning("Crab controls unavailable for {CallId} ({FailureType})", callId, ex.GetType().Name);
+            logger
+                .ForContext("event_kind", "crab.control_unavailable")
+                .Warning(
+                    "Crab {Control} unavailable for {CallId} ({FailureType})",
+                    result.Deployment is RankedCrab ? "naming" : "manifest",
+                    callId,
+                    ex.GetType().Name);
+
             return (null, "\nTemporary controls are unavailable for this call.");
+        }
+    }
+
+    private async Task ReunionsAsync(IMessageChannel channel, ulong guild, Dispatch dispatch, CancellationToken ct)
+    {
+        foreach (RankedCrab[] batch in dispatch.Reunions.Chunk(16))
+        {
+            var numbers = batch
+                .Select(row => row.Crab.ServiceNumber)
+                .ToArray();
+
+            IReadOnlyDictionary<int, Crab> live = await records.OfficersAsync(guild, numbers, ct);
+
+            var names = batch
+                .Where(row => Current(row.Crab, live))
+                .Select(Identity)
+                .ToArray();
+
+            if (names.Length > 0)
+            {
+                var verb = names.Length == 1 ? "has" : "have";
+                await SendAsync(channel, $"{string.Join(", ", names)} {verb} returned to <@{dispatch.SummonerId}>.", button: null, ct);
+            }
         }
     }
 
@@ -124,11 +190,14 @@ public sealed class CrabDelivery(CrabRecords records, CrabControls controls, Cra
                     Promotion promotion => [promotion.After.Crab.ServiceNumber],
                 })
                 .ToArray();
-            var live = await records.OfficersAsync(guild, numbers, ct);
-            var citations = batch
+
+            IReadOnlyDictionary<int, Crab> live = await records.OfficersAsync(guild, numbers, ct);
+
+            IEnumerable<string> citations = batch
                 .Select(honour => HonourText(honour, voyage, user, live, icons.Get));
+
             foreach (var text in Lines(citations))
-                await SendAsync(channel, text, null, ct);
+                await SendAsync(channel, text, button: null, ct);
         }
     }
 }

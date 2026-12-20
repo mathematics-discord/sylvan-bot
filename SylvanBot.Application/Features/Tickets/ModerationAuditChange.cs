@@ -22,8 +22,8 @@ public sealed record ModerationAuditChange
 
     public bool CreatesTicket
         => !Removed
-           && (Action != TicketAction.Timeout
-               || (Timeout.TryGet(out DateTimeOffset current) && current > CreatedAtUtc && (PreviousTimeout is null || current > PreviousTimeout)));
+            && (Action != TicketAction.Timeout
+                || (Timeout.TryGet(out DateTimeOffset current) && current > CreatedAtUtc && (PreviousTimeout is null || current > PreviousTimeout)));
 
     public bool ShowsRequestedChange(TicketOperation pending) => pending.Kind switch
     {

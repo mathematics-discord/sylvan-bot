@@ -46,13 +46,13 @@ public sealed class SealHuntWorker(
             exponent = 3 + (0.5 * normal);
         } while (exponent is < 2 or > 4);
 
-        return TimeSpan.FromSeconds(Math.Pow(2, exponent));
+        return TimeSpan.FromSeconds(Math.Pow(x: 2, exponent));
     }
 
     internal static bool IncludesDestination(HashSet<long> allowed, ulong channelId, ulong parentId, ulong? categoryId) =>
         allowed.Contains((long)channelId)
         || allowed.Contains((long)parentId)
-        || categoryId is ulong category && allowed.Contains((long)category);
+        || (categoryId is ulong category && allowed.Contains((long)category));
 
     internal async Task<HashSet<long>> GetDestinationsAsync(ulong guildId, CancellationToken ct)
     {
@@ -322,7 +322,7 @@ public sealed class SealHuntWorker(
             color: null,
             isHoisted: false,
             isMentionable: false,
-            options: options,
+            options,
             emoji: emoji);
 
         if (settings is null)
@@ -366,7 +366,7 @@ public sealed class SealHuntWorker(
 
     private sealed class GuildHunt
     {
-        public SemaphoreSlim Gate { get; } = new SemaphoreSlim(1, 1);
+        public SemaphoreSlim Gate { get; } = new SemaphoreSlim(initialCount: 1, maxCount: 1);
         public DateTimeOffset NextAt { get; set; }
         public ActiveSeal? Active { get; set; }
         public IUserMessage? Message { get; set; }

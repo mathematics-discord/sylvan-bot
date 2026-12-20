@@ -223,7 +223,10 @@ internal static class TicketPresentation
 
         return embed.Build();
 
-        string FormatId(ulong id) => id.ToString(CultureInfo.InvariantCulture);
+        string FormatId(ulong id)
+        {
+            return id.ToString(CultureInfo.InvariantCulture);
+        }
     }
 
     internal static string OperationalDetails(Ticket ticket)
@@ -315,7 +318,7 @@ internal static class TicketPresentation
         }
 
         if (lines.Count > 0)
-            embed.AddField("Modification history", string.Join('\n', lines), inline: false);
+            embed.AddField("Modification history", string.Join(separator: '\n', lines), inline: false);
     }
 
     private static Color ModerationColour(Ticket ticket)

@@ -34,7 +34,7 @@ public sealed partial class TicketCoordinator(
             CreatedAtUtc = DateTimeOffset.UtcNow,
         };
 
-        ticket.Initialise(comment, null);
+        ticket.Initialise(comment, seconds: null);
         db.Tickets.Add(ticket);
         await SaveAsync(db, token, "Saving the note could not be confirmed. Check the user's tickets before creating another note.");
 
@@ -106,7 +106,7 @@ public sealed partial class TicketCoordinator(
         {
             ticket.RequireVisibilityChange(actor, expectedVersion);
             await RevertAsync(db, actor, ticket, expectedVersion, ct);
-            ticket.SetHidden(actor, ticket.Version, true);
+            ticket.SetHidden(actor, ticket.Version, hidden: true);
 
             await SaveAsync(db, ct, $"Ticket #{ticket.Number} was reverted. Hiding it could not be confirmed. Check its visibility.");
             return Queued($"Reverted the restriction and hid ticket #{ticket.Number}.", changed: true);
@@ -184,10 +184,10 @@ public sealed partial class TicketCoordinator(
             {
                 Ticket = ticket,
                 Ready = ticket.Comment != null
-                        && ticket.Comment.Trim(whitespace.ToCharArray()) != string.Empty
-                        && (ticket.Action != TicketAction.Timeout
-                            || (ticket.DurationSeconds > 0 && ticket.ExpiresAtUtc != null))
-                        && ticket.Pending == null,
+                    && ticket.Comment.Trim(whitespace.ToCharArray()) != string.Empty
+                    && (ticket.Action != TicketAction.Timeout
+                        || (ticket.DurationSeconds > 0 && ticket.ExpiresAtUtc != null))
+                    && ticket.Pending == null,
             });
 
         timing.Next("counting");
@@ -219,9 +219,9 @@ public sealed partial class TicketCoordinator(
         await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
 
         return await db.TicketConfigurations
-                   .AsNoTracking()
-                   .SingleOrDefaultAsync(config => config.GuildId == guildId, ct)
-               ?? new TicketConfiguration { GuildId = guildId };
+                .AsNoTracking()
+                .SingleOrDefaultAsync(config => config.GuildId == guildId, ct)
+            ?? new TicketConfiguration { GuildId = guildId };
     }
 
     public async Task<TicketConfiguration> ConfigureAsync(
@@ -302,10 +302,10 @@ public sealed partial class TicketCoordinator(
 
     internal static IQueryable<Ticket> AwaitingApproval(IQueryable<Ticket> tickets, ulong guildId) =>
         tickets.Where(ticket => ticket.GuildId == guildId
-                                && !ticket.Hidden
-                                && ticket.ApprovedAtUtc == null
-                                && ticket.Status != TicketStatus.Reverted
-                                && ticket.Action != TicketAction.Note);
+            && !ticket.Hidden
+            && ticket.ApprovedAtUtc == null
+            && ticket.Status != TicketStatus.Reverted
+            && ticket.Action != TicketAction.Note);
 
     internal static async Task<TicketConfiguration> EnabledAsync(BotDbContext db, ulong guildId, CancellationToken token)
     {
@@ -319,13 +319,13 @@ public sealed partial class TicketCoordinator(
     internal static void RequireStaff(TicketActor actor, bool hidden)
     {
         var staff = actor.IsAdministrator
-                    || actor.CanViewAuditLog
-                    || actor.CanTimeoutMembers
-                    || actor.CanBanMembers
-                    || actor.CanKickMembers
-                    || actor.CanMuteMembers
-                    || actor.CanDeafenMembers
-                    || actor.CanManageRoles;
+            || actor.CanViewAuditLog
+            || actor.CanTimeoutMembers
+            || actor.CanBanMembers
+            || actor.CanKickMembers
+            || actor.CanMuteMembers
+            || actor.CanDeafenMembers
+            || actor.CanManageRoles;
 
         if (actor.UserId == 0 || actor.GuildId == 0 || !staff || (hidden && actor is { IsAdministrator: false, CanViewAuditLog: false }))
             throw new BotCommandException("Staff access is required; hidden tickets require View Audit Log or Administrator.");
@@ -344,9 +344,9 @@ public sealed partial class TicketCoordinator(
         List<Ticket> tickets = await db.Tickets
             .AsNoTracking()
             .Where(ticket => ticket.GuildId == actor.GuildId
-                             && ticket.SubjectUserId == subject
-                             && (!hidden || ticket.Hidden)
-                             && (senior || !ticket.Hidden))
+                && ticket.SubjectUserId == subject
+                && (!hidden || ticket.Hidden)
+                && (senior || !ticket.Hidden))
             .OrderByDescending(ticket => ticket.CreatedAtUtc)
             .ThenByDescending(ticket => ticket.Id)
             .Skip((page - 1) * 10)
@@ -447,9 +447,9 @@ public sealed partial class TicketCoordinator(
 
         IQueryable<Ticket> tickets = db.Tickets
             .Where(ticket => ticket.GuildId == guildId
-                             && (userId == 0 || ticket.SubjectUserId == userId)
-                             && ticket.Action == TicketAction.Timeout
-                             && ticket.Status == TicketStatus.Active);
+                && (userId == 0 || ticket.SubjectUserId == userId)
+                && ticket.Action == TicketAction.Timeout
+                && ticket.Status == TicketStatus.Active);
 
         await tickets
             .ExecuteUpdateAsync(update => update.SetProperty(ticket => ticket.TimeoutCheckAtUtc, DateTimeOffset.UtcNow), token);
@@ -461,14 +461,14 @@ public sealed partial class TicketCoordinator(
 
         IQueryable<Ticket> tickets = db.Tickets
             .Where(ticket => ticket.GuildId == guildId
-                             && !ticket.ExpirySuspended
-                             && ticket.Status == TicketStatus.Active
-                             && (ticket.Action == TicketAction.Ban || ticket.Action == TicketAction.Timeout || ticket.Action == TicketAction.Role));
+                && !ticket.ExpirySuspended
+                && ticket.Status == TicketStatus.Active
+                && (ticket.Action == TicketAction.Ban || ticket.Action == TicketAction.Timeout || ticket.Action == TicketAction.Role));
 
         await tickets
             .ExecuteUpdateAsync(
                 update => update
-                    .SetProperty(ticket => ticket.ExpirySuspended, true)
+                    .SetProperty(ticket => ticket.ExpirySuspended, valueExpression: true)
                     .SetProperty(ticket => ticket.Version, ticket => ticket.Action == TicketAction.Timeout ? ticket.Version + 1 : ticket.Version),
                 token);
     }
@@ -503,7 +503,7 @@ public sealed partial class TicketCoordinator(
             tickets = tickets.Where(ticket => !ticket.Hidden);
 
         Ticket ticket = await tickets.SingleOrDefaultAsync(token)
-                        ?? throw new BotCommandException("No matching ticket in this server.");
+            ?? throw new BotCommandException("No matching ticket in this server.");
 
         RequireStaff(actor, ticket.Hidden);
         await EnabledAsync(db, actor.GuildId, token);
@@ -544,8 +544,8 @@ public sealed partial class TicketCoordinator(
             {
                 PendingRole? savedRole = await db.PendingRoles.SingleOrDefaultAsync(
                     value => value.GuildId == actor.GuildId
-                             && value.UserId == ticket.SubjectUserId
-                             && value.RoleId == ticket.RoleId,
+                        && value.UserId == ticket.SubjectUserId
+                        && value.RoleId == ticket.RoleId,
                     ct);
 
                 if (savedRole is not null)
@@ -589,28 +589,31 @@ public sealed partial class TicketCoordinator(
         if (member is not null)
         {
             IGuildUser moderator = await boundary.GetMemberAsync(actor.GuildId, actor.UserId, ct)
-                                   ?? throw new BotCommandException("The responsible moderator is no longer available.");
+                ?? throw new BotCommandException("The responsible moderator is no longer available.");
 
             IGuildUser bot = (IGuildUser?)client.GetGuild(actor.GuildId)?.CurrentUser
-                             ?? await guild.GetCurrentUserAsync(options);
+                ?? await guild.GetCurrentUserAsync(options);
 
-            int HighestRole(IGuildUser user) => user.RoleIds
-                .Select(id => guild.GetRole(id)?.Position ?? 0)
-                .DefaultIfEmpty(0)
-                .Max();
+            int HighestRole(IGuildUser user)
+            {
+                return user.RoleIds
+                    .Select(id => guild.GetRole(id)?.Position ?? 0)
+                    .DefaultIfEmpty(0)
+                    .Max();
+            }
 
             var moderatorPosition = HighestRole(moderator);
             var botPosition = HighestRole(bot);
             var targetPosition = HighestRole(member);
 
             var hierarchyBlocked = (actor.UserId != guild.OwnerId && moderatorPosition <= targetPosition)
-                                   || botPosition <= targetPosition;
+                || botPosition <= targetPosition;
 
             if (hierarchyBlocked)
                 throw new BotCommandException("The member must be below both you and Sylvan in the role hierarchy.");
 
             var timeoutChanged = ticket.Action == TicketAction.Timeout
-                                 && member.TimedOutUntil != ticket.AppliedTimeoutUntilUtc;
+                && member.TimedOutUntil != ticket.AppliedTimeoutUntilUtc;
 
             if (timeoutChanged)
                 throw new BotCommandException("The live timeout changed. Refresh after audit reconciliation.");
@@ -620,10 +623,10 @@ public sealed partial class TicketCoordinator(
                 RestRole? role = guild.GetRole(ticket.RoleId!.Value);
 
                 var cannotManageRole = role is null
-                                       || role.IsManaged
-                                       || role.Id == guild.Id
-                                       || role.Position >= botPosition
-                                       || (actor.UserId != guild.OwnerId && role.Position >= moderatorPosition);
+                    || role.IsManaged
+                    || role.Id == guild.Id
+                    || role.Position >= botPosition
+                    || (actor.UserId != guild.OwnerId && role.Position >= moderatorPosition);
 
                 if (cannotManageRole)
                     throw new BotCommandException("You cannot manage this ticket's role.");
@@ -669,7 +672,7 @@ public sealed partial class TicketCoordinator(
     private async Task RequireCurrentRestrictionAsync(BotDbContext db, TicketActor actor, Ticket ticket, CancellationToken ct)
     {
         TicketConfiguration config = await db.TicketConfigurations.FindAsync([actor.GuildId], ct)
-                                     ?? throw new BotCommandException("Ticket configuration is unavailable.");
+            ?? throw new BotCommandException("Ticket configuration is unavailable.");
 
         DateTimeOffset? from = config.LastAuditScanAtUtc;
 
@@ -682,9 +685,9 @@ public sealed partial class TicketCoordinator(
         ImmutableArray<ModerationAuditChange> observations = await boundary.ReadAuditAsync(actor.GuildId, from.Value.AddMinutes(-10), ct);
 
         var newer = observations.Any(value => value.Action == ticket.Action
-                                              && value.SubjectUserId == ticket.SubjectUserId
-                                              && value.RoleId == ticket.RoleId
-                                              && value.AuditId > ticket.LastAuditId);
+            && value.SubjectUserId == ticket.SubjectUserId
+            && value.RoleId == ticket.RoleId
+            && value.AuditId > ticket.LastAuditId);
 
         if (newer)
             throw new BotCommandException("A newer change awaits audit reconciliation. Refresh before reverting.");

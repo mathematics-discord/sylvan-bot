@@ -20,6 +20,7 @@ public sealed class SylvanMailSilences(
     public static string SilenceMessage(DateTimeOffset expiresAt, Optional<string> reason)
     {
         var text = $"You have been temporarily prevented from sending messages to ModMail. This will expire <t:{expiresAt.ToUnixTimeSeconds()}:R>.";
+
         return reason.TryGet(out var body) && !string.IsNullOrWhiteSpace(body)
             ? $"{text}\n\nThe reason for this is as follows:\n\n{body.Trim()}"
             : text;
@@ -29,7 +30,10 @@ public sealed class SylvanMailSilences(
 
     // Commands already hold the mailbox lock, as do inbound delivery and each expiry below.
     public async Task<(ulong UserId, DateTimeOffset ExpiresAt, bool Notified)> SilenceAsync(
-        ulong threadId, string duration, Optional<string> reason, CancellationToken ct)
+        ulong threadId,
+        string duration,
+        Optional<string> reason,
+        CancellationToken ct)
     {
         await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
         SylvanMailConversation post = await RequirePostAsync(db, threadId, ct);
@@ -47,16 +51,13 @@ public sealed class SylvanMailSilences(
         }
 
         if (silence is null)
-        {
-            db.SylvanMailSilences.Add(new SylvanMailSilence
-            {
-                GuildId = post.GuildId, UserId = post.UserId, StartedAt = now, ExpiresAt = expiry,
-            });
-        }
+            db.SylvanMailSilences.Add(
+                new SylvanMailSilence
+                {
+                    GuildId = post.GuildId, UserId = post.UserId, StartedAt = now, ExpiresAt = expiry,
+                });
         else
-        {
             silence.ExpiresAt = expiry;
-        }
 
         await db.SaveChangesAsync(ct);
         var notified = await NotifyUserAsync(post.UserId, SilenceMessage(expiry, reason), ct);
@@ -73,7 +74,7 @@ public sealed class SylvanMailSilences(
         if (silence is null || silence.ExpiresAt <= now)
             throw new BotCommandException($"<@{post.UserId}> can already send messages to ModMail.");
 
-        (var notified, var updated) = await RestoreAsync(db, silence, post, now, ct);
+        var (notified, updated) = await RestoreAsync(db, silence, post, now, ct);
         return (post.UserId, notified, updated);
     }
 
@@ -81,8 +82,10 @@ public sealed class SylvanMailSilences(
     {
         await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
         DateTimeOffset now = DateTimeOffset.UtcNow;
+
         IQueryable<SylvanMailSilence> due = db.SylvanMailSilences
             .Where(item => item.EndedAt == null && item.ExpiresAt <= now);
+
         Guid[] ids = await due
             .Select(item => item.Id)
             .ToArrayAsync(ct);
@@ -90,10 +93,12 @@ public sealed class SylvanMailSilences(
         foreach (Guid id in ids)
         {
             using IDisposable mailbox = await locks.MailboxAsync(ct);
+
             try
             {
                 // A command may have extended or ended the silence while we waited.
                 SylvanMailSilence? silence = await due.SingleOrDefaultAsync(item => item.Id == id, ct);
+
                 if (silence is null)
                     continue;
 
@@ -124,26 +129,30 @@ public sealed class SylvanMailSilences(
             .SingleOrDefaultAsync(item => item.EndedAt == null, ct);
 
     private async Task<(bool Notified, bool PostUpdated)> RestoreAsync(
-        BotDbContext db, SylvanMailSilence silence, SylvanMailConversation? post, DateTimeOffset now, CancellationToken ct)
+        BotDbContext db,
+        SylvanMailSilence silence,
+        SylvanMailConversation? post,
+        DateTimeOffset now,
+        CancellationToken ct)
     {
         var automatic = silence.ExpiresAt <= now;
         silence.End(now);
         var updated = true;
+
         if (post?.ReopenIfClosed(now) == true)
         {
             PostUpdateOutcome outcome = await lifecycle.SaveResolutionAsync(db, post, ct);
             updated = outcome.Value is PostUpdateOutcome.Updated;
+
             if (!updated)
                 logger.LogWarning("Could not confirm reopening ModMail post {ThreadId} on restoration", post.ThreadId);
         }
         else
-        {
             await db.SaveChangesAsync(ct);
-        }
 
         var notified = await NotifyUserAsync(silence.UserId, RestoredMessage, ct);
+
         if (automatic && post?.ThreadId is { } threadId)
-        {
             try
             {
                 SylvanMailDestination thread = new SylvanMailDestination(SylvanMailDestinationKind.StaffThread, threadId);
@@ -153,7 +162,6 @@ public sealed class SylvanMailSilences(
             {
                 logger.LogWarning("ModMail expiry notice failed in {ThreadId}: {Error}", threadId, exception.GetType().Name);
             }
-        }
 
         return (notified, updated);
     }

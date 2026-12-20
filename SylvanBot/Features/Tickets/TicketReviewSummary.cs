@@ -36,8 +36,8 @@ public sealed class TicketReviewSummary(
 
             List<TicketConfiguration> configurations = await db.TicketConfigurations
                 .Where(config => config.GuildId > after
-                                 && ((config.Enabled && config.DestinationChannelId != null)
-                                     || config.ReviewSummaryMessageId != null))
+                    && ((config.Enabled && config.DestinationChannelId != null)
+                        || config.ReviewSummaryMessageId != null))
                 .OrderBy(config => config.GuildId)
                 .Take(100)
                 .ToListAsync(token);
@@ -147,7 +147,7 @@ public sealed class TicketReviewSummary(
 
 
         ITextChannel channel = await guild.GetTextChannelAsync(channelId, options: options)
-                               ?? throw new InvalidOperationException("The tickets channel is unavailable.");
+            ?? throw new InvalidOperationException("The tickets channel is unavailable.");
 
         IUserMessage? summary = await FindSummaryAtBottomAsync(channel, config.ReviewSummaryMessageId, token);
         var text = await DescribeAsync(db, config, token);
@@ -190,7 +190,7 @@ public sealed class TicketReviewSummary(
         if (storedId is not { } id)
             return null;
 
-        IEnumerable<IMessage> recent = await channel.GetMessagesAsync(1, options: TicketBoundary.Options(token))
+        IEnumerable<IMessage> recent = await channel.GetMessagesAsync(limit: 1, options: TicketBoundary.Options(token))
             .FlattenAsync();
 
         if (recent.FirstOrDefault() is IUserMessage latest && latest.Id == id)

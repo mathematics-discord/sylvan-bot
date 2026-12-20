@@ -24,6 +24,9 @@ public union PostUpdateOutcome(
 
     public sealed record AlreadyDue : Case
     {
-        public AlreadyDue(DateTimeOffset deadline) => Deadline = deadline;
+        public AlreadyDue(DateTimeOffset deadline)
+        {
+            Deadline = deadline;
+        }
     }
 }

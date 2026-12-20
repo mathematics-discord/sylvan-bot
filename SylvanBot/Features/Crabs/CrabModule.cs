@@ -1,38 +1,115 @@
 using SylvanBot.Application.Features.Crabs;
 using SylvanBot.Interactions;
+using static SylvanBot.Application.Features.Crabs.CrabSummon;
 
 namespace SylvanBot.Features.Crabs;
 
+/// <summary>Accepts gameplay calls privately and delivers confirmed draws publicly.</summary>
+/// <param name="game">Sole writer for the draw and all credit.</param>
+/// <param name="delivery">Sends the confirmed deployment.</param>
+/// <param name="lifetime">Signals shutdown to outstanding requests.</param>
+/// <param name="logger">Distinguishes refused, uncertain, accepted, and cleanup outcomes.</param>
 [CommandContextType(InteractionContextType.Guild)]
 [RequireContext(ContextType.Guild)]
-public sealed class CrabModule(CrabGame game, CrabLeaderboard leaderboard, IHostApplicationLifetime lifetime) : SlashCommandBase
+public sealed class CrabModule(CrabGame game, CrabDelivery delivery, IHostApplicationLifetime lifetime, ILogger logger) : SlashCommandBase
 {
+    /// <summary>
+    /// Acknowledges privately, requests one draw, and removes the acknowledgement only after delivery. Cleanup failure
+    /// never repeats the call.
+    /// </summary>
     [SlashCommand("crab2", "Call upon the crabs.")]
-    [DefaultMemberPermissions(default)] // Zero lets administrators opt channels in through Discord.
+    [DefaultMemberPermissions(default)]
     public async Task CallAsync()
     {
-        var guildId = Context.Guild.Id;
-        CrabCall call = await game.CallAsync(guildId, Context.User.Id, lifetime.ApplicationStopping);
+        await DeferAsync(ephemeral: true);
+        SocketInteraction interaction = Context.Interaction;
+        CancellationToken ct = lifetime.ApplicationStopping;
+        CrabSummon result = await game.SummonAsync(Context.Guild.Id, Context.Channel.Id, Context.User.Id, interaction.Id, interaction.CreatedAt, ct);
 
-        var count = call switch
+        if (result is Unconfirmed uncertain)
         {
-            int crabs => crabs,
-            DateTimeOffset retryAt => throw new BotCommandException(CrabPresentation.Cooldown(retryAt)),
-        };
+            logger.Warning("Crab call {CallId} unconfirmed ({FailureType})", interaction.Id, uncertain.Error.GetType().Name);
+            await ReplyAsync("I could not confirm whether your call was recorded. I will not repeat the draw.");
+            return;
+        }
+
+        if (result is not Accepted accepted)
+        {
+            var reason = result is Refusal refusal ? refusal.ToString() : result.Value.GetType().Name;
+            logger.Information("Crab call {CallId} refused {Outcome}", interaction.Id, reason);
+            await ReplyAsync(RefusalMessage(result));
+            return;
+        }
+
+        // The draw and credit are durable. Only Discord delivery remains.
+        LogAccepted(interaction.Id, accepted);
+
+        if (!await delivery.SendAsync(Context.Channel, interaction.Id, accepted, ct))
+        {
+            await ReplyAsync("Your call was recorded, but I could not confirm delivery of every message.");
+            return;
+        }
 
         try
         {
-            foreach (var text in CrabPresentation.Messages(count))
-            {
-                if (Context.Interaction.HasResponded)
-                    await FollowupAsync(text);
-                else
-                    await RespondAsync(text);
-            }
+            await DeleteOriginalResponseAsync();
         }
-        finally
+        catch (Exception ex)
         {
-            leaderboard.Refresh(guildId);
+            logger.Warning("Crab call {CallId} acknowledgement cleanup failed ({FailureType})", interaction.Id, ex.GetType().Name);
         }
+    }
+
+    private static string RefusalMessage(CrabSummon result) => result switch
+    {
+        WrongChannel wrong => $"Call upon the crabs in <#{wrong.ChannelId}>.",
+        Refusal.MissingSetup => "The crabs have not been configured here.",
+        Refusal.Duplicate => "This call has already been recorded.",
+        Refusal.Stale => "That interaction is too old. Please use a new command.",
+        NavyResult.Cooldown cooldown => CrabPresentation.Cooldown(cooldown.RetryAtUtc),
+        _ => throw new ArgumentException("Expected a refused call.", nameof(result)),
+    };
+
+    private Task ReplyAsync(string text) => ModifyOriginalResponseAsync(message =>
+    {
+        message.Content = text;
+        message.AllowedMentions = AllowedMentions.None;
+    });
+
+    private void LogAccepted(ulong id, Accepted result)
+    {
+        var formation = result.Deployment is Voyage v ? CrabPresentation.FormationName(v.Formation, v.IsGrand) : "Inspection";
+        var (promotions, succession, restoration) = Honours(result);
+
+        logger
+            .ForContext("event_kind", "crab.accepted")
+            .Information(
+                "Crab call {CallId} accepted {Formation} {Count} {Cp} CP {Record} {Promotions} promotions "
+                + "succession {Succession} restoration {Restoration}",
+                id,
+                formation,
+                result.Dispatch.Score.Count,
+                result.Dispatch.Score.Cp,
+                result.Dispatch.Record,
+                promotions,
+                succession,
+                restoration);
+    }
+
+    internal static (int Promotions, bool Succession, bool Restoration) Honours(Accepted result)
+    {
+        if (result.Deployment is not Voyage voyage)
+            return default;
+
+        var promotions = 0;
+        Honour.Succession? change = null;
+
+        foreach (Honour honour in voyage.Honours)
+            if (honour is Promotion)
+                promotions++;
+            else if (honour is Honour.Succession succession)
+                change = succession;
+
+        return (promotions, change is not null, change?.IsRestoration == true);
     }
 }

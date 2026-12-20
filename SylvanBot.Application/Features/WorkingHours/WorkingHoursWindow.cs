@@ -88,13 +88,13 @@ public sealed class WorkingHoursWindow
     private static (int Seconds, long FractionTicks) ExecutionTime(string text)
     {
         var seconds =
-            (int.Parse(text.AsSpan(0, 2), CultureInfo.InvariantCulture) * 3600)
-            + (int.Parse(text.AsSpan(3, 2), CultureInfo.InvariantCulture) * 60)
-            + int.Parse(text.AsSpan(6, 2), CultureInfo.InvariantCulture);
+            (int.Parse(text.AsSpan(start: 0, length: 2), CultureInfo.InvariantCulture) * 3600)
+            + (int.Parse(text.AsSpan(start: 3, length: 2), CultureInfo.InvariantCulture) * 60)
+            + int.Parse(text.AsSpan(start: 6, length: 2), CultureInfo.InvariantCulture);
 
         var fraction = text.Length > 8 ? text[9..] : string.Empty;
-        var ticksText = fraction.PadRight(7, '0');
-        var ticks = long.Parse(ticksText.AsSpan(0, 7), CultureInfo.InvariantCulture);
+        var ticksText = fraction.PadRight(totalWidth: 7, paddingChar: '0');
+        var ticks = long.Parse(ticksText.AsSpan(start: 0, length: 7), CultureInfo.InvariantCulture);
 
         // Canonical fractions have no trailing zero; any remaining digits require rounding up.
         if (fraction.Length > 7)

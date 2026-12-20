@@ -37,15 +37,15 @@ public sealed class RpsModule(RpsGames games, IHostApplicationLifetime lifetime,
         await click.DeferAsync();
 
         RpsMatch match = await games.OpenAsync(
-            id: click.Message.Id,
-            guildId: Context.Guild.Id,
-            channelId: Context.Channel.Id,
-            challengerId: Context.User.Id,
-            name: DisplayName,
-            move: move,
-            allegedPlay: allegedPlay,
-            submittedAt: click.CreatedAt,
-            ct: Stopping);
+            click.Message.Id,
+            Context.Guild.Id,
+            Context.Channel.Id,
+            Context.User.Id,
+            DisplayName,
+            move,
+            allegedPlay,
+            click.CreatedAt,
+            Stopping);
 
         IUserMessage post;
 
@@ -89,7 +89,7 @@ public sealed class RpsModule(RpsGames games, IHostApplicationLifetime lifetime,
     public Task PlayAsync(ulong id, Move move) => RespondToCardAsync(id, move);
 
     [ComponentInteraction("rps:cancel:*", ignoreGroupNames: true)]
-    public Task CancelAsync(ulong id) => RespondToCardAsync(id, default);
+    public Task CancelAsync(ulong id) => RespondToCardAsync(id, play: default);
 
     [SlashCommand("elo", "Show your overall rating privately.")]
     public Task EloAsync() => ShowRatingAsync(ephemeral: true);
@@ -135,7 +135,6 @@ public sealed class RpsModule(RpsGames games, IHostApplicationLifetime lifetime,
         var reply = match.Status == MatchStatus.Cancelled ? "Challenge cancelled." : "Game recorded.";
 
         if (sendResult && channel is not null)
-        {
             try
             {
                 await SendResultAsync(channel, match, ct);
@@ -148,7 +147,6 @@ public sealed class RpsModule(RpsGames games, IHostApplicationLifetime lifetime,
                 if (CardIsGone(ex))
                     channel = null;
             }
-        }
 
         try
         {
@@ -230,10 +228,7 @@ public sealed class RpsModule(RpsGames games, IHostApplicationLifetime lifetime,
     {
         var opponentId = match.OpponentId!.Value;
 
-        AllowedMentions mentions = new AllowedMentions
-        {
-            UserIds = [match.ChallengerId, opponentId], MentionRepliedUser = false,
-        };
+        AllowedMentions mentions = new AllowedMentions { UserIds = [match.ChallengerId, opponentId], MentionRepliedUser = false };
 
         return channel.SendMessageAsync(
             components: ResultCard(match),
@@ -265,14 +260,17 @@ public sealed class RpsModule(RpsGames games, IHostApplicationLifetime lifetime,
             .WithAccentColor(score == 1 ? new Color(0x58A6B4) : new Color(0xE8AC45))
             .WithTextDisplay($"## {(score == 1 ? "🤝" : "🏆")} {outcome}\n{reason}")
             .WithSeparator()
-            .WithTextDisplay($"**Challenger** {challenger}\n{claim}\nActual Play: {PlayerLine(match.ChallengerMove, score, match.ChallengerBefore, match.Change)}")
+            .WithTextDisplay(
+                $"**Challenger** {challenger}\n{claim}\nActual Play: {PlayerLine(match.ChallengerMove, score, match.ChallengerBefore, match.Change)}")
             .WithTextDisplay($"**Opponent** {opponent}\nReply: {PlayerLine(opponentMove, 2 - score, match.OpponentBefore, -match.Change)}")
             .WithTextDisplay("-# Ranked RPS");
 
         return new ComponentBuilderV2(card).Build();
 
-        static string PlayerLine(Move move, int points, int before, int change) =>
-            $"{MoveEmoji(move)} **{move}** · `{points}` ★\n-# {before} → {before + change} Elo ({change:+0;-0;0})";
+        static string PlayerLine(Move move, int points, int before, int change)
+        {
+            return $"{MoveEmoji(move)} **{move}** · `{points}` ★\n-# {before} → {before + change} Elo ({change:+0;-0;0})";
+        }
     }
 
     private static ComponentBuilder MoveButtons(string prefix)
@@ -298,10 +296,10 @@ public sealed class RpsModule(RpsGames games, IHostApplicationLifetime lifetime,
 
         RpsMatch match = await games.RespondAsync(
             id,
-            guildId: Context.Guild.Id,
-            channelId: Context.Channel.Id,
-            messageId: click.Message.Id,
-            userId: Context.User.Id,
+            Context.Guild.Id,
+            Context.Channel.Id,
+            click.Message.Id,
+            Context.User.Id,
             DisplayName,
             play,
             Stopping);
@@ -313,7 +311,7 @@ public sealed class RpsModule(RpsGames games, IHostApplicationLifetime lifetime,
     private async Task ShowRatingAsync(bool ephemeral)
     {
         await DeferAsync(ephemeral: ephemeral);
-        RpsPlayer player = await games.RatingAsync(userId: Context.User.Id, ct: Stopping);
+        RpsPlayer player = await games.RatingAsync(Context.User.Id, Stopping);
 
         await ModifyOriginalResponseAsync(message =>
         {

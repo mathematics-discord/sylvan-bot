@@ -2,32 +2,49 @@ using System.Collections.Immutable;
 
 namespace SylvanBot.Application.Features.Crabs;
 
+/// <summary>A contiguous grade in the Navy’s seniority table.</summary>
+/// <param name="LastPosition">Last one-based position holding this grade.</param>
+/// <param name="Grade">Numeric grade from zero through ten.</param>
+/// <param name="Title">Display title of this rank.</param>
 public sealed record CrabRank(int LastPosition, int Grade, string Title)
 {
     private static readonly ImmutableArray<CrabRank> Ranks =
     [
-        new CrabRank(1, 10, "Admiral of the Fleet"),
-        new CrabRank(3, 9, "Admiral"),
-        new CrabRank(8, 8, "Vice Admiral"),
-        new CrabRank(20, 7, "Rear Admiral"),
-        new CrabRank(50, 6, "Commodore"),
-        new CrabRank(125, 5, "Captain"),
-        new CrabRank(250, 4, "Commander"),
-        new CrabRank(500, 3, "Lieutenant Commander"),
-        new CrabRank(1000, 2, "Lieutenant"),
-        new CrabRank(2000, 1, "Sub-Lieutenant"),
-        new CrabRank(Navy.Size, 0, "Midshipman"),
+        new CrabRank(LastPosition: 1, Grade: 10, "Admiral of the Fleet"),
+        new CrabRank(LastPosition: 3, Grade: 9, "Admiral"),
+        new CrabRank(LastPosition: 8, Grade: 8, "Vice Admiral"),
+        new CrabRank(LastPosition: 20, Grade: 7, "Rear Admiral"),
+        new CrabRank(LastPosition: 50, Grade: 6, "Commodore"),
+        new CrabRank(LastPosition: 125, Grade: 5, "Captain"),
+        new CrabRank(LastPosition: 250, Grade: 4, "Commander"),
+        new CrabRank(LastPosition: 500, Grade: 3, "Lieutenant Commander"),
+        new CrabRank(LastPosition: 1000, Grade: 2, "Lieutenant"),
+        new CrabRank(LastPosition: 2000, Grade: 1, "Sub-Lieutenant"),
+        new CrabRank(Navy.Size, Grade: 0, "Midshipman"),
     ];
 
+    /// <summary>Crab power contributed by an officer holding this grade at dispatch.</summary>
     public int Cp => 1 << Grade;
+
+    /// <summary>Application emoji key for a portrait at this grade.</summary>
     public string PortraitKey => $"crab_{Key}";
+
+    /// <summary>Application emoji key for the corresponding sleeve insignia.</summary>
     public string SleeveKey => $"crab_lace_{Key}";
 
     private string Key => Grade == 0 ? "midshipman" : $"of{Grade}";
 
-    public static CrabRank At(int position)
+    /// <summary>Looks up a recorded grade without consulting today’s roster.</summary>
+    /// <param name="grade">Numeric grade from zero through ten.</param>
+    /// <returns>Rank represented by that grade.</returns>
+    public static CrabRank ForGrade(int grade) => Ranks[10 - grade];
+
+    /// <summary>Resolves seniority against the fixed rank quotas.</summary>
+    /// <param name="position">One-based place in the Navy.</param>
+    /// <returns>The rank covering this position.</returns>
+    public static CrabRank ForPosition(int position)
     {
-        ArgumentOutOfRangeException.ThrowIfLessThan(position, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(position, other: 1);
 
         foreach (CrabRank rank in Ranks)
             if (position <= rank.LastPosition)

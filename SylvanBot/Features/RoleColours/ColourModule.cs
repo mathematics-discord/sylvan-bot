@@ -48,18 +48,17 @@ public sealed class ColourModule(RoleColourReconciler colours, RoleColourOperati
         await DeferAsync(true);
 
         ImmutableArray<IRole> eligible = await colours.ListEligibleColoursAsync(
-            guild: Context.Guild,
-            userId: Context.User.Id,
-            ct: CancellationToken.None
+            Context.Guild,
+            Context.User.Id,
+            CancellationToken.None
         );
 
         if (eligible.Length > 25)
         {
             await FollowupAsync(
                 "You have too many eligible colours for one menu. Contact a server administrator. You can still reset your colour.",
-                ephemeral: true
-,
-                components: BuildMenu(ownerUserId: Context.User.Id, []));
+                ephemeral: true,
+                components: BuildMenu(Context.User.Id, []));
 
             return;
         }
@@ -68,7 +67,7 @@ public sealed class ColourModule(RoleColourReconciler colours, RoleColourOperati
             ? "You do not currently have any colours to select. Use Reset to remove your display colour."
             : "Select a colour to apply it, or use Reset to remove your display colour.";
 
-        await FollowupAsync(text: prompt, ephemeral: true, components: BuildMenu(ownerUserId: Context.User.Id, eligible: eligible));
+        await FollowupAsync(prompt, ephemeral: true, components: BuildMenu(Context.User.Id, eligible));
     }
 
     [SlashCommand("list", "List configured role colour options.")]
@@ -81,7 +80,7 @@ public sealed class ColourModule(RoleColourReconciler colours, RoleColourOperati
             return;
         }
 
-        ImmutableArray<RoleColourOption> options = await operations.ListConfiguredOptionsAsync(guildId: Context.Guild.Id, ct: CancellationToken.None);
+        ImmutableArray<RoleColourOption> options = await operations.ListConfiguredOptionsAsync(Context.Guild.Id, CancellationToken.None);
 
         if (options.IsEmpty)
         {
@@ -106,12 +105,12 @@ public sealed class ColourModule(RoleColourReconciler colours, RoleColourOperati
                 .WithMaxValues(1);
 
             foreach (IRole role in eligible)
-                menu.AddOption(label: role.Name, role.Id.ToString());
+                menu.AddOption(role.Name, role.Id.ToString());
 
             components.WithSelectMenu(menu);
         }
 
-        return components.WithButton("Reset", $"{SwapPrefix}:reset:{ownerUserId}", style: ButtonStyle.Danger).Build();
+        return components.WithButton("Reset", $"{SwapPrefix}:reset:{ownerUserId}", ButtonStyle.Danger).Build();
     }
 
     private static string ResultMessage(Optional<ulong> result)
@@ -143,10 +142,10 @@ public sealed class ColourModule(RoleColourReconciler colours, RoleColourOperati
         try
         {
             Optional<ulong> result = await colours.TrySetUserColourAsync(
-                guild: Context.Guild,
-                userId: Context.User.Id,
-                colourId: selected,
-                ct: CancellationToken.None
+                Context.Guild,
+                Context.User.Id,
+                selected,
+                CancellationToken.None
             );
 
             await FollowupAsync(ResultMessage(result), ephemeral: true);

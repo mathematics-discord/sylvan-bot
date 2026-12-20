@@ -16,6 +16,7 @@ internal static class CrabBoardText
             return $"## {RegisterTitle}\nThe Admiralty awaits the return of the first expedition.";
 
         StringBuilder text = new StringBuilder(plain ? RegisterTitle : $"## {RegisterTitle}");
+
         for (var i = 0; i < players.Length; i++)
         {
             CrabBoards.Standing player = players[i];
@@ -32,18 +33,23 @@ internal static class CrabBoardText
     internal static string Office(CrabBoards.Office office, Func<string, string> icon)
     {
         Crab holder = office.Holder;
+
         var attribution = holder.NamedBy.TryGet(out var namer)
             ? $" · Named by <@{namer}> <t:{holder.NamedAtUtc.Value.ToUnixTimeSeconds()}:f>"
             : "";
+
         var predecessor = office.Predecessor.TryGet(out var previous) ? $"Succeeded № {previous:D4}" : "Inaugural appointment";
         var since = office.Appointed.ToUnixTimeSeconds();
+
         var closing = (office.Sequence % 3) switch
         {
             0 => "The Admiralty wishes to categorically deny rumours of an impending change of leadership.",
             1 => "All correspondence is to be addressed to the holder of the office. Leave the name in pencil.",
             _ => "The flag will remain at the masthead until further notice. Further notice is kept at the foot of the mast.",
         };
+
         var portrait = icon(CrabRank.ForGrade(10).PortraitKey);
+
         return $"## {OfficeTitle}\n{portrait} **{Identity(holder)}**{attribution}\n"
             + $"Appointed <t:{since}:f> (<t:{since}:R>) · Term № {office.Time.Terms} · {predecessor}\n\n"
             + $"Lifetime expeditions · {holder.Expeditions}\nCommands · {holder.Commands}\n"
@@ -56,9 +62,11 @@ internal static class CrabBoardText
         StringBuilder text = new StringBuilder(plain ? ListTitle : $"## {ListTitle}");
         text.Append("\nPosition · Officer · Lifetime expeditions");
         var grade = -1;
+
         foreach (RankedCrab officer in officers)
         {
             CrabRank rank = officer.Rank;
+
             if (grade != rank.Grade)
             {
                 grade = rank.Grade;

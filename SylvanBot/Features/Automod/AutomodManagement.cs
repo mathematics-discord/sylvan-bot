@@ -145,7 +145,6 @@ public sealed class AutomodManagement(IDbContextFactory<BotDbContext> contexts, 
                 .ToDictionaryAsync(settings => settings.Action, ct);
 
             foreach (AutomodAction target in actions)
-            {
                 if (existingSettings.TryGetValue(target, out AutomodSettings? settings))
                 {
                     settings.Enabled = enabled;
@@ -156,10 +155,7 @@ public sealed class AutomodManagement(IDbContextFactory<BotDbContext> contexts, 
                         .IsModified = true;
                 }
                 else
-                {
                     db.AutomodSettings.Add(new AutomodSettings { GuildId = guildId, Action = target, Enabled = enabled });
-                }
-            }
 
             await db.SaveChangesAsync(ct);
         }
@@ -175,9 +171,7 @@ public sealed class AutomodManagement(IDbContextFactory<BotDbContext> contexts, 
                 .Where(role => role.GuildId == guildId && role.RoleId == roleId);
 
             if (!exempt)
-            {
                 await roles.ExecuteDeleteAsync(ct);
-            }
             else if (!await roles.AnyAsync(ct))
             {
                 db.AutomodExemptRoles.Add(new AutomodExemptRole { GuildId = guildId, RoleId = roleId });
@@ -187,10 +181,10 @@ public sealed class AutomodManagement(IDbContextFactory<BotDbContext> contexts, 
                     await db.SaveChangesAsync(ct);
                 }
                 catch (DbUpdateException ex) when (ex.InnerException is PostgresException
-                {
-                    SqlState: PostgresErrorCodes.UniqueViolation,
-                    ConstraintName: "PK_automod_exempt_roles",
-                })
+                                                   {
+                                                       SqlState: PostgresErrorCodes.UniqueViolation,
+                                                       ConstraintName: "PK_automod_exempt_roles",
+                                                   })
                 {
                     // A concurrent add already made the role exempt.
                 }
@@ -218,7 +212,7 @@ public sealed class AutomodManagement(IDbContextFactory<BotDbContext> contexts, 
     {
         var updated = await db.AutomodRules
             .Where(rule => rule.GuildId == guildId && rule.Id == id && !rule.Disabled)
-            .ExecuteUpdateAsync(update => update.SetProperty(rule => rule.Disabled, true), ct);
+            .ExecuteUpdateAsync(update => update.SetProperty(rule => rule.Disabled, valueExpression: true), ct);
 
         return updated > 0;
     }

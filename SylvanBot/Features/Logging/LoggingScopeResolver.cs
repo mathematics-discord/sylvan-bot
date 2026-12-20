@@ -14,7 +14,7 @@ public sealed class LoggingScopeResolver(DiscordSocketClient discordClient, IDbC
 
         LoggingConfiguration? configuration = await db.LoggingConfigurations
             .AsNoTracking()
-            .SingleOrDefaultAsync(configuration => configuration.GuildId == guildId, cancellationToken: ct);
+            .SingleOrDefaultAsync(configuration => configuration.GuildId == guildId, ct);
 
         if (configuration is not { Enabled: true, MemberLogChannelId: { } channelId })
             return null;
@@ -31,7 +31,7 @@ public sealed class LoggingScopeResolver(DiscordSocketClient discordClient, IDbC
 
     public async Task<IMessageChannel?> GetLogChannelAsync(ulong guildId, IChannel sourceChannel, bool forEdits, CancellationToken ct)
     {
-        LoggingConfiguration? configuration = await GetConfigurationAsync(guildId: guildId, sourceChannel: sourceChannel, ct: ct);
+        LoggingConfiguration? configuration = await GetConfigurationAsync(guildId, sourceChannel, ct);
         var destinationChannelId = forEdits ? configuration?.EditLogChannelId : configuration?.DeleteLogChannelId;
 
         if (destinationChannelId is null)
@@ -71,7 +71,7 @@ public sealed class LoggingScopeResolver(DiscordSocketClient discordClient, IDbC
 
         LoggingConfiguration? configuration = await db.LoggingConfigurations
             .AsNoTracking()
-            .SingleOrDefaultAsync(configuration => configuration.GuildId == guildId, cancellationToken: ct);
+            .SingleOrDefaultAsync(configuration => configuration.GuildId == guildId, ct);
 
         var enabled =
             configuration is { Enabled: true } && (configuration.EditLogChannelId is not null || configuration.DeleteLogChannelId is not null);
@@ -83,7 +83,7 @@ public sealed class LoggingScopeResolver(DiscordSocketClient discordClient, IDbC
 
         var excluded = await db.LoggingExcludedChannels
             .AsNoTracking()
-            .AnyAsync(channel => channel.GuildId == guildId && scopeIds.Contains(channel.ChannelId), cancellationToken: ct);
+            .AnyAsync(channel => channel.GuildId == guildId && scopeIds.Contains(channel.ChannelId), ct);
 
         return outputChannel || excluded ? null : configuration;
     }

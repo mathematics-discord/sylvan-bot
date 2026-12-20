@@ -9,7 +9,7 @@ internal sealed partial class CrabPublicationRun
     // Only failed deletions wait for the next sweep. New posts and redactions remain eligible immediately.
     private async Task CleanAsync(HashSet<ulong> deferred)
     {
-        if (!_state.Complete(_destination))
+        if (!_state.BoardsInOrder(_destination))
             return;
 
         foreach (Post post in _state.Retiring)
@@ -20,7 +20,7 @@ internal sealed partial class CrabPublicationRun
             await SaveAsync(_state.Cleaned(post.Id));
         }
 
-        if (settings.MessageId != 0 && settings.ChannelId != 0 && await RemoveAsync(settings.ChannelId, settings.MessageId, null, deferred))
+        if (settings.MessageId != 0 && settings.ChannelId != 0 && await RemoveAsync(settings.ChannelId, settings.MessageId, identity: null, deferred))
             await SaveAsync(_state, legacyRemoved: true);
     }
 
@@ -30,10 +30,12 @@ internal sealed partial class CrabPublicationRun
             return false;
 
         using ActivityLog log = BeginLog("cleanup", identity);
+
         try
         {
             ITextChannel channel = await ChannelAsync(channelId);
             IUserMessage? message = await ReadAsync(channel, id, identity);
+
             if (message is not null)
                 await message.DeleteAsync(_request);
 

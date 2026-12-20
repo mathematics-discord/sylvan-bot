@@ -16,11 +16,11 @@ public sealed class PollModule(PollService polls, PollRuntime runtime, TimeProvi
         [Choice("Public with comments", (int)PollType.PublicWithComments)]
         [Choice("Anonymous", (int)PollType.Anonymous)]
         int type,
-        [Choice("12 hours", 12)]
-        [Choice("24 hours", 24)]
-        [Choice("2 days", 48)]
-        [Choice("3 days", 72)]
-        [Choice("5 days", 120)]
+        [Choice("12 hours", value: 12)]
+        [Choice("24 hours", value: 24)]
+        [Choice("2 days", value: 48)]
+        [Choice("3 days", value: 72)]
+        [Choice("5 days", value: 120)]
         int duration) =>
         RespondWithModalAsync<PollQuestionModal>($"poll:create:{(PollType)type}:{duration}");
 
@@ -40,18 +40,19 @@ public sealed class PollModule(PollService polls, PollRuntime runtime, TimeProvi
             options: new RequestOptions { CancelToken = Stopping, RetryMode = RetryMode.RetryRatelimit });
 
         StaffPoll poll;
+
         try
         {
             poll = await polls.CreateAsync(
-                guildId: Context.Guild.Id,
-                channelId: Context.Channel.Id,
-                messageId: post.Id,
-                authorId: Context.User.Id,
-                question: modal.Question.Trim(),
-                type: type,
-                publishedAt: post.CreatedAt,
-                duration: TimeSpan.FromHours(hours),
-                ct: Stopping);
+                Context.Guild.Id,
+                Context.Channel.Id,
+                post.Id,
+                Context.User.Id,
+                modal.Question.Trim(),
+                type,
+                post.CreatedAt,
+                TimeSpan.FromHours(hours),
+                Stopping);
         }
         catch (Exception) when (!Stopping.IsCancellationRequested)
         {
@@ -61,12 +62,13 @@ public sealed class PollModule(PollService polls, PollRuntime runtime, TimeProvi
 
         try
         {
-            await PollRuntime.RenderAsync(post, poll, 1, Stopping);
+            await PollRuntime.RenderAsync(post, poll, page: 1, Stopping);
         }
         catch (Exception ex) when (!Stopping.IsCancellationRequested)
         {
             throw new BotCommandException(
-                $"Poll #{poll.Id:D3} was saved. Check the post before trying again. If it still says “Creating poll…”, delete it.", ex);
+                $"Poll #{poll.Id:D3} was saved. Check the post before trying again. If it still says “Creating poll…”, delete it.",
+                ex);
         }
 
         await ModifyOriginalResponseAsync(response => response.Content = $"Poll #{poll.Id:D3} created.");
@@ -80,11 +82,12 @@ public sealed class PollModule(PollService polls, PollRuntime runtime, TimeProvi
         poll.EnsureOpen(clock.GetUtcNow());
         PollVote? previous = poll.Votes.SingleOrDefault(vote => vote.UserId == Context.User.Id);
 
-        await RespondWithModalAsync($"poll:submit:{choice}", new PollCommentModal
-        {
-            Title = $"Poll #{poll.Id:D3} — {choice.ToString().ToUpperInvariant()}",
-            Comment = previous?.Comment ?? string.Empty,
-        });
+        await RespondWithModalAsync(
+            $"poll:submit:{choice}",
+            new PollCommentModal
+            {
+                Title = $"Poll #{poll.Id:D3} — {choice.ToString().ToUpperInvariant()}", Comment = previous?.Comment ?? string.Empty,
+            });
     }
 
     [ComponentInteraction("poll:vote:*")]
@@ -92,7 +95,7 @@ public sealed class PollModule(PollService polls, PollRuntime runtime, TimeProvi
     {
         SocketMessageComponent click = (SocketMessageComponent)Context.Interaction;
         await click.DeferAsync();
-        await runtime.VoteAsync(click.Message, Context.Guild.Id, Context.User.Id, choice, default, Stopping);
+        await runtime.VoteAsync(click.Message, Context.Guild.Id, Context.User.Id, choice, comment: default, Stopping);
     }
 
     [ModalInteraction("poll:submit:*")]

@@ -30,9 +30,9 @@ internal static class WorkingHoursPresentation
 
         message += add
             ? $" The role will be removed at the end of your current working-hours interval <t:{timestamp}:R>."
-              + " Disable Working Hours to keep the role."
+            + " Disable Working Hours to keep the role."
             : $" You will receive the role again at the start of your next working-hours interval <t:{timestamp}:R>."
-              + " Disable Working Hours to keep the role removed.";
+            + " Disable Working Hours to keep the role removed.";
 
         return (true, message);
     }

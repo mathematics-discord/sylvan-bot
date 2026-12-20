@@ -28,7 +28,7 @@ internal static class ActivityConfigurationView
 
         foreach (SocketCategoryChannel category in categories)
         {
-            var weight = weights.GetValueOrDefault(category.Id, 1m);
+            var weight = weights.GetValueOrDefault(category.Id, defaultValue: 1m);
 
             SocketGuildChannel[] children = channels
                 .Where(channel => CategoryId(channel) == category.Id && weights.TryGetValue(channel.Id, out var childWeight) && childWeight != weight)
@@ -42,7 +42,7 @@ internal static class ActivityConfigurationView
             entries.AddRange(
                 children.Chunk(20)
                     .Select(group => group.Select(child => "  " + Format(child.Id, weights[child.Id])))
-                    .Select(rows => heading + "\n" + string.Join('\n', rows)));
+                    .Select(rows => heading + "\n" + string.Join(separator: '\n', rows)));
         }
 
         AddThreadWeights(guild, weights, entries);
@@ -61,7 +61,7 @@ internal static class ActivityConfigurationView
             from @group in configuredThreads
             from threads in @group.Chunk(20)
             let rows = threads.Select(thread => "  " + Format(thread.Id, weights[thread.Id]))
-            select $"Threads in <#{@group.Key}>\n" + string.Join('\n', rows));
+            select $"Threads in <#{@group.Key}>\n" + string.Join(separator: '\n', rows));
 
         IEnumerable<ulong> threadIds = guild.ThreadChannels
             .Select(thread => thread.Id);
@@ -100,7 +100,7 @@ internal static class ActivityConfigurationView
         if (pages.Count == 0)
             pages.Add("All channels and threads use their inherited or default weight of 1.0x.");
 
-        var index = Math.Clamp(requestedPage, 0, pages.Count - 1);
+        var index = Math.Clamp(requestedPage, min: 0, pages.Count - 1);
 
         var roles = settings.Role1Id == 0
             ? "Not configured."
@@ -111,7 +111,7 @@ internal static class ActivityConfigurationView
         var cap = settings.MaxDaily == 0 ? "Unlimited" : settings.MaxDaily.ToString(CultureInfo.InvariantCulture) + " XP";
 
         ActionRowBuilder buttons = new ActionRowBuilder()
-            .WithButton("Prev", $"activity-page:{guild.Id}:{ownerId}:{Math.Max(0, index - 1)}", ButtonStyle.Secondary, disabled: index == 0)
+            .WithButton("Prev", $"activity-page:{guild.Id}:{ownerId}:{Math.Max(val1: 0, index - 1)}", ButtonStyle.Secondary, disabled: index == 0)
             .WithButton("Next", $"activity-page:{guild.Id}:{ownerId}:{index + 1}", ButtonStyle.Secondary, disabled: index == pages.Count - 1);
 
         return new ComponentBuilderV2()

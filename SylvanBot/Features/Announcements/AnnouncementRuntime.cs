@@ -46,6 +46,11 @@ public sealed class AnnouncementRuntime(DiscordSocketClient client, IDbContextFa
         _work.Writer.TryComplete();
     }
 
+    /// <summary>Saves the announcement destination and maintains the subscription role and buttons under the announcement gate.</summary>
+    /// <param name="guild">Guild whose subscribers are retained.</param>
+    /// <param name="channel">Chosen text or announcement channel in that guild.</param>
+    /// <param name="ct">Cancels the operation during shutdown.</param>
+    /// <returns>ID of the subscription role.</returns>
     public async Task<ulong> ConfigureAsync(SocketGuild guild, ITextChannel channel, CancellationToken ct)
     {
         SemaphoreSlim gate = Gate(guild.Id);
@@ -54,9 +59,6 @@ public sealed class AnnouncementRuntime(DiscordSocketClient client, IDbContextFa
         try
         {
             await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
-
-            if (await db.CrabSettings.AnyAsync(board => board.ChannelId == channel.Id, ct))
-                throw new BotCommandException("Choose a different channel. The crab leaderboard already occupies the last message here.");
 
             AnnouncementSettings? settings = await db.AnnouncementSettings.FindAsync([guild.Id], ct);
 
@@ -72,8 +74,8 @@ public sealed class AnnouncementRuntime(DiscordSocketClient client, IDbContextFa
             if (role is null)
             {
                 role = await guild.CreateRoleAsync(
-                    name: "📯",
-                    permissions: GuildPermissions.None,
+                    "📯",
+                    GuildPermissions.None,
                     isHoisted: false,
                     isMentionable: false,
                     options: options);
@@ -338,11 +340,11 @@ public sealed class AnnouncementRuntime(DiscordSocketClient client, IDbContextFa
         return buttons.Any(button => button.CustomId is SubscribeId or UnsubscribeId);
     }
 
-    private SemaphoreSlim Gate(ulong guildId) => _gates.GetOrAdd(guildId, _ => new SemaphoreSlim(1, 1));
+    private SemaphoreSlim Gate(ulong guildId) => _gates.GetOrAdd(guildId, _ => new SemaphoreSlim(initialCount: 1, maxCount: 1));
 
     private void Queue(ulong guildId)
     {
-        if (_pending.TryAdd(guildId, 0))
+        if (_pending.TryAdd(guildId, value: 0))
             _work.Writer.TryWrite(guildId);
     }
 

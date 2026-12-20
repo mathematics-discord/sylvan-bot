@@ -10,7 +10,7 @@ internal static class InteractionFailureResponder
     {
         if (!interaction.HasResponded)
         {
-            await interaction.RespondAsync(text: message, ephemeral: true, allowedMentions: AllowedMentions.None);
+            await interaction.RespondAsync(message, ephemeral: true, allowedMentions: AllowedMentions.None);
             return;
         }
 
@@ -22,7 +22,7 @@ internal static class InteractionFailureResponder
         }
         catch (HttpException ex) when (ex.DiscordCode == DiscordErrorCode.UnknownMessage)
         {
-            await interaction.FollowupAsync(text: message, ephemeral: true, allowedMentions: AllowedMentions.None);
+            await interaction.FollowupAsync(message, ephemeral: true, allowedMentions: AllowedMentions.None);
             return;
         }
 
@@ -60,10 +60,15 @@ internal static class InteractionFailureResponder
             return;
         }
 
-        await interaction.FollowupAsync(text: message, ephemeral: true, allowedMentions: AllowedMentions.None);
+        await interaction.FollowupAsync(message, ephemeral: true, allowedMentions: AllowedMentions.None);
     }
 
-    public static string DescribeFailure(IResult result, ILogger interactionLogger)
+    /// <summary>Chooses a safe private error and records the corresponding diagnostic.</summary>
+    /// <param name="result">Interaction execution outcome.</param>
+    /// <param name="interactionLogger">Logger scoped to the failed command.</param>
+    /// <param name="redact">Suppress exception details for sensitive interactions such as naming submissions.</param>
+    /// <returns>Caller-facing reason or a generic failure when details must stay private.</returns>
+    public static string DescribeFailure(IResult result, ILogger interactionLogger, bool redact = false)
     {
         Exception? exception = result is ExecuteResult execution ? execution.Exception : null;
 
@@ -75,23 +80,26 @@ internal static class InteractionFailureResponder
 
         switch (exception)
         {
-            case BotCommandException refusal:
+            case BotCommandException { InnerException: null } refusal:
                 message = refusal.Message;
-
-                if (refusal.InnerException is not null)
-                    interactionLogger.Warning(exception: refusal, "Command operation failed");
-                else
-                    interactionLogger.Information("Command refused: {Reason}", propertyValue: message);
-
+                interactionLogger.Information("Command refused: {Reason}", message);
                 break;
             case OperationCanceledException:
                 message = "Command processing was cancelled.";
                 interactionLogger.Information("Command processing was cancelled");
 
                 break;
+            case not null when redact:
+                message = GenericFailureMessage;
+                interactionLogger.Error("Crab interaction failed ({FailureType})", exception.GetType().Name);
+                break;
+            case BotCommandException refusal:
+                message = refusal.Message;
+                interactionLogger.Warning(refusal, "Command operation failed");
+                break;
             case not null:
                 message = GenericFailureMessage;
-                interactionLogger.Error(exception: exception, "Unexpected command failure");
+                interactionLogger.Error(exception, "Unexpected command failure");
 
                 break;
             default:
@@ -106,7 +114,7 @@ internal static class InteractionFailureResponder
                     _ => GenericFailureMessage,
                 };
 
-                interactionLogger.Information("Command failed: {CommandError}", propertyValue: result.Error);
+                interactionLogger.Information("Command failed: {CommandError}", result.Error);
 
                 break;
         }

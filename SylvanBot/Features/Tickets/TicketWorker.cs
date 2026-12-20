@@ -14,7 +14,7 @@ public sealed class TicketWorker(
     TicketDeliveryWorker delivery,
     ILogger logger) : BackgroundService, IDiscordGatewayHandler
 {
-    private readonly SemaphoreSlim _wake = new SemaphoreSlim(0, 1);
+    private readonly SemaphoreSlim _wake = new SemaphoreSlim(initialCount: 0, maxCount: 1);
     private readonly ILogger _logger = logger.ForContext<TicketWorker>();
     private readonly ConcurrentDictionary<(ulong Guild, ulong User), byte> _timeoutChecks = new ConcurrentDictionary<(ulong, ulong), byte>();
     private bool _ready;
@@ -116,7 +116,7 @@ public sealed class TicketWorker(
     private Task OnConnectedAsync()
     {
         foreach (SocketGuild guild in client.Guilds)
-            _timeoutChecks.TryAdd((guild.Id, 0), 0);
+            _timeoutChecks.TryAdd((guild.Id, 0), value: 0);
 
         Wake();
         return Task.CompletedTask;
@@ -124,7 +124,7 @@ public sealed class TicketWorker(
 
     private Task OnJoinedAsync(SocketGuildUser user)
     {
-        _timeoutChecks.TryAdd((user.Guild.Id, user.Id), 0);
+        _timeoutChecks.TryAdd((user.Guild.Id, user.Id), value: 0);
         Wake();
 
         return Task.CompletedTask;
@@ -150,10 +150,10 @@ public sealed class TicketWorker(
             List<TicketConfiguration> configurations = await db.TicketConfigurations
                 .AsNoTracking()
                 .Where(config => config.GuildId > afterCursor
-                                 && config.CaptureFromUtc != null
-                                 && (config.Enabled
-                                     || db.Tickets.Any(ticket => ticket.GuildId == config.GuildId
-                                                                 && (ticket.Status == TicketStatus.Active || ticket.Pending != null))))
+                    && config.CaptureFromUtc != null
+                    && (config.Enabled
+                        || db.Tickets.Any(ticket => ticket.GuildId == config.GuildId
+                            && (ticket.Status == TicketStatus.Active || ticket.Pending != null))))
                 .OrderBy(config => config.GuildId)
                 .Take(100)
                 .ToListAsync(token);
@@ -200,16 +200,16 @@ public sealed class TicketWorker(
                     List<long> ids = await db.Tickets
                         .AsNoTracking()
                         .Where(ticket => ticket.GuildId == config.GuildId
-                                         && ticket.Id > after
-                                         && (ticket.Pending != null
-                                             || (!ticket.ExpirySuspended
-                                                 && ((ticket.Status == TicketStatus.Active
-                                                      && ticket.Action != TicketAction.VoiceMute
-                                                      && ticket.Action != TicketAction.VoiceDeafen
-                                                      && ticket.ExpiresAtUtc <= now)
-                                                     || (ticket.Action == TicketAction.Timeout
-                                                         && ticket.Status == TicketStatus.Active
-                                                         && (ticket.TimeoutCheckAtUtc == null || ticket.TimeoutCheckAtUtc <= now))))))
+                            && ticket.Id > after
+                            && (ticket.Pending != null
+                                || (!ticket.ExpirySuspended
+                                    && ((ticket.Status == TicketStatus.Active
+                                            && ticket.Action != TicketAction.VoiceMute
+                                            && ticket.Action != TicketAction.VoiceDeafen
+                                            && ticket.ExpiresAtUtc <= now)
+                                        || (ticket.Action == TicketAction.Timeout
+                                            && ticket.Status == TicketStatus.Active
+                                            && (ticket.TimeoutCheckAtUtc == null || ticket.TimeoutCheckAtUtc <= now))))))
                         .OrderBy(ticket => ticket.Id)
                         .Select(ticket => ticket.Id)
                         .Take(100)

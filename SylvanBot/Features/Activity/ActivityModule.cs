@@ -35,7 +35,7 @@ public sealed class ActivityModule(ActivityService activity, IHostApplicationLif
                 await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(ct);
 
                 if (member is null)
-                    await ActivityService.AddMemberAsync(db, Context.Guild.Id, Context.User.Id, 0m, ct);
+                    await ActivityService.AddMemberAsync(db, Context.Guild.Id, Context.User.Id, xp: 0m, ct);
 
                 DateTimeOffset now = DateTimeOffset.UtcNow;
 
@@ -43,7 +43,7 @@ public sealed class ActivityModule(ActivityService activity, IHostApplicationLif
                     .Where(row => row.GuildId == Context.Guild.Id && row.UserId == Context.User.Id)
                     .ExecuteUpdateAsync(
                         update => update
-                            .SetProperty(row => row.Xp, 0m)
+                            .SetProperty(row => row.Xp, valueExpression: 0m)
                             .SetProperty(row => row.OptedOut, optedOut)
                             .SetProperty(row => row.ResetAt, now),
                         ct);

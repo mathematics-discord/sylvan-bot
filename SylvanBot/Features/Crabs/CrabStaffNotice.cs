@@ -14,23 +14,39 @@ internal static class CrabStaffNotice
             return false;
 
         // A deny on everyone applies after base role permissions. Any explicit allow can reopen the channel.
-        var overwrites = channel.PermissionOverwrites;
+        IReadOnlyCollection<Overwrite> overwrites = channel.PermissionOverwrites;
+
         var denied = overwrites
             .Any(o => o.TargetType == PermissionTarget.Role && o.TargetId == guildId && o.Permissions.ViewChannel == PermValue.Deny);
-        var grants = overwrites
+
+        IEnumerable<Viewer> grants = overwrites
             .Where(o => o.Permissions.ViewChannel == PermValue.Allow)
-            .Select(o => o.TargetType == PermissionTarget.User
-                ? o.TargetId == botId ? Viewer.Bot : Viewer.Unverified
-                : Classify(guild.GetRole(o.TargetId)));
+            .Select(o => Classify(o, guild, botId));
+
         return StaffOnly(denied, grants);
     }
 
-    private static Viewer Classify(IRole? role) =>
-        role?.Permissions is { Administrator: true } or { ModerateMembers: true } or { BanMembers: true } or { ViewAuditLog: true }
-            ? Viewer.Staff
-            : Viewer.Unverified;
+    private static Viewer Classify(Overwrite grant, RestGuild guild, ulong botId)
+    {
+        if (grant.TargetType == PermissionTarget.User)
+            return grant.TargetId == botId ? Viewer.Bot : Viewer.Unverified;
 
-    internal enum Viewer { Unverified, Bot, Staff }
+        GuildPermissions? permissions = guild.GetRole(grant.TargetId)?.Permissions;
+        var staff = permissions is { Administrator: true } or { ModerateMembers: true } or { BanMembers: true } or { ViewAuditLog: true };
+        return staff ? Viewer.Staff : Viewer.Unverified;
+    }
+
+    internal enum Viewer
+    {
+        /// <summary>Access granted to an unknown principal or a member outside the verified staff roles.</summary>
+        Unverified,
+
+        /// <summary>Explicit user grant for Sylvan itself.</summary>
+        Bot,
+
+        /// <summary>Role with a recognised staff permission.</summary>
+        Staff,
+    }
 
     internal static bool StaffOnly(bool everyoneDenied, IEnumerable<Viewer> grants)
     {
@@ -38,6 +54,7 @@ internal static class CrabStaffNotice
             return false;
 
         var staff = false;
+
         foreach (Viewer viewer in grants)
         {
             if (viewer == Viewer.Unverified)

@@ -15,21 +15,21 @@ internal static class CommandRegistrationTool
 
         action = args[0];
 
-        if (string.Equals(args[1], "global", comparisonType: StringComparison.Ordinal))
+        if (string.Equals(args[1], "global", StringComparison.Ordinal))
         {
             global = true;
 
             return args.Length == 2;
         }
 
-        if (!string.Equals(args[1], "guild", comparisonType: StringComparison.Ordinal) || args.Length < 3)
+        if (!string.Equals(args[1], "guild", StringComparison.Ordinal) || args.Length < 3)
             return false;
 
         List<ulong> ids = [];
 
         foreach (var argument in args[2..])
         {
-            if (!ulong.TryParse(s: argument, out var id) || id == 0 || ids.Contains(id))
+            if (!ulong.TryParse(argument, out var id) || id == 0 || ids.Contains(id))
                 return false;
 
             ids.Add(id);
@@ -42,7 +42,7 @@ internal static class CommandRegistrationTool
 
     internal static async Task<int> RunAsync(string[] args)
     {
-        if (!TryParse(args: args, out var action, out var global, out var guildIds))
+        if (!TryParse(args, out var action, out var global, out var guildIds))
         {
             await Console.Error.WriteLineAsync("Usage: commands <inspect|clear> global | commands <inspect|clear> guild <guild-id> [guild-id ...]");
 
@@ -61,7 +61,7 @@ internal static class CommandRegistrationTool
         try
         {
             await using DiscordRestClient client = new DiscordRestClient();
-            await client.LoginAsync(tokenType: TokenType.Bot, token: token);
+            await client.LoginAsync(TokenType.Bot, token);
             Console.WriteLine($"Authenticated as {client.CurrentUser.Username} ({client.CurrentUser.Id}).");
 
             if (global)
@@ -70,9 +70,9 @@ internal static class CommandRegistrationTool
                 {
                     IReadOnlyCollection<RestGlobalCommand> commands = await client.GetGlobalApplicationCommands(true);
 
-                    if (string.Equals(a: action, "inspect", comparisonType: StringComparison.Ordinal))
+                    if (string.Equals(action, "inspect", StringComparison.Ordinal))
 
-                        PrintCommands("global", commands: commands);
+                        PrintCommands("global", commands);
 
                     else
                     {
@@ -101,17 +101,17 @@ internal static class CommandRegistrationTool
                 try
                 {
                     IReadOnlyCollection<RestGuildCommand> commands = await client.GetGuildApplicationCommands(
-                        guildId: guildId,
+                        guildId,
                         withLocalizations: true
                     );
 
-                    if (string.Equals(a: action, "inspect", comparisonType: StringComparison.Ordinal))
+                    if (string.Equals(action, "inspect", StringComparison.Ordinal))
 
-                        PrintCommands($"guild {guildId}", commands: commands);
+                        PrintCommands($"guild {guildId}", commands);
 
                     else
                     {
-                        IReadOnlyCollection<RestGuildCommand> remaining = await client.BulkOverwriteGuildCommands([], guildId: guildId);
+                        IReadOnlyCollection<RestGuildCommand> remaining = await client.BulkOverwriteGuildCommands([], guildId);
 
                         if (remaining.Count != 0)
                             throw new InvalidOperationException($"Discord returned commands after clearing guild {guildId} scope.");
@@ -141,12 +141,12 @@ internal static class CommandRegistrationTool
     {
         Console.WriteLine($"{scope}: {commands.Count} application commands.");
 
-        foreach (IApplicationCommand? command in commands.OrderBy(command => command.Name, comparer: StringComparer.Ordinal))
+        foreach (IApplicationCommand? command in commands.OrderBy(command => command.Name, StringComparer.Ordinal))
         {
             Console.WriteLine($"  {command.Type} {command.Name} ({command.Id}): {command.Description}");
 
             Console.WriteLine($"    Default member permissions: {command.DefaultMemberPermissions}; NSFW: {command.IsNsfw}");
-            PrintOptions(options: command.Options, "    ");
+            PrintOptions(command.Options, "    ");
         }
     }
 
@@ -162,7 +162,7 @@ internal static class CommandRegistrationTool
             if (option.IsAutocomplete == true)
                 Console.WriteLine($"{indent}  Autocomplete: true");
 
-            PrintOptions(options: option.Options, indent + "  ");
+            PrintOptions(option.Options, indent + "  ");
         }
     }
 }

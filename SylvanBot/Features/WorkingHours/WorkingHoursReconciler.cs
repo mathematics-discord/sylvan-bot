@@ -39,6 +39,7 @@ public sealed class WorkingHoursReconciler(
         await db.SaveChangesAsync(ct);
 
         ICollection<string> problems = rules.ConfigurationProblems(settings, guild);
+
         if (problems.Count > 0)
         {
             logger.Warning("Working Hours blocked in guild {GuildId}: {Problems}", guildId, string.Join("; ", problems));
@@ -50,8 +51,10 @@ public sealed class WorkingHoursReconciler(
             .ToDictionaryAsync(item => item.MemberId, ct);
 
         SocketRole pingRole = guild.GetRole(settings.PingRoleId!.Value);
+
         IEnumerable<ulong> holders = pingRole.Members
             .Select(member => member.Id);
+
         IEnumerable<ulong> members = preferences.Keys
             .Union(holders);
 

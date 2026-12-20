@@ -25,7 +25,11 @@ public sealed class SylvanMailConfiguration(IDbContextFactory<BotDbContext> cont
         IsDestination(settings.GuildId, settings.ForumId) && await forum.EnsureStatusTagsAsync(settings.GuildId, settings.ForumId, ct);
 
     public async Task<(SylvanMailSettings Settings, bool TagsReady)> ConfigureAsync(
-        ulong guildId, Optional<ulong> forumId, Optional<ulong> roleId, Optional<int> closeAfterHours, CancellationToken ct)
+        ulong guildId,
+        Optional<ulong> forumId,
+        Optional<ulong> roleId,
+        Optional<int> closeAfterHours,
+        CancellationToken ct)
     {
         if (closeAfterHours is { HasValue: true, Value: not (6 or 12 or 24 or 36 or 48 or 72) })
             throw new BotCommandException("Choose a closing delay of 6, 12, 24, 36, 48 or 72 hours.");
@@ -44,6 +48,7 @@ public sealed class SylvanMailConfiguration(IDbContextFactory<BotDbContext> cont
             await forum.ValidateForumAsync(guildId, selectedForum, ct);
 
         var destinationChanged = saved is null || (forumId.HasValue && forumId.Value != saved.ForumId);
+
         if (saved is null)
         {
             saved = new SylvanMailSettings { GuildId = guildId };

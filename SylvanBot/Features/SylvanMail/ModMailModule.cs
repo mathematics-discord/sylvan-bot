@@ -22,7 +22,7 @@ public sealed class ModMailModule(
     public Task SilenceAsync(
         [Summary(description: "How long to silence the user, for example 30m or 1 day 8 hours")]
         string duration,
-        [Summary(description: "Reason to send to the user"), MaxLength(SylvanMailSilences.ReasonLimit)]
+        [Summary(description: "Reason to send to the user")] [MaxLength(SylvanMailSilences.ReasonLimit)]
         string? reason = null) =>
         RunInPostAsync(async (threadId, moderatorId, ct) =>
         {

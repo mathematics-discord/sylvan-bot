@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using Npgsql;
 using SylvanBot.Application.Infrastructure.Data;
 using static SylvanBot.Application.Features.Crabs.CrabSummon;
 using static SylvanBot.Application.Features.Crabs.NavyResult;
@@ -8,52 +7,19 @@ namespace SylvanBot.Application.Features.Crabs;
 
 public sealed partial class CrabGame
 {
-    private readonly Random _draws = draws ?? Random.Shared;
-
-    public async Task<CrabSetup> ConfigureAsync(ulong guildId, ulong gameplayChannelId, ulong boardChannelId, CancellationToken ct)
-    {
-        await _calls.WaitAsync(ct);
-
-        try
-        {
-            await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
-            DateTimeOffset now = NowUtc();
-            ArgumentOutOfRangeException.ThrowIfZero(guildId);
-            ArgumentOutOfRangeException.ThrowIfZero(gameplayChannelId);
-            ArgumentOutOfRangeException.ThrowIfZero(boardChannelId);
-
-            if (gameplayChannelId == boardChannelId)
-                return CrabSetup.SameChannel;
-
-            var occupied = await db.AnnouncementSettings
-                .AnyAsync(row => row.ChannelId == gameplayChannelId || row.ChannelId == boardChannelId, ct);
-
-            if (occupied)
-                return CrabSetup.AnnouncementConflict;
-
-            CrabSettings? settings = await db.CrabSettings.FindAsync([guildId], ct);
-            if (settings is null)
-            {
-                settings = new CrabSettings { GuildId = guildId };
-                db.CrabSettings.Add(settings);
-            }
-
-            var commissioning = settings.CommissionedAtUtc is null;
-            (Navy navy, _) = await LoadNavyAsync(db, settings, now, ct);
-            if (commissioning)
-                db.Crabs.AddRange(navy.Personnel.ToArray());
-
-            settings.GameplayChannelId = gameplayChannelId;
-            settings.BoardChannelId = boardChannelId;
-            await db.SaveChangesAsync(ct);
-            return CrabSetup.Configured;
-        }
-        finally
-        {
-            _calls.Release();
-        }
-    }
-
+    /// <summary>Checks eligibility, draws once, and commits the player, officer changes, promotions, and tenure together.</summary>
+    /// <param name="guildId">The guild that owns the Navy.</param>
+    /// <param name="channelId">Channel in which the command was invoked.</param>
+    /// <param name="summonerId">Member requesting the draw.</param>
+    /// <param name="interactionId">Discord interaction used to recognise a duplicate and verify an interrupted save.</param>
+    /// <param name="createdAtUtc">Discord creation time used to reject stale requests. Credit uses the time sampled under the writer.</param>
+    /// <param name="ct">Cancels normal work. Commit verification has its own bounded deadline.</param>
+    /// <returns>A refusal, a confirmed call ready for delivery, or an uncertain commit. Never replay an uncertain draw.</returns>
+    /// <remarks>
+    /// Only <see cref="CrabSummon.Accepted"/> permits public delivery. If the commit acknowledgement is lost,
+    /// a fresh context checks the interaction marker under the same writer permit. A failed check returns
+    /// <see cref="CrabSummon.Unconfirmed"/> without drawing or crediting again.
+    /// </remarks>
     public async Task<CrabSummon> SummonAsync(
         ulong guildId,
         ulong channelId,
@@ -62,20 +28,22 @@ public sealed partial class CrabGame
         DateTimeOffset createdAtUtc,
         CancellationToken ct)
     {
-        await _calls.WaitAsync(ct);
+        await _writer.WaitAsync(ct);
 
         try
         {
             await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
             DateTimeOffset now = NowUtc();
             CrabSettings? settings = await db.CrabSettings.FindAsync([guildId], ct);
+
             if (settings is not { GameplayChannel: > 0 })
                 return Refusal.MissingSetup;
 
             if (settings.GameplayChannel != channelId)
-                return Refusal.WrongChannel;
+                return new WrongChannel(settings.GameplayChannel);
 
             CrabPlayer? player = await db.CrabPlayers.FindAsync([guildId, summonerId], ct);
+
             if (player?.LastInteractionId == interactionId)
                 return Refusal.Duplicate;
 
@@ -95,13 +63,13 @@ public sealed partial class CrabGame
                 db.CrabPlayers.Add(player);
             }
 
-            Accepted accepted = await ResolveAsync(db, settings, call, interactionId, ct);
-            player.Accept(interactionId, now, accepted.Dispatch.PersonalBest);
-            return await SaveSummonAsync(db, player, interactionId, accepted, ct);
+            Accepted prepared = await PrepareSummonAsync(db, settings, call, interactionId, ct);
+            player.Accept(interactionId, now, prepared.Dispatch.PersonalBest);
+            return await SaveSummonAsync(db, player, interactionId, prepared, ct);
         }
         finally
         {
-            _calls.Release();
+            _writer.Release();
         }
     }
 
@@ -114,79 +82,95 @@ public sealed partial class CrabGame
         }
 
         foreach (CrabChange change in changes)
-            db.Attach(change.Final).OriginalValues.SetValues(change.Original);
+            db.Attach(change.Final)
+                .OriginalValues.SetValues(change.Original);
     }
 
-    // PostgreSQL timestamps have microsecond precision. Use the same instant for dispatch, history, and recovery.
-    private DateTimeOffset NowUtc()
+    private static void RecordPromotions(BotDbContext db, Promotion[] promotions, ulong interactionId, DateTimeOffset now)
     {
-        DateTimeOffset now = clock.GetUtcNow();
-        return now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMicrosecond));
+        foreach (Promotion promotion in promotions)
+        {
+            Crab officer = promotion.Before.Crab;
+
+            db.CrabPromotions.Add(
+                new CrabPromotion
+                {
+                    GuildId = officer.GuildId,
+                    InteractionId = interactionId,
+                    ServiceNumber = officer.ServiceNumber,
+                    OccurredAtUtc = now,
+                    FromGrade = promotion.Before.Rank.Grade,
+                    ToGrade = promotion.After.Rank.Grade,
+                    NameRevision = officer.NameRevision,
+                });
+        }
     }
 
-    private async Task<Accepted> ResolveAsync(BotDbContext db, CrabSettings settings, NavyCall call, ulong interactionId, CancellationToken ct)
+    private async Task<Accepted> PrepareSummonAsync(BotDbContext db, CrabSettings settings, NavyCall call, ulong interactionId, CancellationToken ct)
     {
         var commissioning = settings.CommissionedAtUtc is null;
-        (Navy navy, CrabTenure[] history) = await LoadNavyAsync(db, settings, call.NowUtc, ct);
-        NavyResult result = navy.Call(call, _draws.NextDouble, _draws.Next);
 
-        Dispatch dispatch;
-        Deployment deployment;
-        switch (result)
+        (Navy atDispatch, CrabTenure open) = commissioning
+            ? await CommissionAsync(db, settings, call.NowUtc, ct)
+            : await LoadNavyAsync(db, settings.GuildId, ct);
+
+        NavyResult draw = atDispatch.DrawEligibleCrew(call, _draws.NextDouble, _draws.Next);
+
+        if (draw is Inspection inspection)
         {
-            case Inspection inspection:
-                dispatch = inspection.Dispatch;
-                deployment = inspection.Officer;
-                TrackPersonnel(db, commissioning, inspection.Navy, [inspection.Change]);
-                break;
-
-            case Expedition expedition:
-                dispatch = expedition.Dispatch;
-                TrackPersonnel(db, commissioning, expedition.Navy, expedition.Changes);
-                foreach (Promotion promotion in expedition.DailyRegister)
-                    db.CrabPromotions.Add(new CrabPromotion
-                    {
-                        GuildId = settings.GuildId,
-                        InteractionId = interactionId,
-                        ServiceNumber = promotion.Before.Crab.ServiceNumber,
-                        OccurredAtUtc = call.NowUtc,
-                        FromGrade = promotion.Before.Rank.Grade,
-                        ToGrade = promotion.After.Rank.Grade,
-                        NameRevision = promotion.Before.Crab.NameRevision,
-                    });
-
-                Optional<Accession> accession = default;
-                if (expedition.Navy.Incumbent != navy.Incumbent)
-                    accession = Succeed(db, history, expedition.Navy.Incumbent, interactionId, call.NowUtc);
-
-                deployment = new Voyage(expedition.Formation, expedition.Commander, expedition.Manifest, expedition.Honours, accession);
-                break;
-
-            default:
-                throw new InvalidOperationException("Eligibility changed during a single call.");
+            TrackPersonnel(db, commissioning, inspection.Navy, [inspection.Change]);
+            return PrepareDelivery(inspection.Dispatch, inspection.Officer);
         }
 
-        return new Accepted(dispatch, deployment, dispatch.Record == RecordChange.Improved ? call.PersonalBest : default);
+        Expedition voyage = (Expedition)draw.Value;
+        TrackPersonnel(db, commissioning, voyage.Navy, voyage.Changes);
+        RecordPromotions(db, voyage.DailyRegister, interactionId, call.NowUtc);
+
+        Optional<Accession> accession = default;
+
+        if (voyage.Navy.Incumbent != atDispatch.Incumbent)
+            accession = await SucceedAsync(db, open, voyage.Navy, interactionId, call.NowUtc, ct);
+
+        Voyage report = new Voyage(voyage.Formation, voyage.Commander, voyage.Manifest, voyage.Honours, accession);
+        return PrepareDelivery(voyage.Dispatch, report);
+
+        Accepted PrepareDelivery(Dispatch dispatch, Deployment deployment)
+        {
+            return new Accepted(dispatch, deployment, dispatch.Record == RecordChange.Improved ? call.PersonalBest : default);
+        }
     }
 
     private async Task<CrabSummon> SaveSummonAsync(BotDbContext db, CrabPlayer player, ulong interactionId, Accepted accepted, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
+
         try
         {
             await db.SaveChangesAsync(ct);
+
+            if (accepted.ChangesBoards)
+                Refresh(player.GuildId, RefreshScope.Scores);
+
             return accepted;
         }
-        catch (Exception error) when (error.GetBaseException() is not PostgresException)
+        catch (Exception error) when (MayHaveCommitted(error))
         {
+            // Reconcile from durable records even if we cannot confirm the call.
+            Refresh(player.GuildId);
+
             // All credits and this marker share one transaction. Never repeat a draw to recover an acknowledgement.
-            using CancellationTokenSource timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            using CancellationTokenSource timeout = new CancellationTokenSource(VerificationTimeout);
+
             try
             {
                 await using BotDbContext check = await contexts.CreateDbContextAsync(timeout.Token);
                 CrabPlayer? stored = await check.CrabPlayers.FindAsync([player.GuildId, player.UserId], timeout.Token);
-                var committed = stored is not null && stored.LastInteractionId == interactionId
-                    && stored.LastInvokedAt == player.LastInvokedAt && stored.Best == player.Best;
+
+                var committed = stored is not null
+                    && stored.LastInteractionId == interactionId
+                    && stored.LastInvokedAt == player.LastInvokedAt
+                    && stored.Best == player.Best;
+
                 if (committed)
                     return accepted;
             }

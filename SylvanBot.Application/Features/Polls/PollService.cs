@@ -60,6 +60,7 @@ public sealed class PollService(IDbContextFactory<BotDbContext> contexts, TimePr
     public async Task<IReadOnlyList<StaffPoll>> GetOpenAsync(CancellationToken ct)
     {
         await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
+
         return await db.Polls
             .AsNoTracking()
             .Where(poll => poll.Status == PollStatus.Open)
@@ -69,6 +70,7 @@ public sealed class PollService(IDbContextFactory<BotDbContext> contexts, TimePr
     public async Task SaveStatusAsync(StaffPoll poll, CancellationToken ct)
     {
         await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
+
         await db.Polls
             .Where(row => row.Id == poll.Id && row.GuildId == poll.GuildId)
             .ExecuteUpdateAsync(update => update.SetProperty(row => row.Status, poll.Status), ct);

@@ -29,14 +29,14 @@ public sealed class ModerationAuditLookup(DiscordSocketClient discordClient, ILo
             for (var attempt = 0; attempt < 3; attempt++)
             {
                 if (attempt > 0)
-                    await Task.Delay(TimeSpan.FromSeconds(attempt), cancellationToken: lookupTimeout.Token);
+                    await Task.Delay(TimeSpan.FromSeconds(attempt), lookupTimeout.Token);
 
                 RestAuditLogEntry[] matchingEntries = await FindBulkDeleteEntriesAsync(
-                    guild: guild,
-                    channelId: channelId,
-                    originalMessageCount: originalMessageCount,
-                    deletedAt: deletedAt,
-                    request: request);
+                    guild,
+                    channelId,
+                    originalMessageCount,
+                    deletedAt,
+                    request);
 
                 if (matchingEntries.Length == 1)
                     return matchingEntries[0].User?.Id;
@@ -47,13 +47,13 @@ public sealed class ModerationAuditLookup(DiscordSocketClient discordClient, ILo
                     continue;
 
                 // Give the direct deletion entry time to arrive before considering a ban.
-                return await FindBanModeratorAsync(guild: guild, authorId: authorId, deletedAt: deletedAt, request: request);
+                return await FindBanModeratorAsync(guild, authorId, deletedAt, request);
             }
 
             _logger.Debug(
                 "No unique audit match for bulk deletion in guild {GuildId}, channel {ChannelId}",
-                propertyValue0: guildId,
-                propertyValue1: channelId);
+                guildId,
+                channelId);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -63,16 +63,16 @@ public sealed class ModerationAuditLookup(DiscordSocketClient discordClient, ILo
         {
             _logger.Debug(
                 "Audit lookup timed out for bulk deletion in guild {GuildId}, channel {ChannelId}",
-                propertyValue0: guildId,
-                propertyValue1: channelId);
+                guildId,
+                channelId);
         }
         catch (Exception ex)
         {
             _logger.Warning(
-                exception: ex,
+                ex,
                 "Failed to read audit log for bulk deletion in guild {GuildId}, channel {ChannelId}",
-                propertyValue0: guildId,
-                propertyValue1: channelId);
+                guildId,
+                channelId);
         }
 
         return null;
@@ -86,7 +86,7 @@ public sealed class ModerationAuditLookup(DiscordSocketClient discordClient, ILo
         RequestOptions request)
     {
         IEnumerable<RestAuditLogEntry> bulkEntries = await guild
-            .GetAuditLogsAsync(limit: 20, options: request, actionType: ActionType.MessageBulkDeleted)
+            .GetAuditLogsAsync(limit: 20, request, actionType: ActionType.MessageBulkDeleted)
             .FlattenAsync();
 
         return bulkEntries
@@ -99,7 +99,7 @@ public sealed class ModerationAuditLookup(DiscordSocketClient discordClient, ILo
     private static async Task<ulong?> FindBanModeratorAsync(SocketGuild guild, ulong authorId, DateTimeOffset deletedAt, RequestOptions request)
     {
         IEnumerable<RestAuditLogEntry> entries = await guild
-            .GetAuditLogsAsync(limit: 20, options: request, actionType: ActionType.Ban)
+            .GetAuditLogsAsync(limit: 20, request, actionType: ActionType.Ban)
             .FlattenAsync();
 
         RestAuditLogEntry[] matchingEntries = entries

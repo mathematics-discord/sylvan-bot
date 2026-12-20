@@ -1,64 +1,152 @@
-using System.Globalization;
 using System.Text;
 using SylvanBot.Application.Features.Crabs;
+using static SylvanBot.Application.Features.Crabs.CrabSummon;
 
 namespace SylvanBot.Features.Crabs;
 
 internal static class CrabPresentation
 {
     internal const string Call = "You have called upon the crabs.";
-    internal const string Heading = "### 🦀 Crab Leaderboard";
 
     internal static string Cooldown(DateTimeOffset retryAt)
     {
-        // Discord timestamps have whole-second precision. Never advertise an early retry.
-        var timestamp = (long)Math.Ceiling((retryAt - DateTimeOffset.UnixEpoch).TotalSeconds);
-        return $"You can call upon the crabs again <t:{timestamp}:R>.";
+        var seconds = retryAt.ToUnixTimeSeconds();
+
+        if (retryAt.Ticks % TimeSpan.TicksPerSecond != 0)
+            seconds++;
+
+        return $"You can call upon the crabs again <t:{seconds}:R>.";
     }
 
-    internal static IEnumerable<string> Messages(int count)
+    internal static string Identity(CrabRank rank, int number, string? name) =>
+        name is null ? $"{rank.Title} № {number:D4}" : $"{rank.Title} {name} (№ {number:D4})";
+
+    internal static string Identity(RankedCrab member) => Identity(member.Rank, member.Crab.ServiceNumber, member.Crab.Name.ValueOrDefault);
+
+    internal static bool Current(Crab officer, IReadOnlyDictionary<int, Crab> live) =>
+        live.TryGetValue(officer.ServiceNumber, out Crab? current) && current.NameRevision == officer.NameRevision;
+
+    internal static string Identity(RankedCrab member, IReadOnlyDictionary<int, Crab> live) =>
+        Current(member.Crab, live) ? Identity(member) : Identity(member.Rank, member.Crab.ServiceNumber, name: null);
+
+    internal static string FormationName(Formation formation, bool grand) =>
+        (grand ? "Grand " : "") + (formation == Formation.TaskGroup ? "Task Group" : formation.ToString());
+
+    internal static IEnumerable<string> Messages(Accepted call, string portrait, IReadOnlyDictionary<int, Crab> live, string notice)
     {
-        var first = Math.Min(count, CrabGame.FirstMessageLimit);
+        var count = call.Dispatch.Score.Count;
         var answer = count == 1 ? "1 crab has" : $"{count} crabs have";
-        yield return $"{Call} {answer} answered:\n{Crabs(first)}";
 
-        var remaining = count - first;
+        var detail = call.Deployment switch
+        {
+            RankedCrab inspection => $"Service Inspection · {Identity(inspection, live)}",
+            Voyage voyage => $"{FormationName(voyage.Formation, voyage.IsGrand)} · In command: {Identity(voyage.Commander, live)}",
+        };
 
-        if (remaining == 0)
+        var first = string.IsNullOrEmpty(portrait) ? "🦀" : portrait;
+
+        yield return $"<@{call.Dispatch.SummonerId}> {Call} {answer} answered:\n{first}{Crabs(Math.Min(count, val2: 67) - 1)}\n"
+            + $"{detail} · {call.Dispatch.Score.Cp} CP{notice}";
+
+        var remaining = count - 67;
+
+        if (remaining <= 0)
             yield break;
 
-        var noun = remaining == 1 ? "crab" : "crabs";
-        var odds = remaining == 1 ? "an additional crab" : "additional crabs";
-        const int perMessage = 900; // Two UTF-16 code units per crab, plus room for the text.
+        var reveal = remaining == 1 ? "there's one more crab" : "there are yet more crabs";
 
-        yield return $"Hold on... there's... there's yet more {noun}:\n{Crabs(Math.Min(remaining, perMessage))}\n"
-            + $"The probability of receiving {odds} was 1 in {CrabGame.Odds}.";
+        yield return $"Hold on... there's... {reveal}:\n{Crabs(Math.Min(remaining, val2: 900))}\n"
+            + "The chance of calling more than 67 crabs was 1 in 420.";
 
-        for (remaining -= perMessage; remaining > 0; remaining -= perMessage)
-            yield return Crabs(Math.Min(remaining, perMessage));
+        for (remaining -= 900; remaining > 0; remaining -= 900)
+            yield return Crabs(Math.Min(remaining, val2: 900));
     }
 
-    internal static string Leaderboard(CrabGame.Standing[] rows)
+    internal static string Best(Accepted result)
     {
-        if (rows.Length == 0)
-            return Heading + "\nNo crabs have answered yet.";
+        if (!result.PreviousBest.TryGet(out CrabScore? previous))
+            return string.Empty;
 
-        StringBuilder text = new StringBuilder(Heading);
+        CrabScore score = result.Dispatch.Score;
 
-        for (var i = 0; i < Math.Min(rows.Length, CrabGame.Places); i++)
+        var bySeniority = previous.Count == score.Count
+            && previous.Cp == score.Cp
+            && previous.PositionSum.HasValue
+            && score.PositionSum.Value < previous.PositionSum.Value;
+
+        var explanation = bySeniority
+            ? $" The lower position sum wins on seniority ({score.PositionSum.Value} against {previous.PositionSum.Value})."
+            : $" Previously {previous.Count} at {previous.Cp} CP.";
+
+        var noun = score.Count == 1 ? "crab" : "crabs";
+        return $"New personal best for <@{result.Dispatch.SummonerId}>! {score.Count} {noun} at {score.Cp} CP.{explanation}";
+    }
+
+    internal static string HonourText(
+        Honour honour,
+        Voyage voyage,
+        ulong summoner,
+        IReadOnlyDictionary<int, Crab> live,
+        Func<string, string> icon)
+    {
+        if (honour is Honour.Succession change)
         {
-            CrabGame.Standing row = rows[i];
+            Accession term = voyage.Accession.Value;
+            var portrait = icon(CrabRank.ForGrade(10).PortraitKey);
+            var verb = change.IsRestoration ? "returns to" : "assumes";
 
-            var tied = (i > 0 && rows[i - 1].Best == row.Best)
-                || (i + 1 < rows.Length && rows[i + 1].Best == row.Best);
-
-            var fraction = tied ? $".{(int)(row.Roll * 100):D2}" : "";
-            var noun = row.Best == 1 && !tied ? "crab" : "crabs";
-            text.Append(CultureInfo.InvariantCulture, $"\n{i + 1}. <@{row.UserId}> — {row.Best}{fraction} {noun}");
+            return $"{portrait} **A change of supreme command**\n{Identity(change.Incoming, live)} {verb} the office of Admiral of the Fleet "
+                + $"for term № {term.HolderTermNumber}. {Identity(change.Outgoing, live)} stands relieved after {Duration(term.OutgoingDuration)}. "
+                + $"Summoned by <@{summoner}>.{Attribution(change.Incoming.Crab, live)}";
         }
 
-        return text.ToString();
+        Promotion promotion = (Promotion)honour.Value;
+        Crab crab = promotion.After.Crab;
+        CrabRank attained = promotion.After.Rank;
+
+        var citation = attained.Grade switch
+        {
+            3 => "An extra stripe has been authorised.",
+            4 => "The wardroom will make room.",
+            5 => "A ship and the associated paperwork await.",
+            6 => "A broad pennant is to be broken forth.",
+            7 => "The flag has been raised. Salutes may commence.",
+            8 => "The Admiralty has convened in full dress to record the occasion.",
+            _ => "By order of the Admiralty, all ships will dress overall. The minutes will reflect unanimous astonishment.",
+        };
+
+        return $"{icon(attained.PortraitKey)} **{attained.Title}** · {Identity(promotion.Before, live)} is promoted to {attained.Title}. "
+            + $"{citation}\n{crab.Expeditions} expeditions · {crab.Commands} commands · {crab.Inspections} inspections."
+            + Attribution(crab, live);
     }
+
+    internal static IEnumerable<string> Lines(IEnumerable<string> lines)
+    {
+        StringBuilder message = new StringBuilder();
+
+        foreach (var line in lines)
+        {
+            if (message.Length + line.Length + 1 > 2000)
+            {
+                yield return message.ToString();
+
+                message.Clear();
+            }
+
+            if (message.Length > 0)
+                message.Append('\n');
+
+            message.Append(line);
+        }
+
+        if (message.Length > 0)
+            yield return message.ToString();
+    }
+
+    internal static string Duration(TimeSpan time) => $"{(long)time.TotalDays}d {time.Hours}h {time.Minutes}m {time.Seconds}s";
+
+    private static string Attribution(Crab officer, IReadOnlyDictionary<int, Crab> live) =>
+        Current(officer, live) && officer.NamedBy.TryGet(out var namer) ? $" Named by <@{namer}>." : string.Empty;
 
     private static string Crabs(int count) => string.Concat(Enumerable.Repeat("🦀", count));
 }

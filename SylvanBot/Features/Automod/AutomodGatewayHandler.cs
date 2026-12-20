@@ -18,7 +18,7 @@ public sealed class AutomodGatewayHandler(
     ILogger logger) : IDiscordGatewayHandler, IDisposable
 {
     private readonly ILogger _logger = logger.ForContext<AutomodGatewayHandler>();
-    private readonly SemaphoreSlim _muteGate = new SemaphoreSlim(1, 1);
+    private readonly SemaphoreSlim _muteGate = new SemaphoreSlim(initialCount: 1, maxCount: 1);
 
     private bool _subscribed;
 
@@ -90,10 +90,10 @@ public sealed class AutomodGatewayHandler(
         try
         {
             IGuildUser? member = client.GetGuild(guildId)?.GetUser(message.Author.Id)
-                                 ?? (IGuildUser?)await client.Rest.GetGuildUserAsync(
-                                     guildId,
-                                     message.Author.Id,
-                                     new RequestOptions { CancelToken = ct });
+                ?? (IGuildUser?)await client.Rest.GetGuildUserAsync(
+                    guildId,
+                    message.Author.Id,
+                    new RequestOptions { CancelToken = ct });
 
             if (member?.RoleIds != null)
                 return new Optional<bool>(configuration.ExemptRoleIds.Overlaps(member.RoleIds));
@@ -164,7 +164,7 @@ public sealed class AutomodGatewayHandler(
             foreach (var ruleId in result.TimedOutRuleIds)
                 _logger.Warning("Automod regex timed out for guild {GuildId}, message {MessageId}, rule {RuleId}", guildId, message.Id, ruleId);
 
-            if (result.Match is not { HasValue: true, Value: (var rule, var reason) })
+            if (result.Match is not { HasValue: true, Value: var (rule, reason) })
                 return;
 
             if (rule.Action is not (Delete or Mute or Ban))
@@ -191,7 +191,7 @@ public sealed class AutomodGatewayHandler(
 
                     break;
                 case Mute:
-                    await MuteAsync(message, guildId, rule, reason, ct);
+                    await MuteAsync(guildId, message.Author.Id, message.Id, rule, reason, ct);
 
                     break;
                 case Delete:
@@ -250,7 +250,21 @@ public sealed class AutomodGatewayHandler(
         }
     }
 
-    private async Task MuteAsync(SocketMessage message, ulong guildId, AutomodRule rule, string reason, CancellationToken ct)
+    /// <summary>Applies a rule timeout once, preserving an existing expiry that already covers the request.</summary>
+    /// <param name="guildId">Guild whose rules matched.</param>
+    /// <param name="userId">Member subject to enforcement.</param>
+    /// <param name="messageId">Source message for diagnostics, absent for a naming submission.</param>
+    /// <param name="rule">Winning Mute rule including its duration.</param>
+    /// <param name="reason">Audit reason, with no submitted text for naming interactions.</param>
+    /// <param name="ct">Cancels the operation during shutdown.</param>
+    /// <returns>Outcome used to decide whether a naming incident needs staff review.</returns>
+    public async Task<AutomodOutcome> MuteAsync(
+        ulong guildId,
+        ulong userId,
+        ulong? messageId,
+        AutomodRule rule,
+        string reason,
+        CancellationToken ct)
     {
         await _muteGate.WaitAsync(ct);
 
@@ -259,78 +273,55 @@ public sealed class AutomodGatewayHandler(
             Optional<long> duration = rule.DurationSeconds is { } seconds ? new Optional<long>(seconds) : default;
             DateTimeOffset requestedExpiry = AutomodDuration.MuteExpiry(duration, DateTimeOffset.UtcNow);
             RequestOptions request = new RequestOptions { CancelToken = ct, RetryMode = RetryMode.AlwaysFail, AuditLogReason = reason };
-            RestGuildUser? member = await client.Rest.GetGuildUserAsync(guildId, message.Author.Id, request);
+            RestGuildUser? member = await client.Rest.GetGuildUserAsync(guildId, userId, request);
 
             if (member is null)
             {
-                _logger.Warning(
-                    "Automod timeout refused for guild {GuildId}, message {MessageId}, rule {RuleId}: member unavailable",
-                    guildId,
-                    message.Id,
-                    rule.Id);
-
-                return;
+                _logger.Warning("Automod timeout member unavailable {GuildId} {UserId} {RuleId}", guildId, userId, rule.Id);
+                return AutomodOutcome.Skipped;
             }
 
-            Optional<DateTimeOffset> existingExpiry = member.TimedOutUntil is { } until
-                ? new Optional<DateTimeOffset>(until)
-                : default;
+            Optional<DateTimeOffset> existing = member.TimedOutUntil is { } until ? new Optional<DateTimeOffset>(until) : default;
 
-            if (AutomodDuration.CoversExpiry(existingExpiry, requestedExpiry))
-            {
-                _logger.Information(
-                    "Automod timeout unchanged for guild {GuildId}, message {MessageId}, rule {RuleId}: existing expiry covers requested expiry",
-                    guildId,
-                    message.Id,
-                    rule.Id);
-
-                return;
-            }
+            if (AutomodDuration.CoversExpiry(existing, requestedExpiry))
+                return AutomodOutcome.Covered;
 
             if (!runtime.IsEnabled(guildId))
-                return;
+                return AutomodOutcome.Skipped;
 
-            await member.ModifyAsync(properties => properties.TimedOutUntil = requestedExpiry, request);
+            try
+            {
+                await member.ModifyAsync(properties => properties.TimedOutUntil = requestedExpiry, request);
+            }
+            catch (HttpException ex) when ((int)ex.HttpCode is >= 400 and < 500)
+            {
+                _logger.Warning("Automod timeout rejected {GuildId} {UserId} {RuleId} {Code}", guildId, userId, rule.Id, ex.DiscordCode);
+                return AutomodOutcome.Failed;
+            }
+            catch (Exception ex)
+            {
+                _logger.Warning("Automod timeout uncertain {GuildId} {UserId} {RuleId} ({FailureType})", guildId, userId, rule.Id, ex.GetType().Name);
+                return AutomodOutcome.Uncertain;
+            }
 
             _logger.Information(
                 "Automod timed out user {UserId} in guild {GuildId} until {Expiry} for rule {RuleId}, message {MessageId}",
-                message.Author.Id,
+                userId,
                 guildId,
                 requestedExpiry,
                 rule.Id,
-                message.Id);
-        }
-        catch (ArgumentOutOfRangeException)
-        {
-            _logger.Warning(
-                "Automod timeout refused for guild {GuildId}, message {MessageId}, rule {RuleId}: invalid stored duration {DurationSeconds}",
-                guildId,
-                message.Id,
-                rule.Id,
-                rule.DurationSeconds);
+                messageId);
+
+            return AutomodOutcome.Applied;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             throw;
         }
-        catch (HttpException ex)
-        {
-            _logger.Warning(
-                "Automod timeout failed for guild {GuildId}, message {MessageId}, rule {RuleId}: HTTP {HttpCode}, Discord {DiscordCode}",
-                guildId,
-                message.Id,
-                rule.Id,
-                ex.HttpCode,
-                ex.DiscordCode);
-        }
         catch (Exception ex)
         {
-            _logger.Warning(
-                "Automod timeout failed for guild {GuildId}, message {MessageId}, rule {RuleId}: {ExceptionType}",
-                guildId,
-                message.Id,
-                rule.Id,
-                ex.GetType().Name);
+            _logger.Warning("Automod timeout failed {GuildId} {UserId} {RuleId} ({FailureType})", guildId, userId, rule.Id, ex.GetType().Name);
+            return AutomodOutcome.Failed;
         }
         finally
         {

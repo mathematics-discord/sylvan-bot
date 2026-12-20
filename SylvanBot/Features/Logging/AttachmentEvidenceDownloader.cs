@@ -27,9 +27,9 @@ internal static class AttachmentEvidenceDownloader
         try
         {
             using HttpResponseMessage response = await httpClient.GetAsync(
-                requestUri: url,
-                completionOption: HttpCompletionOption.ResponseHeadersRead,
-                cancellationToken: ct
+                url,
+                HttpCompletionOption.ResponseHeadersRead,
+                ct
             );
 
             if (!response.IsSuccessStatusCode)
@@ -42,7 +42,7 @@ internal static class AttachmentEvidenceDownloader
 
             await using Stream stream = await response.Content.ReadAsStreamAsync(ct);
 
-            return await ReadLimitedAsync(stream: stream, maxBytes: maxBytes, ct: ct);
+            return await ReadLimitedAsync(stream, maxBytes, ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -50,7 +50,7 @@ internal static class AttachmentEvidenceDownloader
         }
         catch (Exception ex)
         {
-            logger.Debug("Failed to download moderation logging attachment evidence: {ExceptionType}", propertyValue: ex.GetType().Name);
+            logger.Debug("Failed to download moderation logging attachment evidence: {ExceptionType}", ex.GetType().Name);
 
             return default;
         }
@@ -73,20 +73,20 @@ internal static class AttachmentEvidenceDownloader
 
         var bufferedByteLimit = maxBytes == long.MaxValue ? long.MaxValue : maxBytes + 1;
         var bytesRemaining = bufferedByteLimit;
-        var readBufferBytes = (int)Math.Min(val1: maxReadBufferBytes, Math.Max(val1: 1, val2: bytesRemaining));
+        var readBufferBytes = (int)Math.Min(maxReadBufferBytes, Math.Max(val1: 1, bytesRemaining));
         var readBuffer = new byte[readBufferBytes];
 
         await using MemoryStream buffer = new MemoryStream(readBufferBytes);
 
         while (bytesRemaining > 0)
         {
-            var bytesToRead = (int)Math.Min(val1: readBuffer.Length, val2: bytesRemaining);
-            var bytesRead = await stream.ReadAsync(readBuffer.AsMemory(start: 0, length: bytesToRead), cancellationToken: ct);
+            var bytesToRead = (int)Math.Min(readBuffer.Length, bytesRemaining);
+            var bytesRead = await stream.ReadAsync(readBuffer.AsMemory(start: 0, bytesToRead), ct);
 
             if (bytesRead == 0)
                 return new Optional<byte[]>(buffer.ToArray());
 
-            await buffer.WriteAsync(readBuffer.AsMemory(start: 0, length: bytesRead), cancellationToken: ct);
+            await buffer.WriteAsync(readBuffer.AsMemory(start: 0, bytesRead), ct);
 
             bytesRemaining -= bytesRead;
         }

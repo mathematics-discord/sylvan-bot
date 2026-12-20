@@ -12,7 +12,7 @@ public sealed class WorkingHoursWorker(DiscordSocketClient client, WorkingHoursR
 
                     try
                     {
-                        await coordinator.ReconcileAsync(guildId: guild.Id, ct: ct);
+                        await coordinator.ReconcileAsync(guild.Id, ct);
                     }
                     catch (OperationCanceledException) when (ct.IsCancellationRequested)
                     {
@@ -20,11 +20,11 @@ public sealed class WorkingHoursWorker(DiscordSocketClient client, WorkingHoursR
                     }
                     catch (Exception ex)
                     {
-                        logger.Error(exception: ex, "Working Hours pass failed for guild {GuildId}", propertyValue: guild.Id);
+                        logger.Error(ex, "Working Hours pass failed for guild {GuildId}", guild.Id);
                     }
 
 
-                await Task.Delay(TimeSpan.FromSeconds(5), cancellationToken: ct);
+                await Task.Delay(TimeSpan.FromSeconds(5), ct);
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)

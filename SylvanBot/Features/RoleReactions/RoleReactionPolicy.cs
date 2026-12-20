@@ -17,7 +17,7 @@ internal static class RoleReactionPolicy
 
     public static DotNext.Optional<string> ValidateRole(SocketGuild guild, SocketRole role)
     {
-        DotNext.Optional<string> manageableError = ValidateManageableRole(guild: guild, role: role);
+        DotNext.Optional<string> manageableError = ValidateManageableRole(guild, role);
 
         if (manageableError is { HasValue: true })
             return manageableError;

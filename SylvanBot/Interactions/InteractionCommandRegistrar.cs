@@ -1,11 +1,19 @@
-﻿using SylvanBot.Features.Hello;
+﻿using SylvanBot.Features.Crabs;
+using SylvanBot.Features.Hello;
 
 namespace SylvanBot.Interactions;
 
+/// <summary>Discovers interaction modules and refreshes application artwork after guild registration.</summary>
+/// <param name="discordClient">Supplies the connected guilds.</param>
+/// <param name="interactionService">Loads and registers application commands.</param>
+/// <param name="services">Resolves module dependencies.</param>
+/// <param name="icons">Refreshes Navy artwork independently of registration success.</param>
+/// <param name="logger">Reports command metadata and registration failures.</param>
 public sealed class InteractionCommandRegistrar(
     DiscordSocketClient discordClient,
     InteractionService interactionService,
     IServiceProvider services,
+    CrabIcons icons,
     ILogger logger
 )
 {
@@ -13,29 +21,40 @@ public sealed class InteractionCommandRegistrar(
 
     public async Task LoadModulesAsync()
     {
-        await interactionService.AddModulesAsync(assembly: typeof(HelloModule).Assembly, services: services);
-        _logger.Information("Registered {InteractionModuleCount} interaction modules", propertyValue: interactionService.Modules.Count);
+        await interactionService.AddModulesAsync(typeof(HelloModule).Assembly, services);
+        _logger.Information("Registered {InteractionModuleCount} interaction modules", interactionService.Modules.Count);
         LogRegisteredInteractionCommands();
     }
 
+    /// <summary>Registers commands for connected guilds, then refreshes shared Navy artwork once.</summary>
     public async Task RegisterCommandsAsync()
     {
-        _logger.Information("Registering application commands in {GuildCount} guilds", propertyValue: discordClient.Guilds.Count);
+        _logger.Information("Registering application commands in {GuildCount} guilds", discordClient.Guilds.Count);
 
         foreach (SocketGuild guild in discordClient.Guilds)
-            await RegisterCommandsToGuildAsync(guild);
+            await RegisterGuildAsync(guild);
+
+        await icons.RefreshAsync();
     }
 
+    /// <summary>Registers commands for a newly joined guild and refreshes Navy artwork.</summary>
+    /// <param name="guild">Guild receiving the current command set.</param>
     public async Task RegisterCommandsToGuildAsync(SocketGuild guild)
+    {
+        await RegisterGuildAsync(guild);
+        await icons.RefreshAsync();
+    }
+
+    private async Task RegisterGuildAsync(SocketGuild guild)
     {
         try
         {
-            await interactionService.RegisterCommandsToGuildAsync(guildId: guild.Id, deleteMissing: true);
-            _logger.Information("Application commands registered to guild {GuildId}", propertyValue: guild.Id);
+            await interactionService.RegisterCommandsToGuildAsync(guild.Id, deleteMissing: true);
+            _logger.Information("Application commands registered to guild {GuildId}", guild.Id);
         }
         catch (Exception ex)
         {
-            _logger.Error(exception: ex, "Failed to register application commands to guild {GuildId}", propertyValue: guild.Id);
+            _logger.Error(ex, "Failed to register application commands to guild {GuildId}", guild.Id);
         }
     }
 
@@ -61,26 +80,26 @@ public sealed class InteractionCommandRegistrar(
                     .Select(command =>
                         DescribeCommand(
                             "Slash",
-                            module: module,
-                            command: command,
-                            slashGroup: module.SlashGroupName,
+                            module,
+                            command,
+                            module.SlashGroupName,
                             wildcards: null,
                             modalType: null)));
 
             commands.AddRange(
                 module.ContextCommands
                     .Select(command =>
-                        DescribeCommand("Context", module: module, command: command, slashGroup: null, wildcards: null, modalType: null)));
+                        DescribeCommand("Context", module, command, slashGroup: null, wildcards: null, modalType: null)));
 
             commands.AddRange(
                 module.ComponentCommands
                     .Select(command =>
                         DescribeCommand(
                             "Component",
-                            module: module,
-                            command: command,
+                            module,
+                            command,
                             slashGroup: null,
-                            wildcards: command.SupportsWildCards,
+                            command.SupportsWildCards,
                             modalType: null)));
 
             commands.AddRange(
@@ -88,11 +107,11 @@ public sealed class InteractionCommandRegistrar(
                     .Select(command =>
                         DescribeCommand(
                             "Modal",
-                            module: module,
-                            command: command,
+                            module,
+                            command,
                             slashGroup: null,
-                            wildcards: command.SupportsWildCards,
-                            modalType: command.Modal.Type.FullName)));
+                            command.SupportsWildCards,
+                            command.Modal.Type.FullName)));
         }
 
         return commands;
@@ -146,7 +165,7 @@ public sealed class InteractionCommandRegistrar(
 
         _logger.Information(
             "Registered interaction command details. Modules={@InteractionModules} Commands={@InteractionCommands}",
-            propertyValue0: moduleDetails,
-            propertyValue1: commandDetails);
+            moduleDetails,
+            commandDetails);
     }
 }

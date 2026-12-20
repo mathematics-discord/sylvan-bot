@@ -46,7 +46,7 @@ internal static class AutomodRuleList
         if (pages.Count == 0)
             pages.Add("No automod rules in this guild.");
 
-        var index = Math.Clamp(requestedPage, 0, pages.Count - 1);
+        var index = Math.Clamp(requestedPage, min: 0, pages.Count - 1);
         var text = string.Create(CultureInfo.InvariantCulture, $"{Heading}Page {index + 1} of {pages.Count}\n\n{pages[index]}");
         return (text, index, pages.Count);
     }

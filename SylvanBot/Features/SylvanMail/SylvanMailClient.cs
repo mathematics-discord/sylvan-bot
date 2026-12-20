@@ -111,7 +111,7 @@ public sealed class SylvanMailClient : IDisposable
 
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        if (Interlocked.Exchange(ref _disposed, value: 1) != 0)
             return;
 
         _started = false;

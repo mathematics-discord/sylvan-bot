@@ -23,7 +23,7 @@ public sealed class SylvanMailDraftWorkflow(
 
         try
         {
-            SylvanMailConversation? conversation = await ActiveConversationAsync(db: db, threadId: threadId, ct: ct);
+            SylvanMailConversation? conversation = await ActiveConversationAsync(db, threadId, ct);
 
             if (conversation is null)
                 return;
@@ -33,11 +33,11 @@ public sealed class SylvanMailDraftWorkflow(
             try
             {
                 observed = await drafts.ReadDraftAsync(
-                    threadId: threadId,
-                    messageId: messageId,
-                    authorId: authorId,
-                    action: action,
-                    ct: ct);
+                    threadId,
+                    messageId,
+                    authorId,
+                    action,
+                    ct);
             }
             finally
             {
@@ -53,17 +53,15 @@ public sealed class SylvanMailDraftWorkflow(
             if (action == Cancel)
             {
                 var recorded = await db.SylvanMailOperations
-                    .AnyAsync(item => item.SourceMessageId == messageId, cancellationToken: ct);
+                    .AnyAsync(item => item.SourceMessageId == messageId, ct);
 
                 if (recorded)
                     throw new BotCommandException("Cannot cancel: delivery already been attempted. Check what arrived before sending another.");
 
-                await drafts.ClearReactionsAsync(threadId: threadId, messageId: messageId, ct: ct);
+                await drafts.ClearReactionsAsync(threadId, messageId, ct);
             }
             else
-            {
-                await ProcessDraftAsync(db: db, message: message, action: action, ct: ct);
-            }
+                await ProcessDraftAsync(db, message, action, ct);
         }
         catch (Exception exception) when (observed is { HasValue: true, Value: var message })
         {
@@ -81,15 +79,15 @@ public sealed class SylvanMailDraftWorkflow(
                     detail = exception.Message;
 
                 await discord.ReportAsync(
-                    source: message,
+                    message,
                     new Optional<ulong>(threadId),
                     receiptId: default,
-                    detail: detail,
-                    ct: noticeTimeout.Token);
+                    detail,
+                    noticeTimeout.Token);
             }
 
             if (action != Cancel)
-                await drafts.SetDraftReadyAsync(threadId: threadId, messageId: messageId, ready: false, ct: noticeTimeout.Token);
+                await drafts.SetDraftReadyAsync(threadId, messageId, ready: false, noticeTimeout.Token);
 
             if (exception is not BotCommandException)
                 throw;
@@ -102,32 +100,28 @@ public sealed class SylvanMailDraftWorkflow(
             throw new ArgumentOutOfRangeException(nameof(action));
 
         await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
-        SylvanMailConversation? conversation = await ActiveConversationAsync(db: db, threadId: threadId, ct: ct);
+        SylvanMailConversation? conversation = await ActiveConversationAsync(db, threadId, ct);
 
         if (conversation is null)
             return;
 
         Optional<SylvanMailMessage> observed = await drafts.ReadDraftAsync(
-            threadId: threadId,
-            messageId: messageId,
-            authorId: authorId,
-            action: action,
-            ct: ct);
+            threadId,
+            messageId,
+            authorId,
+            action,
+            ct);
 
         if (observed is { HasValue: true, Value: var message })
             if (action == Cancel)
-            {
                 await discord.ReportAsync(
-                    source: message,
+                    message,
                     new Optional<ulong>(threadId),
                     receiptId: default,
                     "Not cancelled: ModMail is temporarily busy. Remove and re-add your cancel reaction to try again.",
-                    ct: ct);
-            }
+                    ct);
             else
-            {
-                await relay.RefuseBusyAsync(message: message, ct: ct);
-            }
+                await relay.RefuseBusyAsync(message, ct);
     }
 
     private static Task<SylvanMailConversation?> ActiveConversationAsync(BotDbContext db, ulong threadId, CancellationToken ct) =>
@@ -138,7 +132,7 @@ public sealed class SylvanMailDraftWorkflow(
     private async Task ProcessDraftAsync(BotDbContext db, SylvanMailMessage message, SylvanMailDraftAction action, CancellationToken ct)
     {
         var recorded = await db.SylvanMailOperations
-            .AnyAsync(item => item.SourceMessageId == message.SourceMessageId, cancellationToken: ct);
+            .AnyAsync(item => item.SourceMessageId == message.SourceMessageId, ct);
 
         if (!recorded)
         {

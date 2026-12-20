@@ -18,7 +18,7 @@ internal static class SylvanMailRequests
         {
             throw new BotCommandException(
                 $"Discord refused the operation (HTTP {(int)exception.HttpCode}); no automatic retry.",
-                innerException: exception);
+                exception);
         }
     }
 
@@ -30,7 +30,7 @@ internal static class SylvanMailRequests
     {
         RequestOptions options = Options(ct);
         options.RetryMode = retryMode;
-        RestChannel channel = await client.Rest.GetChannelAsync(id: channelId, options);
+        RestChannel channel = await client.Rest.GetChannelAsync(channelId, options);
 
         return channel as IMessageChannel ?? throw new BotCommandException("The delivery channel is inaccessible.");
     }
@@ -38,7 +38,7 @@ internal static class SylvanMailRequests
     public static void LogFailure(ILogger logger, string stage, ulong sourceId, Exception exception) =>
         logger.Warning(
             "ModMail {Stage} failed for source {SourceId}: {ExceptionType}",
-            propertyValue0: stage,
-            propertyValue1: sourceId,
-            propertyValue2: exception.GetType().Name);
+            stage,
+            sourceId,
+            exception.GetType().Name);
 }

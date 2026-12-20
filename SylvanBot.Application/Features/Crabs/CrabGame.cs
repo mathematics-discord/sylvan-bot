@@ -1,65 +1,92 @@
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using SylvanBot.Application.Infrastructure.Data;
 
 namespace SylvanBot.Application.Features.Crabs;
 
-public sealed class CrabGame(IDbContextFactory<BotDbContext> contexts, TimeProvider clock)
+/// <summary>Serialises game writes and publication checkpoints on a single shared semaphore.</summary>
+/// <param name="contexts">Creates a fresh context for each operation and independent commit check.</param>
+/// <param name="clock">Dates calls, name changes, and closed days.</param>
+/// <param name="draws">Source of crew and precedence draws, defaulting to the shared generator.</param>
+public sealed partial class CrabGame(IDbContextFactory<BotDbContext> contexts, TimeProvider clock, Random? draws = null)
 {
-    public const int FirstMessageLimit = 67;
-    public const int Odds = 420;
-    public const int Places = 20;
+    private static readonly TimeSpan VerificationTimeout = TimeSpan.FromSeconds(5);
+    private readonly SemaphoreSlim _writer = new SemaphoreSlim(initialCount: 1, maxCount: 1);
+    private readonly Random _draws = draws ?? Random.Shared;
 
-    // Each crab independently summons the next. Surviving 67 times has probability 1/420.
-    private static readonly double ContinueProbability = Math.Pow(Odds, -1.0 / FirstMessageLimit);
-    private readonly SemaphoreSlim _calls = new SemaphoreSlim(1, 1);
-
-    public async Task<CrabCall> CallAsync(ulong guildId, ulong userId, CancellationToken ct)
+    /// <summary>Saves distinct destinations and commissions the Navy on first use. Board delivery follows in the worker.</summary>
+    /// <param name="guildId">The guild that owns the Navy.</param>
+    /// <param name="gameplayChannelId">Text channel for calls.</param>
+    /// <param name="boardChannelId">Text channel for the ordered boards and Gazette.</param>
+    /// <param name="ct">Cancels the operation during shutdown.</param>
+    /// <returns>Configured after the save, or SameChannel without changing either destination.</returns>
+    public async Task<CrabSetup> ConfigureAsync(ulong guildId, ulong gameplayChannelId, ulong boardChannelId, CancellationToken ct)
     {
-        await _calls.WaitAsync(ct);
+        ArgumentOutOfRangeException.ThrowIfZero(guildId);
+        ArgumentOutOfRangeException.ThrowIfZero(gameplayChannelId);
+        ArgumentOutOfRangeException.ThrowIfZero(boardChannelId);
+
+        if (gameplayChannelId == boardChannelId)
+            return CrabSetup.SameChannel;
+
+        await _writer.WaitAsync(ct);
 
         try
         {
             await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
-            CrabPlayer? player = await db.CrabPlayers.FindAsync([guildId, userId], ct);
+            CrabSettings? settings = await db.CrabSettings.FindAsync([guildId], ct);
 
-            if (player is null)
+            if (settings is null)
             {
-                player = new CrabPlayer { GuildId = guildId, UserId = userId };
-                db.CrabPlayers.Add(player);
+                settings = new CrabSettings { GuildId = guildId };
+                db.CrabSettings.Add(settings);
             }
 
-            var count = 1;
+            if (settings.CommissionedAtUtc is null)
+            {
+                (Navy navy, _) = await CommissionAsync(db, settings, NowUtc(), ct);
+                db.Crabs.AddRange(navy.Personnel.ToArray());
+            }
 
-            while (Random.Shared.NextDouble() < ContinueProbability)
-                count++;
-
-            CrabCall call = player.Record(count, clock.GetUtcNow());
-
-            if (call is int)
-                await db.SaveChangesAsync(ct);
-
-            return call;
+            settings.GameplayChannelId = gameplayChannelId;
+            settings.BoardChannelId = boardChannelId;
+            await db.SaveChangesAsync(ct);
+            Refresh(guildId, RefreshScope.Configuration);
+            return CrabSetup.Configured;
         }
         finally
         {
-            _calls.Release();
+            _writer.Release();
         }
     }
 
-    public async Task<Standing[]> LeaderboardAsync(ulong guildId, CancellationToken ct)
+    // Cancellation before SaveChanges is checked separately. Once the write starts, a lost
+    // connection or cancelled read of COMMIT can leave us without an acknowledgement.
+    private static bool MayHaveCommitted(Exception error)
     {
-        await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
+        var interrupted = false;
 
-        // Randomise before the cutoff. One extra row reveals a tie for last place.
-        return await db.CrabPlayers
-            .Where(player => player.GuildId == guildId)
-            .Select(player => new { player.UserId, player.PersonalBest, Roll = EF.Functions.Random() })
-            .OrderByDescending(row => row.PersonalBest)
-            .ThenByDescending(row => row.Roll)
-            .Take(Places + 1)
-            .Select(row => new Standing(row.UserId, row.PersonalBest, row.Roll))
-            .ToArrayAsync(ct);
+        for (Exception? cause = error; cause is not null; cause = cause.InnerException)
+        {
+            // A server rejection is definitive even if a provider wraps it as a timeout or cancellation.
+            if (cause is PostgresException or DbUpdateConcurrencyException)
+                return false;
+
+            if (cause is TimeoutException
+                or IOException
+                or System.Net.Sockets.SocketException
+                or OperationCanceledException
+                or NpgsqlException { IsTransient: true, InnerException: null })
+                interrupted = true;
+        }
+
+        return interrupted;
     }
 
-    public sealed record Standing(ulong UserId, int Best, double Roll);
+    // PostgreSQL timestamps have microsecond precision. Use the same instant for dispatch, history, and recovery.
+    private DateTimeOffset NowUtc()
+    {
+        DateTimeOffset now = clock.GetUtcNow();
+        return now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMicrosecond));
+    }
 }

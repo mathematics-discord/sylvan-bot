@@ -1,6 +1,6 @@
 ---
 title: /crab2 and /crab
-description: Call the Navy, name an officer, and look up private service records.
+description: Call the Navy, name an officer, read the boards and Gazette, and look up private service records.
 ---
 
 import RoleMention from '../../../components/RoleMention.astro';
@@ -32,6 +32,30 @@ A larger call beats a smaller one for your personal best. Ties go to the
 higher CP, then the lower sum of the officers’ positions, then the earlier
 call.
 
+## The boards and Gazette
+
+The leaderboard channel has three permanent boards, followed by the latest
+issue of **The Admiralty Gazette** once the first issue is due.
+
+- **The Expedition Register** lists the best call from each of the top 50
+  players. The same tie rules apply as for personal bests, with the lower
+  user ID breaking a final tie. Older records keep their count and start
+  with zero CP. Known position sums and times beat missing ones.
+- **Office of the Admiral of the Fleet** shows who holds supreme command,
+  their predecessor, and their service across all terms in office.
+- **The Navy List** shows the 50 most senior officers. Expeditions determine
+  seniority. The incumbent keeps command on a tie.
+
+At **12:00 UTC**, the Gazette reports the previous UTC day, including
+quiet days. It records each change of supreme command and the highest
+other promotion each named officer earned that day. The Admiralty adds
+one observation on supreme command for each day covered. Promotions take
+effect during play. For a busy issue, open the attached text supplement
+for the full register and each day’s editorial.
+
+Coverage starts on the day the Navy is commissioned. If publication is
+interrupted, the next issue can cover several days, in date order.
+
 ## Private records
 
 | Command | What you see |
@@ -46,17 +70,47 @@ call.
 <RoleMention id="1522665207225127034" /> and above can run
 `/mod crab2 service_number:32`. This clears the name and attribution, frees
 the member’s slot, and invalidates earlier offers. A future inspection can
-offer the officer a new name. Sylvan confirms removal privately.
+offer the officer a new name. Sylvan confirms removal privately, then
+updates the boards, the current Gazette, and any supplement. If Sylvan
+loses **Attach Files**, a supplement can still show the old name until
+Sylvan can replace it. A later name cannot
+replace the old one in a Gazette entry. Earlier gameplay messages stay as
+posted. `/crab history` shows each holder’s current name.
 
 ## Choose the channels
 
 <RoleMention id="administrators" /> can run
 `/config crabs2 channel:#crabs leaderboard:#crab-board`. Choose two
-different text channels in this server. Neither can host
-[announcement buttons](../config-announcements/). Sylvan needs **View
-Channel**, **Send Messages**, and **Read Message History** in both, plus
+different text channels in this server. Sylvan needs **View Channel**,
+**Send Messages**, and **Read Message History** in both channels, plus
 **Attach Files** in the leaderboard channel.
 
-Play moves immediately and records carry over. The leaderboard channel
-is reserved. Sylvan leaves existing posts in place and does not update them.
+Play moves immediately and records carry over. Sylvan confirms both channels
+privately and posts the boards in the background. Sylvan retries failed
+updates and removes its previous boards once it has verified the replacements.
+Chat does not move the boards.
+
 Servers with an earlier setup can keep playing in their original channel.
+Run `/config crabs2` to choose a separate board channel and replace the
+old leaderboard.
+
+## If publication stops
+
+Restore any missing permissions. Sylvan can still edit text without
+**Attach Files**. If a supplement is waiting, check that the updated file
+has appeared before treating a name removal as complete.
+
+If a send was interrupted, check the publication warning for the original
+channel, board slot, and attempt number. Keep the original post in place.
+Restore access to that channel and its message history, even if you have
+moved the boards. Check the bot author, heading, issue dates, and any
+supplement. The attempt number identifies the text component in the
+message data.
+
+Sylvan checks older messages in batches and resumes automatically when
+it can verify a unique receipt. If Discord definitively rejected the send,
+Sylvan can retry and include days that have since become due. An empty
+history cannot distinguish a crash before sending from a deleted post.
+Without a verifiable receipt or a definite rejection, or if several posts
+match, leave the attempt pending. Moving the boards or restarting Sylvan
+cannot safely clear it.

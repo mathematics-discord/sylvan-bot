@@ -1,11 +1,19 @@
+using SylvanBot.Application.Features.Crabs;
 using SylvanBot.Application.Features.SylvanMail;
 using SylvanBot.Features.Announcements;
-using SylvanBot.Features.Crabs;
 using SylvanBot.Features.RoleReactions;
 using SylvanBot.Interactions;
 
 namespace SylvanBot.Features.Configuration;
 
+/// <summary>Administrator commands for configuring the invoking guild.</summary>
+/// <param name="workflow">Configures private mail.</param>
+/// <param name="roleReactions">Maintains role reactions.</param>
+/// <param name="announcements">Coordinates announcement subscriptions.</param>
+/// <param name="crabs">Saves Navy destinations under the game writer.</param>
+/// <param name="lifetime">Signals shutdown to outstanding requests.</param>
+/// <param name="ticketCoordinator">Coordinates ticket configuration changes.</param>
+/// <param name="ticketWorker">Schedules ticket maintenance.</param>
 [Group("config", "Administrator-only bot configuration")]
 [CommandContextType(InteractionContextType.Guild)]
 [DefaultMemberPermissions(GuildPermission.Administrator)]
@@ -14,21 +22,41 @@ public sealed partial class ConfigModule(
     SylvanMailConfiguration workflow,
     RoleReactionConfiguration roleReactions,
     AnnouncementRuntime announcements,
-    CrabLeaderboard crabs,
+    CrabGame crabs,
     IHostApplicationLifetime lifetime,
-    SylvanBot.Features.Tickets.TicketCoordinator ticketCoordinator,
-    SylvanBot.Features.Tickets.TicketWorker ticketWorker
+    Tickets.TicketCoordinator ticketCoordinator,
+    Tickets.TicketWorker ticketWorker
 ) : SlashCommandBase
 {
-    [SlashCommand("crabs2", "Set the channel for the crab leaderboard")]
-    public async Task CrabsAsync([ChannelTypes(ChannelType.Text)] ITextChannel channel)
+    /// <summary>Saves distinct local text channels and privately confirms the configuration before background publication.</summary>
+    /// <param name="channel">Gameplay channel for calls.</param>
+    /// <param name="leaderboard">Channel for the boards and Gazette.</param>
+    [SlashCommand("crabs2", "Choose separate gameplay and leaderboard channels for the Navy")]
+    public async Task CrabsAsync(
+        [ChannelTypes(ChannelType.Text)]
+        ITextChannel channel,
+        [ChannelTypes(ChannelType.Text)]
+        ITextChannel leaderboard)
     {
-        if (channel.GuildId != Context.Guild.Id)
-            throw new BotCommandException("Choose a text channel from this server.");
-
         await DeferAsync(ephemeral: true);
-        await crabs.ConfigureAsync(channel, lifetime.ApplicationStopping);
-        await FollowupAsync($"Crab leaderboard configured in <#{channel.Id}>.", ephemeral: true);
+
+        if (!IsLocalTextChannel(channel) || !IsLocalTextChannel(leaderboard))
+            throw new BotCommandException("Choose two text channels in this server.");
+
+        CrabSetup result = await crabs.ConfigureAsync(Context.Guild.Id, channel.Id, leaderboard.Id, lifetime.ApplicationStopping);
+
+        var reply = result == CrabSetup.Configured
+            ? $"Saved <#{channel.Id}> for play and <#{leaderboard.Id}> for the boards. Publication is scheduled."
+            : "Choose separate gameplay and leaderboard channels.";
+
+        await ModifyOriginalResponseAsync(message =>
+        {
+            message.Content = reply;
+            message.AllowedMentions = AllowedMentions.None;
+        });
+
+        bool IsLocalTextChannel(ITextChannel destination) =>
+            destination.GuildId == Context.Guild.Id && destination.GetChannelType() == ChannelType.Text;
     }
 
     [SlashCommand("sylvanmail", "Configure the private ModMail forum, notification role and closing delay")]
@@ -38,12 +66,12 @@ public sealed partial class ConfigModule(
         [Summary("role", "The role to ping for new cases and after an inbound gap of three hours")]
         IRole? role = null,
         [Summary("close-after", "Hours to wait after resolving a post")]
-        [Choice("6 hours", 6)]
-        [Choice("12 hours", 12)]
-        [Choice("24 hours", 24)]
-        [Choice("36 hours", 36)]
-        [Choice("48 hours", 48)]
-        [Choice("72 hours", 72)]
+        [Choice("6 hours", value: 6)]
+        [Choice("12 hours", value: 12)]
+        [Choice("24 hours", value: 24)]
+        [Choice("36 hours", value: 36)]
+        [Choice("48 hours", value: 48)]
+        [Choice("72 hours", value: 72)]
         int? closeAfter = null)
     {
         await DeferAsync(ephemeral: true);
@@ -55,15 +83,16 @@ public sealed partial class ConfigModule(
             throw new BotCommandException("Choose a forum and a ping role from this guild. No settings changed.");
 
         (SylvanMailSettings settings, var tagsReady) = await workflow.ConfigureAsync(
-            guildId: Context.Guild.Id,
-            forumId: enable is null ? default : new DotNext.Optional<ulong>(enable.Id),
-            roleId: role is null ? default : new DotNext.Optional<ulong>(role.Id),
-            closeAfterHours: closeAfter is null ? default : new DotNext.Optional<int>(closeAfter.Value),
-            ct: lifetime.ApplicationStopping);
+            Context.Guild.Id,
+            enable is null ? default : new DotNext.Optional<ulong>(enable.Id),
+            role is null ? default : new DotNext.Optional<ulong>(role.Id),
+            closeAfter is null ? default : new DotNext.Optional<int>(closeAfter.Value),
+            lifetime.ApplicationStopping);
 
         await ModifyOriginalResponseAsync(properties =>
         {
-            properties.Content = $"ModMail uses <#{settings.ForumId}> and notifies <@&{settings.RoleId}>. Newly resolved posts close after {settings.CloseAfterHours} hours."
+            properties.Content = $"ModMail uses <#{settings.ForumId}> and notifies <@&{settings.RoleId}>. Newly resolved posts close after {
+                settings.CloseAfterHours} hours."
                 + (tagsReady ? "" : " Sylvan could not set up the status tags and will retry. Check that the forum has room for all three tags.");
 
             properties.AllowedMentions = AllowedMentions.None;
@@ -92,17 +121,17 @@ public sealed partial class ConfigModule(
         var response = (action, roleMention) switch
         {
             (RoleReactionAction.Add, { } targetRole) => await roleReactions.AddAsync(
-                guild: Context.Guild,
-                moderator: administrator,
-                messageLink: messageLink,
-                roleId: targetRole.Id,
-                emoji: emoji,
-                ct: lifetime.ApplicationStopping),
+                Context.Guild,
+                administrator,
+                messageLink,
+                targetRole.Id,
+                emoji,
+                lifetime.ApplicationStopping),
             (RoleReactionAction.Remove, _) => await roleReactions.RemoveAsync(
-                guild: Context.Guild,
-                messageLink: messageLink,
-                emoji: emoji,
-                ct: lifetime.ApplicationStopping),
+                Context.Guild,
+                messageLink,
+                emoji,
+                lifetime.ApplicationStopping),
             _ => throw new BotCommandException("Choose add or remove."),
         };
 

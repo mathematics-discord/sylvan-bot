@@ -30,7 +30,7 @@ public sealed class MessageSnapshotCache(IMessageCachePersistence persistence, T
                 return;
 
             DateTimeOffset now = timeProvider.GetUtcNow();
-            ImmutableArray<CachedMessageSnapshot> snapshots = await persistence.LoadAsync(botId: botId, guildIds: guildIds, now: now, ct: ct);
+            ImmutableArray<CachedMessageSnapshot> snapshots = await persistence.LoadAsync(botId, guildIds, now, ct);
 
             // ReSharper disable once ForeachCanBePartlyConvertedToQueryUsingAnotherGetEnumerator
             // don't
@@ -43,7 +43,7 @@ public sealed class MessageSnapshotCache(IMessageCachePersistence persistence, T
             }
 
             _botId = botId;
-            Volatile.Write(location: ref _ready, value: true);
+            Volatile.Write(ref _ready, value: true);
         }
         finally
         {
@@ -78,7 +78,7 @@ public sealed class MessageSnapshotCache(IMessageCachePersistence persistence, T
                 Attachments = message.Attachments,
             };
 
-            await PersistAsync(snapshot: snapshot, ct: ct);
+            await PersistAsync(snapshot, ct);
         }
         finally
         {
@@ -104,10 +104,10 @@ public sealed class MessageSnapshotCache(IMessageCachePersistence persistence, T
                 return default;
 
             Optional<CachedMessageSnapshot> candidate = before is { HasValue: true, Value: var existing }
-                ? ApplyToExisting(message: message, before: existing)
+                ? ApplyToExisting(message, existing)
                 : TryCreateSnapshot(message);
 
-            if (candidate is not { HasValue: true, Value: var after } || !await PersistAsync(snapshot: after, ct: ct))
+            if (candidate is not { HasValue: true, Value: var after } || !await PersistAsync(after, ct))
                 return default;
 
             return new Optional<MessageEdit>(new MessageEdit { Before = before, After = after });
@@ -132,7 +132,7 @@ public sealed class MessageSnapshotCache(IMessageCachePersistence persistence, T
                 (ulong GuildId, ulong MessageId) key = (guildId, messageId);
                 Optional<CachedMessageSnapshot> snapshot = Read(key);
 
-                if (_deletions.TryGetValue(key: key, out Deletion? deletion) && deletion.State != DeletionState.AwaitingPublication)
+                if (_deletions.TryGetValue(key, out Deletion? deletion) && deletion.State != DeletionState.AwaitingPublication)
                     continue;
 
                 // Freeze even a miss, so a delayed create cannot resurrect a deleted message.
@@ -172,7 +172,7 @@ public sealed class MessageSnapshotCache(IMessageCachePersistence persistence, T
             // Tombstones are published before deletion I/O: ambiguous DB failures cannot duplicate a log in this process.
             foreach (CachedMessageSnapshot snapshot in snapshots)
             {
-                await persistence.DeleteAsync(botId: _botId, guildId: snapshot.GuildId, messageId: snapshot.MessageId, ct: ct);
+                await persistence.DeleteAsync(_botId, snapshot.GuildId, snapshot.MessageId, ct);
 
                 _deletions[(snapshot.GuildId, snapshot.MessageId)] = new Deletion
                 {
@@ -235,7 +235,7 @@ public sealed class MessageSnapshotCache(IMessageCachePersistence persistence, T
                 _deletions.Remove(key);
 
             // Global expiry cleanup also removes expired rows left by retired bot identities.
-            await persistence.DeleteExpiredAsync(now: now, ct: ct);
+            await persistence.DeleteExpiredAsync(now, ct);
 
             ImmutableArray<(ulong GuildId, ulong MessageId)> pendingRemoval = _deletions
                 .Where(pair => pair.Value.State == DeletionState.AwaitingRemoval)
@@ -244,7 +244,7 @@ public sealed class MessageSnapshotCache(IMessageCachePersistence persistence, T
 
             foreach ((ulong GuildId, ulong MessageId) key in pendingRemoval)
             {
-                await persistence.DeleteAsync(botId: _botId, guildId: key.GuildId, messageId: key.MessageId, ct: ct);
+                await persistence.DeleteAsync(_botId, key.GuildId, key.MessageId, ct);
                 _deletions[key] = _deletions[key] with { State = DeletionState.Removed };
             }
         }
@@ -308,7 +308,7 @@ public sealed class MessageSnapshotCache(IMessageCachePersistence persistence, T
     // Called only while the cache gate is held: failed writes never publish an in-memory success.
     private async Task<bool> PersistAsync(CachedMessageSnapshot snapshot, CancellationToken ct)
     {
-        await persistence.SaveAsync(botId: _botId, snapshot: snapshot, ct: ct);
+        await persistence.SaveAsync(_botId, snapshot, ct);
 
         if (snapshot.ExpiresAtUtc <= timeProvider.GetUtcNow())
             return false;
@@ -319,7 +319,7 @@ public sealed class MessageSnapshotCache(IMessageCachePersistence persistence, T
     }
 
     private Optional<CachedMessageSnapshot> Read((ulong GuildId, ulong MessageId) key) =>
-        _messages.TryGetValue(key: key, out CachedMessageSnapshot? snapshot) && snapshot.ExpiresAtUtc > timeProvider.GetUtcNow()
+        _messages.TryGetValue(key, out CachedMessageSnapshot? snapshot) && snapshot.ExpiresAtUtc > timeProvider.GetUtcNow()
             ? new Optional<CachedMessageSnapshot>(snapshot)
             : default;
 

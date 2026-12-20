@@ -20,9 +20,10 @@ public sealed class TicketEditors(TimeProvider clock)
 
             if (_open.TryGetValue((guild, number), out (ulong Owner, ulong Interaction, DateTimeOffset? Expires) current)
                 && current.Owner != owner)
-                throw new BotCommandException(current.Expires is { } expires
-                    ? $"<@{current.Owner}> has this ticket open for editing. It unlocks <t:{expires.ToUnixTimeSeconds()}:R> if they don't save."
-                    : $"<@{current.Owner}> is saving changes to this ticket. Try again in a moment.");
+                throw new BotCommandException(
+                    current.Expires is { } expires
+                        ? $"<@{current.Owner}> has this ticket open for editing. It unlocks <t:{expires.ToUnixTimeSeconds()}:R> if they don't save."
+                        : $"<@{current.Owner}> is saving changes to this ticket. Try again in a moment.");
 
             _open[(guild, number)] = (owner, interaction, now.AddMinutes(15));
         }
@@ -65,10 +66,8 @@ public sealed class TicketEditors(TimeProvider clock)
     private void Release(ulong guild, long number, ulong interaction)
     {
         lock (_open)
-        {
             if (_open.TryGetValue((guild, number), out (ulong Owner, ulong Interaction, DateTimeOffset? Expires) editor)
                 && editor.Interaction == interaction)
                 _open.Remove((guild, number));
-        }
     }
 }

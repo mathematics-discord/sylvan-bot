@@ -45,14 +45,14 @@ public sealed class MessageUpdateGatewayAdapter(ILogger logger)
 
         // Discord's uncompressed JSON transport lets us preserve presence without a second zlib decoder.
         public Task ConnectAsync(string host) => _inner.ConnectAsync(
-            host.Replace("&compress=zlib-stream", newValue: string.Empty, comparisonType: StringComparison.Ordinal));
+            host.Replace("&compress=zlib-stream", string.Empty, StringComparison.Ordinal));
 
         public Task DisconnectAsync(int closeCode = 1000) => _inner.DisconnectAsync(closeCode);
 
         public Task SendAsync(byte[] data, int index, int count, bool isText) =>
-            _inner.SendAsync(data: data, index: index, count: count, isText: isText);
+            _inner.SendAsync(data, index, count, isText);
 
-        public void SetHeader(string key, string value) => _inner.SetHeader(key: key, value: value);
+        public void SetHeader(string key, string value) => _inner.SetHeader(key, value);
 
         public void SetCancelToken(CancellationToken cancelToken) => _inner.SetCancelToken(cancelToken);
 
@@ -113,7 +113,7 @@ public sealed class MessageUpdateGatewayAdapter(ILogger logger)
         private static ulong ReadId(JsonElement value) =>
             ulong.Parse(
                 value.GetString() ?? throw new JsonException("Message identifier missing."),
-                provider: CultureInfo.InvariantCulture
+                CultureInfo.InvariantCulture
             );
 
         private async Task ForwardTextAsync(string text)
@@ -127,9 +127,9 @@ public sealed class MessageUpdateGatewayAdapter(ILogger logger)
 
                     var isUpdate =
                         frame.TryGetProperty("t", out JsonElement type)
-                        && string.Equals(type.GetString(), "MESSAGE_UPDATE", comparisonType: StringComparison.Ordinal);
+                        && string.Equals(type.GetString(), "MESSAGE_UPDATE", StringComparison.Ordinal);
 
-                    if (isUpdate && frame.GetProperty("d").TryGetProperty("guild_id", value: out _))
+                    if (isUpdate && frame.GetProperty("d").TryGetProperty("guild_id", out _))
                         _owner._current.Value = ReadUpdate(frame.GetProperty("d"));
                 }
                 catch (Exception exception)
@@ -137,7 +137,7 @@ public sealed class MessageUpdateGatewayAdapter(ILogger logger)
                 {
                     _owner._logger.Warning(
                         "Message update extraction failed: {ExceptionType}; forwarding gateway frame without cache update",
-                        propertyValue: exception.GetType().Name
+                        exception.GetType().Name
                     );
                 }
 

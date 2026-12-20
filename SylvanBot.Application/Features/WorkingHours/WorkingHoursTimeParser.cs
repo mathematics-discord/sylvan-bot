@@ -12,7 +12,8 @@ public static partial class WorkingHoursTimeParser
         (string Time, int? OffsetMinutes)? last = ParseEndpoint(end);
 
         if (first is null || last is null)
-            throw new BotCommandException("Use HH:MM:SS[.fraction], with Z or ±HH:MM for fixed offsets. No dates, whitespace, leap seconds or -00:00.");
+            throw new BotCommandException(
+                "Use HH:MM:SS[.fraction], with Z or ±HH:MM for fixed offsets. No dates, whitespace, leap seconds or -00:00.");
 
         if (first.Value.OffsetMinutes != last.Value.OffsetMinutes)
             throw new BotCommandException("Both endpoints must have numerically equal offsets, or both must omit offsets.");
@@ -26,7 +27,7 @@ public static partial class WorkingHoursTimeParser
 
             throw new BotCommandException("Offset-free times require a supported IANA timezone ID (for example Europe/London).");
 
-        return new WorkingHoursWindow(start: first.Value.Time, end: last.Value.Time, offsetMinutes: first.Value.OffsetMinutes, zoneId: timezone);
+        return new WorkingHoursWindow(first.Value.Time, last.Value.Time, first.Value.OffsetMinutes, timezone);
     }
 
     internal static (string Time, int? OffsetMinutes)? ParseEndpoint(string input)
@@ -36,9 +37,9 @@ public static partial class WorkingHoursTimeParser
         if (!match.Success)
             return null;
 
-        var hour = int.Parse(s: match.Groups["hour"].Value, provider: CultureInfo.InvariantCulture);
-        var minute = int.Parse(s: match.Groups["minute"].Value, provider: CultureInfo.InvariantCulture);
-        var second = int.Parse(s: match.Groups["second"].Value, provider: CultureInfo.InvariantCulture);
+        var hour = int.Parse(match.Groups["hour"].Value, CultureInfo.InvariantCulture);
+        var minute = int.Parse(match.Groups["minute"].Value, CultureInfo.InvariantCulture);
+        var second = int.Parse(match.Groups["second"].Value, CultureInfo.InvariantCulture);
 
         if (hour > 23 || minute > 59 || second > 59)
             return null;
@@ -48,10 +49,10 @@ public static partial class WorkingHoursTimeParser
 
         if (offset.Length > 1)
         {
-            var offsetHour = int.Parse(offset.AsSpan(start: 1, length: 2), provider: CultureInfo.InvariantCulture);
-            var offsetMinute = int.Parse(offset.AsSpan(start: 4, length: 2), provider: CultureInfo.InvariantCulture);
+            var offsetHour = int.Parse(offset.AsSpan(start: 1, length: 2), CultureInfo.InvariantCulture);
+            var offsetMinute = int.Parse(offset.AsSpan(start: 4, length: 2), CultureInfo.InvariantCulture);
 
-            if (offsetHour > 23 || offsetMinute > 59 || string.Equals(a: offset, "-00:00", comparisonType: StringComparison.Ordinal))
+            if (offsetHour > 23 || offsetMinute > 59 || string.Equals(offset, "-00:00", StringComparison.Ordinal))
                 return null;
 
             offsetMinutes = ((offsetHour * 60) + offsetMinute) * (offset[0] == '-' ? -1 : 1);

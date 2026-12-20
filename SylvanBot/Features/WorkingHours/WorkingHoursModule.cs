@@ -19,15 +19,15 @@ public sealed class WorkingHoursModule(WorkingHoursSchedules coordinator, IHostA
         await DeferAsync(ephemeral: true);
 
         var result = await coordinator.SetScheduleAsync(
-            guildId: Context.Guild.Id,
-            memberId: Context.User.Id,
-            username: Context.User.Username,
-            enable: enable,
-            start: start,
-            end: end,
-            timezone: timezone,
-            ct: lifetime.ApplicationStopping);
+            Context.Guild.Id,
+            Context.User.Id,
+            Context.User.Username,
+            enable,
+            start,
+            end,
+            timezone,
+            lifetime.ApplicationStopping);
 
-        await WorkingHoursReply.SendAsync(interaction: Context.Interaction, result);
+        await WorkingHoursReply.SendAsync(Context.Interaction, result);
     }
 }

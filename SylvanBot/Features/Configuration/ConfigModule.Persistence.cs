@@ -65,7 +65,7 @@ public sealed partial class ConfigModule
                     rows.Add($"- <@&{id}>{status}");
                 }
 
-                await ReplyAsync(string.Join('\n', rows), ephemeral: false);
+                await ReplyAsync(string.Join(separator: '\n', rows), ephemeral: false);
             }
         }
 

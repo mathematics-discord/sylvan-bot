@@ -59,7 +59,7 @@ public sealed class SylvanMailWorkflow(
             throw new BotCommandException("Not sent: this post is no longer in the current ModMail forum.");
 
         SylvanMailOperation? previousAttempt = await db.SylvanMailOperations
-            .SingleOrDefaultAsync(item => item.SourceMessageId == message.SourceMessageId, cancellationToken: ct);
+            .SingleOrDefaultAsync(item => item.SourceMessageId == message.SourceMessageId, ct);
 
         if (previousAttempt is not null)
         {
@@ -94,9 +94,11 @@ public sealed class SylvanMailWorkflow(
         db.SylvanMailOperations.Add(operation);
 
         SylvanMailSilence[] silences = [];
+
         if (toStaff)
         {
             silences = await RecentSilencesAsync(db, settings.GuildId, message, ct);
+
             if (await RefuseSilencedAsync(db, operation, message, silences, ct))
                 return;
 
@@ -109,15 +111,14 @@ public sealed class SylvanMailWorkflow(
 
         if (conversation is null && operation.ConversationId.HasValue)
             conversation = await db.SylvanMailConversations
-                .SingleOrDefaultAsync(item => item.Id == operation.ConversationId, cancellationToken: ct);
+                .SingleOrDefaultAsync(item => item.Id == operation.ConversationId, ct);
 
         var deliveredToStaff = toStaff && operation.State == SylvanMailDeliveryState.Delivered;
 
         if (deliveredToStaff && conversation is { ThreadId: { } newThread } && newThread != previousThreadId)
-        {
             try
             {
-                await discord.SendTicketListAsync(guildId: conversation.GuildId, threadId: newThread, userId: conversation.UserId, ct);
+                await discord.SendTicketListAsync(conversation.GuildId, newThread, conversation.UserId, ct);
             }
             catch (Exception exception)
             {
@@ -129,7 +130,6 @@ public sealed class SylvanMailWorkflow(
                     newThread,
                     conversation.UserId);
             }
-        }
 
         await reporting.ReportAsync(db, message, conversation?.ThreadId, operation);
 
@@ -140,10 +140,14 @@ public sealed class SylvanMailWorkflow(
     }
 
     private static Task<SylvanMailSilence[]> RecentSilencesAsync(
-        BotDbContext db, ulong guildId, SylvanMailMessage message, CancellationToken ct)
+        BotDbContext db,
+        ulong guildId,
+        SylvanMailMessage message,
+        CancellationToken ct)
     {
         // Include earlier silences so refused DMs do not suppress the next staff ping.
         DateTimeOffset since = message.Timestamp - SylvanMailMessage.NotificationGap;
+
         return db.SylvanMailSilences
             .AsNoTracking()
             .Where(item => item.GuildId == guildId && item.UserId == message.AuthorId)
@@ -163,9 +167,9 @@ public sealed class SylvanMailWorkflow(
 
         return message.GuildId is null
             ? active
-                .SingleOrDefaultAsync(item => item.UserId == message.AuthorId, cancellationToken: ct)
+                .SingleOrDefaultAsync(item => item.UserId == message.AuthorId, ct)
             : active
-                .SingleOrDefaultAsync(item => item.ThreadId == message.SourceChannelId, cancellationToken: ct);
+                .SingleOrDefaultAsync(item => item.ThreadId == message.SourceChannelId, ct);
     }
 
     private async Task<SylvanMailConversation?> DeliverAsync(
@@ -244,7 +248,7 @@ public sealed class SylvanMailWorkflow(
                 conversation = await db.SylvanMailConversations
                     .SingleOrDefaultAsync(
                         item => item.Id == operation.ConversationId,
-                        cancellationToken: CancellationToken.None);
+                        CancellationToken.None);
 
             var uncertainPost = toStaff && conversation is { CreationStarted: true, ThreadId: null };
             Optional<string> refusal = exception is BotCommandException ? new Optional<string>(exception.Message) : default;
@@ -322,7 +326,7 @@ public sealed class SylvanMailWorkflow(
         await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
 
         var recorded = await db.SylvanMailOperations
-            .AnyAsync(item => item.SourceMessageId == message.SourceMessageId, cancellationToken: ct);
+            .AnyAsync(item => item.SourceMessageId == message.SourceMessageId, ct);
 
         if (recorded)
             return;
@@ -347,9 +351,9 @@ public sealed class SylvanMailWorkflow(
 
         SylvanMailConversation? conversation = toStaff
             ? await conversationQuery
-                .SingleOrDefaultAsync(item => item.UserId == message.AuthorId, cancellationToken: ct)
+                .SingleOrDefaultAsync(item => item.UserId == message.AuthorId, ct)
             : await conversationQuery
-                .SingleOrDefaultAsync(item => item.ThreadId == message.SourceChannelId, cancellationToken: ct);
+                .SingleOrDefaultAsync(item => item.ThreadId == message.SourceChannelId, ct);
 
         var mappedStaffPost = message.GuildId == destination.GuildId && conversation is not null;
 
@@ -371,6 +375,7 @@ public sealed class SylvanMailWorkflow(
         if (toStaff)
         {
             SylvanMailSilence[] silences = await RecentSilencesAsync(db, destination.GuildId, message, ct);
+
             if (await RefuseSilencedAsync(db, operation, message, silences, ct))
                 return;
         }
@@ -382,7 +387,11 @@ public sealed class SylvanMailWorkflow(
     }
 
     private async Task<bool> RefuseSilencedAsync(
-        BotDbContext db, SylvanMailOperation operation, SylvanMailMessage message, SylvanMailSilence[] silences, CancellationToken ct)
+        BotDbContext db,
+        SylvanMailOperation operation,
+        SylvanMailMessage message,
+        SylvanMailSilence[] silences,
+        CancellationToken ct)
     {
         if (!operation.RefuseIfSilenced(message.Timestamp, silences))
             return false;
@@ -411,7 +420,7 @@ public sealed class SylvanMailWorkflow(
             message,
             threadId: default,
             receiptId: default,
-            detail: "ModMail is unavailable; your message was not relayed.",
+            "ModMail is unavailable; your message was not relayed.",
             ct);
     }
 }

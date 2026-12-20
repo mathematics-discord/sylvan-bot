@@ -1,8 +1,18 @@
 namespace SylvanBot.Application.Features.Crabs;
 
+/// <summary>A consistent snapshot of the three permanent boards.</summary>
+/// <param name="Players">Up to 50 callers in record order.</param>
+/// <param name="Seniority">The first 50 officers in current order of seniority.</param>
+/// <param name="Command">The open tenure and its holder’s service across all terms.</param>
 public sealed record CrabBoards(CrabBoards.Standing[] Players, RankedCrab[] Seniority, CrabBoards.Office Command)
 {
-    // PostgreSQL stores snowflakes as signed bigints. Sort the unsigned upper half last.
+    /// <summary>Orders personal bests before limiting the Expedition Register to 50 callers.</summary>
+    /// <param name="players">One standing per caller in the same guild.</param>
+    /// <returns>
+    /// Records by count, CP, lower position sum, earlier achievement, then unsigned user ID. Known values precede
+    /// missing ones.
+    /// </returns>
+    /// <remarks>PostgreSQL stores snowflakes as signed bigints, so the unsigned upper half must sort last.</remarks>
     public static IQueryable<Standing> Register(IQueryable<Standing> players) =>
         players
             .OrderByDescending(player => player.Count)
@@ -15,15 +25,31 @@ public sealed record CrabBoards(CrabBoards.Standing[] Players, RankedCrab[] Seni
             .ThenBy(player => player.UserId)
             .Take(50);
 
+    /// <summary>One caller’s durable best, including incomplete historical records.</summary>
     public sealed record Standing
     {
+        /// <summary>Discord user ID, the final tie-breaker.</summary>
         public required ulong UserId { get; init; }
+
+        /// <summary>Number of crabs in the best call.</summary>
         public required int Count { get; init; }
+
+        /// <summary>Combined dispatch power, zero for a count-only legacy record.</summary>
         public int Cp { get; init; }
+
+        /// <summary>Sum of dispatch positions, unknown for legacy records.</summary>
         public int? Sum { get; init; }
+
+        /// <summary>Effective time of the best call, absent when the original time is unknown.</summary>
         public DateTimeOffset? Achieved { get; init; }
     }
 
+    /// <summary>The holder and tenure displayed by the Office of the Admiral of the Fleet.</summary>
+    /// <param name="Holder">Current officer with live name and attribution.</param>
+    /// <param name="Sequence">Guild-wide appointment number, starting at one.</param>
+    /// <param name="Appointed">UTC start of the open tenure.</param>
+    /// <param name="Predecessor">Previous holder’s service number, absent on inauguration.</param>
+    /// <param name="Time">Lifetime service including the open term.</param>
     public sealed record Office(
         Crab Holder,
         long Sequence,

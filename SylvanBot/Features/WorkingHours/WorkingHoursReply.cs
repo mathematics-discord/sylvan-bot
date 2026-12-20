@@ -8,11 +8,11 @@ internal static class WorkingHoursReply
 
         while (message.Length > 0)
         {
-            var length = Math.Min(val1: message.Length, val2: 2000);
+            var length = Math.Min(message.Length, val2: 2000);
 
             if (length < message.Length)
             {
-                var boundary = message.LastIndexOf(value: '\n', length - 1, count: length);
+                var boundary = message.LastIndexOf(value: '\n', length - 1, length);
 
                 if (boundary > 0)
                     length = boundary;
@@ -32,7 +32,7 @@ internal static class WorkingHoursReply
             }
             else
 
-                await interaction.FollowupAsync(text: content, ephemeral: true, allowedMentions: AllowedMentions.None);
+                await interaction.FollowupAsync(content, ephemeral: true, allowedMentions: AllowedMentions.None);
 
 
             message = message[length..].TrimStart('\n');

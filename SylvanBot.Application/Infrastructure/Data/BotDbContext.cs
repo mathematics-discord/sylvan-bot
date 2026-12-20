@@ -38,8 +38,23 @@ public sealed class BotDbContext(DbContextOptions<BotDbContext> options) : DbCon
 
     public DbSet<AutomodExemptRole> AutomodExemptRoles => Set<AutomodExemptRole>();
 
+    /// <summary>Permanent officers keyed by guild and service number.</summary>
+    public DbSet<Crab> Crabs => Set<Crab>();
+
+    /// <summary>Guild appointment history including the open term.</summary>
+    public DbSet<CrabTenure> CrabTenures => Set<CrabTenure>();
+
+    /// <summary>Named promotions awaiting confirmed Gazette coverage.</summary>
+    public DbSet<CrabPromotion> CrabPromotions => Set<CrabPromotion>();
+
+    /// <summary>Cooldowns and personal records for each guild’s callers.</summary>
     public DbSet<CrabPlayer> CrabPlayers => Set<CrabPlayer>();
+
+    /// <summary>Play destinations and the guild’s durable publication checkpoint.</summary>
     public DbSet<CrabSettings> CrabSettings => Set<CrabSettings>();
+
+    /// <summary>Closed days retained for publication and repair.</summary>
+    public DbSet<CrabEdition> CrabEditions => Set<CrabEdition>();
 
     public DbSet<TicketConfiguration> TicketConfigurations => Set<TicketConfiguration>();
 

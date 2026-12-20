@@ -17,9 +17,9 @@ internal static class BulkDeleteTranscript
 
             var lines = message.Content
                 .Replace("\r\n", "\n", StringComparison.Ordinal)
-                .Replace('\r', '\n')
-                .Replace('\u2028', '\n')
-                .Replace('\u2029', '\n')
+                .Replace(oldChar: '\r', newChar: '\n')
+                .Replace(oldChar: '\u2028', newChar: '\n')
+                .Replace(oldChar: '\u2029', newChar: '\n')
                 .Split('\n');
 
             foreach (var line in lines)

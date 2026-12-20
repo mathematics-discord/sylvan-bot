@@ -21,29 +21,34 @@ internal sealed record GazetteText(string Text, string? Supplement)
         IReadOnlyDictionary<int, Crab> live,
         Func<string, string> icon)
     {
-        if (days.Length != issue.Through.DayNumber - issue.From.DayNumber + 1)
+        if (days.Length != (issue.Through.DayNumber - issue.From.DayNumber) + 1)
             throw new InvalidDataException("Incomplete Gazette coverage.");
 
         List<Section> sections = [];
+
         for (var i = 0; i < days.Length; i++)
         {
             GazetteDay day = days[i];
+
             if (day.Date != issue.From.AddDays(i))
                 throw new InvalidDataException("Gazette days out of order.");
 
             if (days.Length > 1)
-                sections.Add(new Section(0, $"PROCEEDINGS OF {Date(day.Date)} UTC", "", "", 0));
+                sections.Add(new Section(Rank: 0, $"PROCEEDINGS OF {Date(day.Date)} UTC", "", "", Number: 0));
+
             sections.AddRange(Proceedings(issue, day, live));
         }
 
         var masthead = Masthead(issue);
         var header = $"## {Badge(icon("crab_seal"))}{Title}\n{masthead}";
         var full = Print(header, sections, icon, plain: false);
+
         if (full.Length <= CrabBoardText.Limit)
-            return new GazetteText(full, null);
+            return new GazetteText(full, Supplement: null);
 
         var supplement = Print($"{Title}\n{masthead}", sections, _ => "", plain: true);
-        var summary = Summary(header, sections, icon);
+        GazetteDay[] unchangedDays = Array.FindAll(days, day => string.Equals(day.Editorial, GazetteDay.NoNetChange, StringComparison.Ordinal));
+        var summary = Summary(header, sections, icon, unchangedDays);
         return new GazetteText(summary, supplement);
     }
 
@@ -60,36 +65,49 @@ internal sealed record GazetteText(string Text, string? Supplement)
 
     private static IEnumerable<Section> Proceedings(GazetteIssue issue, GazetteDay day, IReadOnlyDictionary<int, Crab> live)
     {
-        if (day.Changes.Length == 0 && day.Grades.Length == 0)
-            yield return new Section(0, "", Quiet, Quiet, 0);
-
         if (day.Changes.Length > 0)
+            yield return CommandChanges(issue, day, live);
+        else if (day.Version != 1 || day.Grades.Length == 0)
         {
-            var count = day.Changes.Length;
-            var changes = day.Changes
-                .Select(change =>
-                {
-                    var verb = change.Restoration ? "returned to office, succeeding" : "succeeded";
-                    return $"{change.Start.UtcDateTime:HH:mm} — {Identity(change.Incoming)} {verb} {Identity(change.Outgoing)}.";
-                });
-            var body = string.Join('\n', changes) + "\n\n" + GazetteCopy.Succession(issue, count);
-            yield return new Section(10, "CHANGES OF SUPREME COMMAND", body, Count(10, count), count);
+            var remark = day.Version == 1 ? Quiet : day.EditorialFor(issue.Published);
+            yield return new Section(Rank: 0, "", remark, remark, Number: 0);
         }
 
         foreach (GazetteDay.Grade grade in day.Grades)
         {
             var names = grade.Officers
-                .Select(Identity)
+                .Select(officer => Identity(officer, live))
                 .ToArray();
+
             var title = CrabRank.ForGrade(grade.Rank).Title.ToUpperInvariant();
             var body = GazetteCopy.Appointments(issue, grade.Rank, names);
             yield return new Section(grade.Rank, title, body, Count(grade.Rank, names.Length), names.Length);
         }
-
-        string Identity(GazetteDay.Officer officer) => officer.CurrentName(live).TryGet(out var name)
-            ? $"{name} (№ {officer.Number:D4})"
-            : $"№ {officer.Number:D4}";
     }
+
+    private static Section CommandChanges(GazetteIssue issue, GazetteDay day, IReadOnlyDictionary<int, Crab> live)
+    {
+        var count = day.Changes.Length;
+
+        IEnumerable<string> changes = day.Changes
+            .Select(change =>
+            {
+                var verb = change.Restoration ? "returned to office, succeeding" : "succeeded";
+                return $"{change.Start.UtcDateTime:HH:mm} — {Identity(change.Incoming, live)} {verb} {Identity(change.Outgoing, live)}.";
+            });
+
+        var remark = day.Version == 1 ? GazetteCopy.LegacySuccession(issue, count) : day.EditorialFor(issue.Published);
+        var body = string.Join(separator: '\n', changes) + (day.Version == 1 ? "\n\n" : "\n") + remark;
+        var summary = Count(rank: 10, count);
+
+        if (day.Version != 1)
+            summary += "\n" + remark;
+
+        return new Section(Rank: 10, "CHANGES OF SUPREME COMMAND", body, summary, count);
+    }
+
+    private static string Identity(GazetteDay.Officer officer, IReadOnlyDictionary<int, Crab> live) =>
+        officer.CurrentName(live).TryGet(out var name) ? $"{name} (№ {officer.Number:D4})" : $"№ {officer.Number:D4}";
 
     private static string Count(int rank, int count)
     {
@@ -100,16 +118,21 @@ internal sealed record GazetteText(string Text, string? Supplement)
     private static string Print(string header, IEnumerable<Section> sections, Func<string, string> icon, bool plain)
     {
         StringBuilder text = new StringBuilder(header);
+
         foreach (Section section in sections)
         {
             text.Append("\n\n");
+
             if (section.Heading.Length > 0)
             {
                 var lace = section.Rank == 0 ? "" : Badge(icon(CrabRank.ForGrade(section.Rank).SleeveKey));
+
                 if (!plain)
                     text.Append("### ");
+
                 text.Append(lace)
                     .Append(section.Heading);
+
                 if (section.Body.Length > 0)
                     text.Append('\n');
             }
@@ -120,30 +143,25 @@ internal sealed record GazetteText(string Text, string? Supplement)
         return $"{text}\n\n{Printer}";
     }
 
-    private static string Summary(string header, List<Section> sections, Func<string, string> icon)
+    private static string Summary(string header, List<Section> sections, Func<string, string> icon, GazetteDay[] unchangedDays)
     {
         Section[] compact = sections
             .Select(section => section with { Body = section.Summary })
             .ToArray();
+
         var masthead = $"{header}\n{Notice}";
         var space = CrabBoardText.Limit - Print(masthead, compact, icon, plain: false).Length;
-        if (space < 0)
-        {
-            // A long catch-up can overflow even with counts alone. Keep a total for each grade.
-            var totals = sections
-                .Where(section => section.Rank > 0)
-                .GroupBy(section => section.Rank)
-                .OrderByDescending(group => group.Key)
-                .Select(group => group.First() with { Body = Count(group.Key, group.Sum(section => section.Number)) })
-                .ToArray();
-            return totals.Length == 0 ? $"{masthead}\n\n{Quiet}\n\n{Printer}" : Print(masthead, totals, icon, plain: false);
-        }
 
-        var priority = Enumerable.Range(0, sections.Count)
+        if (space < 0 || unchangedDays.Length > 1)
+            return Totals(masthead, sections, icon, unchangedDays);
+
+        IOrderedEnumerable<int> priority = Enumerable.Range(start: 0, sections.Count)
             .OrderByDescending(i => sections[i].Rank);
+
         foreach (var i in priority)
         {
             var cost = sections[i].Body.Length - compact[i].Body.Length;
+
             if (cost > space)
                 continue;
 
@@ -152,6 +170,38 @@ internal sealed record GazetteText(string Text, string? Supplement)
         }
 
         return Print(masthead, compact, icon, plain: false);
+    }
+
+    private static string Totals(string masthead, List<Section> sections, Func<string, string> icon, GazetteDay[] unchangedDays)
+    {
+        Section[] totals = sections
+            .Where(section => section.Rank > 0)
+            .GroupBy(section => section.Rank)
+            .OrderByDescending(group => group.Key)
+            .Select(group => group.First() with { Body = Count(group.Key, group.Sum(section => section.Number)) })
+            .ToArray();
+
+        if (totals.Length == 0)
+            return $"{masthead}\n\n{sections.First(section => section.Body.Length > 0).Body}\n\n{Printer}";
+
+        if (unchangedDays.Length == 0)
+            return Print(masthead, totals, icon, plain: false);
+
+        // Supreme command is the first section. Keep one verdict visible even in a very long catch-up.
+        var changes = totals[0].Body;
+
+        IEnumerable<string> dates = unchangedDays
+            .Select(day => Date(day.Date));
+
+        totals[0] = totals[0] with { Body = $"{changes}\n{string.Join(", ", dates)} UTC\n{GazetteDay.NoNetChange}" };
+        var dated = Print(masthead, totals, icon, plain: false);
+
+        if (dated.Length <= CrabBoardText.Limit)
+            return dated;
+
+        var count = $"Days with the same opening and closing holder · {unchangedDays.Length}";
+        totals[0] = totals[0] with { Body = $"{changes}\n{count}\n{GazetteDay.NoNetChange}" };
+        return Print(masthead, totals, icon, plain: false);
     }
 
     private sealed record Section(int Rank, string Heading, string Body, string Summary, int Number);

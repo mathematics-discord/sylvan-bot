@@ -33,7 +33,7 @@ public sealed partial class ConfigModule
 
             if (!selectedAction.HasValue)
             {
-                await tickets.ConfigureAsync(Context.Guild.Id, enabled, null, null, lifetime.ApplicationStopping);
+                await tickets.ConfigureAsync(Context.Guild.Id, enabled, channelId: null, reminderIntervalSeconds: null, lifetime.ApplicationStopping);
 
                 await AutomodReply.SendAsync(
                     Context.Interaction,
@@ -93,9 +93,9 @@ public sealed partial class ConfigModule
             var exemptions = ids.IsEmpty ? "No automod exempt roles in this guild." : "Exempt roles:\n" + string.Join("\n", rows);
 
             var response = $"Ticket capture and Automod: {(runtime.IsEnabled(Context.Guild.Id) ? "enabled" : "disabled")}\n"
-                           + string.Join("\n", statuses)
-                           + "\nNote actions are stored but are not executed yet.\n\n"
-                           + exemptions;
+                + string.Join("\n", statuses)
+                + "\nNote actions are stored but are not executed yet.\n\n"
+                + exemptions;
 
             await AutomodReply.SendAsync(Context.Interaction, response, ephemeral: false);
         }

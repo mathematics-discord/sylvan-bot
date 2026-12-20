@@ -65,7 +65,7 @@ public sealed class ModerationLoggingGatewayHandler(
 
                 try
                 {
-                    await ProcessAsync(work: work, ct: timeout.Token);
+                    await ProcessAsync(work, timeout.Token);
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
                 {
@@ -218,10 +218,10 @@ public sealed class ModerationLoggingGatewayHandler(
         ImmutableArray<MessageAttachment> attachments = message
             .Attachments
             .Select(attachment => new MessageAttachment(
-                Url: attachment.Url,
-                ProxyUrl: attachment.ProxyUrl,
-                ContentType: attachment.ContentType,
-                Size: attachment.Size))
+                attachment.Url,
+                attachment.ProxyUrl,
+                attachment.ContentType,
+                attachment.Size))
             .ToImmutableArray();
 
         var valid = attachments
@@ -230,7 +230,7 @@ public sealed class ModerationLoggingGatewayHandler(
         if (!valid || message.Content is not { } content)
         {
             Interlocked.Increment(ref _failures);
-            _logger.Warning("Invalid received message metadata for {MessageId}; cache observation skipped", propertyValue: message.Id);
+            _logger.Warning("Invalid received message metadata for {MessageId}; cache observation skipped", message.Id);
 
             return Task.CompletedTask;
         }
@@ -267,7 +267,7 @@ public sealed class ModerationLoggingGatewayHandler(
         if (!matchesEvent)
         {
             Interlocked.Increment(ref _failures);
-            _logger.Warning("Message update field presence unavailable for {MessageId}; update skipped", propertyValue: after.Id);
+            _logger.Warning("Message update field presence unavailable for {MessageId}; update skipped", after.Id);
 
             return Task.CompletedTask;
         }
@@ -284,7 +284,7 @@ public sealed class ModerationLoggingGatewayHandler(
     }
 
     private Task DispatchMessageDeletedAsync(Cacheable<IMessage, ulong> message, Cacheable<IMessageChannel, ulong> channel) =>
-        QueueDeleteAsync(channelId: channel.Id, [message.Id], bulk: false);
+        QueueDeleteAsync(channel.Id, [message.Id], bulk: false);
 
     private Task DispatchMessagesBulkDeletedAsync(IReadOnlyCollection<Cacheable<IMessage, ulong>> messages, Cacheable<IMessageChannel, ulong> channel)
     {
@@ -292,7 +292,7 @@ public sealed class ModerationLoggingGatewayHandler(
             .Select(message => message.Id)
             .ToImmutableArray();
 
-        return QueueDeleteAsync(channelId: channel.Id, ids: ids, bulk: true);
+        return QueueDeleteAsync(channel.Id, ids, bulk: true);
     }
 
     private Task QueueDeleteAsync(ulong channelId, ImmutableArray<ulong> ids, bool bulk)
@@ -301,7 +301,7 @@ public sealed class ModerationLoggingGatewayHandler(
             return Task.CompletedTask;
 
         return QueueAsync(
-            new DeletionWork(GuildId: channel.GuildId, ChannelId: channelId, DeletedMessageIds: ids, DeletedAt: DateTimeOffset.UtcNow, Bulk: bulk));
+            new DeletionWork(channel.GuildId, channelId, ids, DateTimeOffset.UtcNow, bulk));
     }
 
     private async Task QueueAsync(LoggingWork work)
@@ -309,7 +309,7 @@ public sealed class ModerationLoggingGatewayHandler(
         try
         {
             // Await admission only. Sustained overload applies bounded backpressure to gateway dispatch.
-            await _work.Writer.WriteAsync(item: work, cancellationToken: _stoppingToken);
+            await _work.Writer.WriteAsync(work, _stoppingToken);
         }
         catch (OperationCanceledException) when (_stoppingToken.IsCancellationRequested)
         {
@@ -340,11 +340,11 @@ public sealed class ModerationLoggingGatewayHandler(
 
         if (work is DeletionWork deletion)
         {
-            await ProcessDeletionAsync(work: deletion, sourceChannel: sourceChannel, ct: ct);
+            await ProcessDeletionAsync(deletion, sourceChannel, ct);
             return;
         }
 
-        LoggingConfiguration? configuration = await scope.GetConfigurationAsync(guildId: work.GuildId, sourceChannel: sourceChannel, ct: ct);
+        LoggingConfiguration? configuration = await scope.GetConfigurationAsync(work.GuildId, sourceChannel, ct);
 
         if (configuration is null)
             return;
@@ -352,17 +352,17 @@ public sealed class ModerationLoggingGatewayHandler(
         switch (work)
         {
             case ReceivedWork received:
-                await cache.ReceiveAsync(message: received.Message, ct: ct);
+                await cache.ReceiveAsync(received.Message, ct);
                 break;
             case EditedWork edited:
-                await ProcessEditAsync(edited: edited.Message, sourceChannel: sourceChannel, ct: ct);
+                await ProcessEditAsync(edited.Message, sourceChannel, ct);
                 break;
         }
     }
 
     private async Task ProcessEditAsync(MessageEdited edited, IMessageChannel sourceChannel, CancellationToken ct)
     {
-        DotNext.Optional<MessageEdit> result = await cache.EditAsync(message: edited, ct: ct);
+        DotNext.Optional<MessageEdit> result = await cache.EditAsync(edited, ct);
 
         if (result is not { HasValue: true, Value: var change })
             return;
@@ -371,27 +371,27 @@ public sealed class ModerationLoggingGatewayHandler(
         var beforeContent = change.Before is { HasValue: true, Value: var before } ? before.Content : null;
 
         var contentChanged = edited.Content is { HasValue: true }
-            && !string.Equals(a: beforeContent, b: after.Content, comparisonType: StringComparison.Ordinal);
+            && !string.Equals(beforeContent, after.Content, StringComparison.Ordinal);
 
         if (contentChanged)
 
             await publisher.PublishEditAsync(
-                guildId: edited.GuildId,
-                sourceChannel: sourceChannel,
-                authorId: after.AuthorId,
+                edited.GuildId,
+                sourceChannel,
+                after.AuthorId,
                 $"https://discord.com/channels/{edited.GuildId}/{edited.ChannelId}/{after.MessageId}",
-                beforeContent: beforeContent,
-                afterContent: after.Content,
-                expiresAtUtc: after.ExpiresAtUtc,
-                ct: ct);
+                beforeContent,
+                after.Content,
+                after.ExpiresAtUtc,
+                ct);
     }
 
     private async Task ProcessDeletionAsync(DeletionWork work, IMessageChannel sourceChannel, CancellationToken ct)
     {
         ImmutableArray<CachedMessageSnapshot> snapshots = await cache.BeginDeleteAsync(
-            guildId: work.GuildId,
-            messageIds: work.DeletedMessageIds,
-            ct: ct);
+            work.GuildId,
+            work.DeletedMessageIds,
+            ct);
 
         if (snapshots.IsEmpty)
             return;
@@ -410,20 +410,20 @@ public sealed class ModerationLoggingGatewayHandler(
             var soleAuthorKnown = authors.Length == 1 && snapshots.Length == work.DeletedMessageIds.Length;
 
             published = await publisher.PublishBulkDeletionAsync(
-                messages: snapshots,
-                sourceChannel: sourceChannel,
-                originalMessageCount: work.DeletedMessageIds.Length,
+                snapshots,
+                sourceChannel,
+                work.DeletedMessageIds.Length,
                 soleAuthorKnown ? authors[0] : null,
-                deletedAt: work.DeletedAt,
-                ct: ct);
+                work.DeletedAt,
+                ct);
         }
         else
 
-            published = await publisher.PublishDeletionAsync(guildId: work.GuildId, sourceChannel: sourceChannel, snapshots[0], ct: ct);
+            published = await publisher.PublishDeletionAsync(work.GuildId, sourceChannel, snapshots[0], ct);
 
 
         if (published)
-            await cache.CompleteDeleteAsync(snapshots: snapshots, ct: ct);
+            await cache.CompleteDeleteAsync(snapshots, ct);
     }
 
     private abstract record LoggingWork(ulong GuildId);
@@ -432,10 +432,10 @@ public sealed class ModerationLoggingGatewayHandler(
 
     private abstract record MessageWork(ulong GuildId, ulong ChannelId) : LoggingWork(GuildId);
 
-    private sealed record ReceivedWork(MessageReceived Message) : MessageWork(GuildId: Message.GuildId, ChannelId: Message.ChannelId);
+    private sealed record ReceivedWork(MessageReceived Message) : MessageWork(Message.GuildId, Message.ChannelId);
 
-    private sealed record EditedWork(MessageEdited Message) : MessageWork(GuildId: Message.GuildId, ChannelId: Message.ChannelId);
+    private sealed record EditedWork(MessageEdited Message) : MessageWork(Message.GuildId, Message.ChannelId);
 
     private sealed record DeletionWork(ulong GuildId, ulong ChannelId, ImmutableArray<ulong> DeletedMessageIds, DateTimeOffset DeletedAt, bool Bulk)
-        : MessageWork(GuildId: GuildId, ChannelId: ChannelId);
+        : MessageWork(GuildId, ChannelId);
 }

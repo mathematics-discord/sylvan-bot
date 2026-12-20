@@ -57,8 +57,8 @@ public sealed class MessageCacheSamplingWorker(
                 {
                     _logger.Warning(
                         "Message-cache sampling failed for run {ProcessRunId}: {ExceptionType}",
-                        propertyValue0: _processRunId,
-                        propertyValue1: ex.GetType().Name);
+                        _processRunId,
+                        ex.GetType().Name);
                 }
             }
         }
@@ -81,8 +81,8 @@ public sealed class MessageCacheSamplingWorker(
             guildId.ToString(CultureInfo.InvariantCulture),
             channel.Id.ToString(CultureInfo.InvariantCulture),
             measurement?.Count ?? 0,
-            OldestMessageCreatedAtUtc: measurement?.OldestCreatedAtUtc,
-            OldestMessageExpiresAtUtc: measurement?.OldestExpiresAtUtc
+            measurement?.OldestCreatedAtUtc,
+            measurement?.OldestExpiresAtUtc
         );
     }
 
@@ -129,7 +129,7 @@ public sealed class MessageCacheSamplingWorker(
                     return;
 
                 measurements.Enqueue(
-                    CollectChannel(guildId: guild.Id, channel: channel, statistics: byChannel, cancellationToken: cancellationToken)
+                    CollectChannel(guild.Id, channel, byChannel, cancellationToken)
                 );
             }
         }
@@ -137,7 +137,7 @@ public sealed class MessageCacheSamplingWorker(
         if (measurements.Count == 0)
             return;
 
-        LogSnapshot(channels: measurements, cachedGuildMembers: cachedGuildMembers, cancellationToken: cancellationToken);
+        LogSnapshot(measurements, cachedGuildMembers, cancellationToken);
     }
 
     private void LogSnapshot(Queue<ChannelMeasurement> channels, long cachedGuildMembers, CancellationToken cancellationToken)
@@ -148,7 +148,7 @@ public sealed class MessageCacheSamplingWorker(
         using Process process = Process.GetCurrentProcess();
         var workingSetBytes = process.WorkingSet64;
         TimeSpan uptime = DateTime.UtcNow - process.StartTime.ToUniversalTime();
-        var collectedAtUtc = DateTimeOffset.UtcNow.ToString("u", formatProvider: CultureInfo.InvariantCulture);
+        var collectedAtUtc = DateTimeOffset.UtcNow.ToString("u", CultureInfo.InvariantCulture);
 
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -156,20 +156,20 @@ public sealed class MessageCacheSamplingWorker(
             return;
 
         ILogger snapshotLogger = _logger
-            .ForContext("ProcessRunId", value: _processRunId)
-            .ForContext("CollectedAtUtc", value: collectedAtUtc)
+            .ForContext("ProcessRunId", _processRunId)
+            .ForContext("CollectedAtUtc", collectedAtUtc)
             .ForContext("RetentionHours", value: 24)
-            .ForContext("CacheReady", value: cache.Ready)
-            .ForContext("HandlingFailures", value: loggingHandler.Failures)
-            .ForContext("MaintenanceFailures", value: maintenance.Failures)
-            .ForContext("SampledChannelCount", value: channels.Count)
-            .ForContext("PopulatedChannelCount", value: populatedChannels)
-            .ForContext("TotalCachedMessages", value: totalCachedMessages)
-            .ForContext("CachedGuildMemberCount", value: cachedGuildMembers)
-            .ForContext("ProcessWorkingSetBytes", value: workingSetBytes)
-            .ForContext("ProcessUptime", value: uptime);
+            .ForContext("CacheReady", cache.Ready)
+            .ForContext("HandlingFailures", loggingHandler.Failures)
+            .ForContext("MaintenanceFailures", maintenance.Failures)
+            .ForContext("SampledChannelCount", channels.Count)
+            .ForContext("PopulatedChannelCount", populatedChannels)
+            .ForContext("TotalCachedMessages", totalCachedMessages)
+            .ForContext("CachedGuildMemberCount", cachedGuildMembers)
+            .ForContext("ProcessWorkingSetBytes", workingSetBytes)
+            .ForContext("ProcessUptime", uptime);
 
-        snapshotLogger.ForContext("MessageCacheSample", value: true).Debug("Message-cache snapshot: {@Channels}", propertyValue: channels);
+        snapshotLogger.ForContext("MessageCacheSample", value: true).Debug("Message-cache snapshot: {@Channels}", channels);
 
         snapshotLogger.Debug(
             "Message-cache summary at {CollectedAtUtc}, run {ProcessRunId}: {SampledChannelCount} channels, {PopulatedChannelCount} populated, {TotalCachedMessages} cached messages, {CachedGuildMemberCount} cached guild members, whole-process working set {ProcessWorkingSetBytes} bytes, uptime {ProcessUptime}",

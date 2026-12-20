@@ -45,6 +45,7 @@ public sealed class RpsExpiryWorker(DiscordSocketClient client, RpsGames games, 
         var messageId = match.MessageId!.Value;
 
         IMessageChannel? channel;
+
         try
         {
             channel = (IMessageChannel?)await client.Rest.GetChannelAsync(match.ChannelId, options);
@@ -55,6 +56,7 @@ public sealed class RpsExpiryWorker(DiscordSocketClient client, RpsGames games, 
         }
 
         var playTimeout = channel is not null && match.Status == MatchStatus.Open;
+
         if (playTimeout)
         {
             Move move = Moves[RandomNumberGenerator.GetInt32(Moves.Length)];

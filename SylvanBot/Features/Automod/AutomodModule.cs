@@ -135,7 +135,7 @@ public sealed class AutomodModule(AutomodManagement management, IHostApplication
             return;
         }
 
-        (var text, var attachPattern) = AutomodReply.FormatRule(foundRule);
+        var (text, attachPattern) = AutomodReply.FormatRule(foundRule);
         await using MemoryStream? pattern = attachPattern ? new MemoryStream(Encoding.UTF8.GetBytes(foundRule.Pattern)) : null;
 
         await ModifyOriginalResponseAsync(properties =>
@@ -174,8 +174,8 @@ public sealed class AutomodModule(AutomodManagement management, IHostApplication
             throw new BotCommandException("This control is not an automod list.");
 
         var validSource = guildId == Context.Guild.Id
-                          && component.Message.Author.Id == Context.Client.CurrentUser.Id
-                          && direction is "prev" or "next";
+            && component.Message.Author.Id == Context.Client.CurrentUser.Id
+            && direction is "prev" or "next";
 
         IEnumerable<TextDisplayComponent> listText = component.Message.Components
             .OfType<ContainerComponent>()
@@ -202,7 +202,7 @@ public sealed class AutomodModule(AutomodManagement management, IHostApplication
     private MessageComponent BuildListComponents(ImmutableArray<AutomodRule> rules, int page)
     {
         (string Text, int Index, int Count) result = AutomodRuleList.CreatePage(rules, page);
-        var previousId = string.Create(CultureInfo.InvariantCulture, $"automod-list:{Context.Guild.Id}:{Math.Max(0, result.Index - 1)}:prev");
+        var previousId = string.Create(CultureInfo.InvariantCulture, $"automod-list:{Context.Guild.Id}:{Math.Max(val1: 0, result.Index - 1)}:prev");
 
         var nextId = string.Create(
             CultureInfo.InvariantCulture,

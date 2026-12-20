@@ -62,7 +62,7 @@ public sealed class RpsGames(IDbContextFactory<BotDbContext> contexts)
                 }
                 catch (DbUpdateException ex) when (ex.InnerException is PostgresException
                                                    {
-                                                       SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "PK_rps_matches"
+                                                       SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "PK_rps_matches",
                                                    })
                 {
                     throw new BotCommandException("A choice has already been selected.", ex);
@@ -71,10 +71,10 @@ public sealed class RpsGames(IDbContextFactory<BotDbContext> contexts)
                 var hasOpenChallenge = await db.RpsMatches
                     .AnyAsync(
                         rpsMatch => rpsMatch.Id != id
-                                    && rpsMatch.GuildId == guildId
-                                    && rpsMatch.ChallengerId == challengerId
-                                    && rpsMatch.Status == MatchStatus.Open
-                                    && rpsMatch.ExpiresAt > DateTimeOffset.UtcNow,
+                            && rpsMatch.GuildId == guildId
+                            && rpsMatch.ChallengerId == challengerId
+                            && rpsMatch.Status == MatchStatus.Open
+                            && rpsMatch.ExpiresAt > DateTimeOffset.UtcNow,
                         ct);
 
                 return hasOpenChallenge ? throw new BotCommandException("You already have an open challenge.") : match;
@@ -113,7 +113,10 @@ public sealed class RpsGames(IDbContextFactory<BotDbContext> contexts)
             async db =>
             {
                 RpsMatch? match = await db.RpsMatches.FindAsync([id], ct);
-                if (match is null || match.GuildId != guildId || match.ChannelId != channelId
+
+                if (match is null
+                    || match.GuildId != guildId
+                    || match.ChannelId != channelId
                     || (match.MessageId.HasValue && match.MessageId != messageId))
                     throw new BotCommandException("This challenge is unavailable.");
 
@@ -128,6 +131,7 @@ public sealed class RpsGames(IDbContextFactory<BotDbContext> contexts)
                 }
 
                 var expired = match.ExpiresAt <= DateTimeOffset.UtcNow;
+
                 if (expired != timeoutReply)
                     throw new BotCommandException(expired ? "This challenge has expired." : "This challenge is still open.");
 
@@ -135,6 +139,7 @@ public sealed class RpsGames(IDbContextFactory<BotDbContext> contexts)
                     throw new BotCommandException("Only the challenger can cancel.");
 
                 match.MessageId = messageId;
+
                 if (play.HasValue)
                 {
                     match.Status = MatchStatus.Completed;
@@ -143,9 +148,7 @@ public sealed class RpsGames(IDbContextFactory<BotDbContext> contexts)
                     match.Score(challenger, opponent, name, play.Value);
                 }
                 else
-                {
                     match.Status = MatchStatus.Cancelled;
-                }
 
                 await db.SaveChangesAsync(ct);
                 return match;
@@ -161,9 +164,11 @@ public sealed class RpsGames(IDbContextFactory<BotDbContext> contexts)
 
         await pending
             .Where(match => match.Status == MatchStatus.Open && match.MessageId == null && match.ExpiresAt <= DateTimeOffset.UtcNow)
-            .ExecuteUpdateAsync(update => update
-                .SetProperty(match => match.Status, MatchStatus.Expired)
-                .SetProperty(match => match.CardClosed, true), ct);
+            .ExecuteUpdateAsync(
+                update => update
+                    .SetProperty(match => match.Status, MatchStatus.Expired)
+                    .SetProperty(match => match.CardClosed, valueExpression: true),
+                ct);
 
         return await pending
             .Where(match => match.MessageId != null)
@@ -177,12 +182,12 @@ public sealed class RpsGames(IDbContextFactory<BotDbContext> contexts)
 
         await db.RpsMatches
             .Where(match => match.Id == id && match.MessageId == messageId)
-            .ExecuteUpdateAsync(update => update.SetProperty(match => match.CardClosed, true), ct);
+            .ExecuteUpdateAsync(update => update.SetProperty(match => match.CardClosed, valueExpression: true), ct);
     }
 
     private static async Task<RpsPlayer> GetOrAddPlayerAsync(BotDbContext db, ulong userId, CancellationToken ct)
         => await db.RpsPlayers.FindAsync([userId], ct)
-           ?? db.RpsPlayers.Add(new RpsPlayer { UserId = userId }).Entity;
+            ?? db.RpsPlayers.Add(new RpsPlayer { UserId = userId }).Entity;
 
     private static bool IsRetryable(Exception exception) => exception.GetBaseException() is
         PostgresException { SqlState: PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected }
@@ -193,7 +198,6 @@ public sealed class RpsGames(IDbContextFactory<BotDbContext> contexts)
         const int maxAttempts = 5;
 
         for (var attempt = 1;; attempt++)
-        {
             try
             {
                 await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
@@ -204,8 +208,7 @@ public sealed class RpsGames(IDbContextFactory<BotDbContext> contexts)
             }
             catch (Exception ex) when (attempt < maxAttempts && IsRetryable(ex))
             {
-                await Task.Delay(Random.Shared.Next(15, 40) * attempt, ct);
+                await Task.Delay(Random.Shared.Next(minValue: 15, maxValue: 40) * attempt, ct);
             }
-        }
     }
 }

@@ -73,7 +73,7 @@ public sealed class PostgresMessageCachePersistence(IDbContextFactory<BotDbConte
              } AS jsonb))
              ON CONFLICT (bot_id, guild_id, message_id) DO UPDATE SET snapshot = EXCLUDED.snapshot
              """,
-            cancellationToken: ct
+            ct
         );
     }
 
@@ -98,7 +98,7 @@ public sealed class PostgresMessageCachePersistence(IDbContextFactory<BotDbConte
         try
         {
             CachedMessageSnapshot snapshot =
-                JsonSerializer.Deserialize<CachedMessageSnapshot>(json: row.SnapshotJson, options: SnapshotJsonOptions)
+                JsonSerializer.Deserialize<CachedMessageSnapshot>(row.SnapshotJson, SnapshotJsonOptions)
                 ?? throw new InvalidDataException("Stored message snapshot is null.");
 
             var consistent =

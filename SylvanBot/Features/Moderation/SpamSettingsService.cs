@@ -13,7 +13,7 @@ public sealed class SpamSettingsService(IDbContextFactory<BotDbContext> contexts
         new ConcurrentDictionary<ulong, SpamDetectorOptions>();
 
     public Optional<SpamDetectorOptions> Current(ulong guildId) =>
-        _settings.TryGetValue(key: guildId, out SpamDetectorOptions? settings)
+        _settings.TryGetValue(guildId, out SpamDetectorOptions? settings)
             ? new Optional<SpamDetectorOptions>(settings)
             : default;
 
@@ -23,11 +23,11 @@ public sealed class SpamSettingsService(IDbContextFactory<BotDbContext> contexts
 
         ImageSpamSettings? settings = await dbContext.ImageSpamSettings
             .AsNoTracking()
-            .SingleOrDefaultAsync(x => x.GuildId == guildId, cancellationToken: ct);
+            .SingleOrDefaultAsync(x => x.GuildId == guildId, ct);
 
         if (settings is not { IsEnabled: true })
         {
-            _settings.TryRemove(key: guildId, value: out _);
+            _settings.TryRemove(guildId, out _);
 
             return default;
         }
@@ -63,7 +63,7 @@ public sealed class SpamSettingsService(IDbContextFactory<BotDbContext> contexts
         await using BotDbContext dbContext = await contexts.CreateDbContextAsync(ct);
 
         ImageSpamSettings? settings = await dbContext.ImageSpamSettings
-            .SingleOrDefaultAsync(x => x.GuildId == guildId, cancellationToken: ct);
+            .SingleOrDefaultAsync(x => x.GuildId == guildId, ct);
 
         if (settings is null)
         {
@@ -72,11 +72,11 @@ public sealed class SpamSettingsService(IDbContextFactory<BotDbContext> contexts
         }
 
         settings.Update(
-            requiredChannelCount: requiredChannelCount,
-            requiredAttachmentCount: requiredAttachmentCount,
-            burstDurationSeconds: burstDurationSeconds,
-            editedMessageCount: editedMessageCount,
-            editWindowSeconds: editWindowSeconds);
+            requiredChannelCount,
+            requiredAttachmentCount,
+            burstDurationSeconds,
+            editedMessageCount,
+            editWindowSeconds);
 
         await dbContext.SaveChangesAsync(ct);
 

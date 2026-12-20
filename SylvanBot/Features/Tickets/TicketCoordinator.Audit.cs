@@ -21,7 +21,7 @@ public sealed partial class TicketCoordinator
             : null;
 
         if (expiry is { } end)
-            duration = Math.Max(1, (long)Math.Ceiling((end - observation.CreatedAtUtc).TotalSeconds));
+            duration = Math.Max(val1: 1, (long)Math.Ceiling((end - observation.CreatedAtUtc).TotalSeconds));
 
         if (observation.Action == TicketAction.Kick)
             duration = null;
@@ -79,8 +79,8 @@ public sealed partial class TicketCoordinator
     {
         List<Ticket> active = await matching
             .Where(ticket => ticket.Status == TicketStatus.Active
-                             && ticket.CreatedAtUtc <= observation.CreatedAtUtc
-                             && (ticket.LastAuditId == null || ticket.LastAuditId < observation.AuditId))
+                && ticket.CreatedAtUtc <= observation.CreatedAtUtc
+                && (ticket.LastAuditId == null || ticket.LastAuditId < observation.AuditId))
             .ToListAsync(ct);
 
         foreach (Ticket ticket in active)
@@ -113,7 +113,7 @@ public sealed partial class TicketCoordinator
                      && observation.PreviousTimeout > observation.CreatedAtUtc
                      && observation.Timeout.TryGet(out DateTimeOffset until))
             {
-                var seconds = Math.Max(1, (long)Math.Ceiling((until - ticket.CreatedAtUtc).TotalSeconds));
+                var seconds = Math.Max(val1: 1, (long)Math.Ceiling((until - ticket.CreatedAtUtc).TotalSeconds));
                 ulong? moderator = observation.ModeratorIsBot ? null : observation.ModeratorUserId;
                 var canReview = moderator.HasValue && !observation.RequiresApproval && await resolveReviewPermissionAsync(moderator.Value);
                 ticket.SetDuration(seconds, moderator, until, canReview, observation.RequiresApproval);
@@ -144,11 +144,11 @@ public sealed partial class TicketCoordinator
         {
             await db.Tickets
                 .Where(ticket => ticket.GuildId == observation.GuildId
-                                 && ticket.Number == restoredNumber
-                                 && ticket.Action == TicketAction.Role
-                                 && ticket.RoleId == observation.RoleId
-                                 && ticket.SubjectUserId == observation.SubjectUserId
-                                 && ticket.LastAuditId < observation.AuditId)
+                    && ticket.Number == restoredNumber
+                    && ticket.Action == TicketAction.Role
+                    && ticket.RoleId == observation.RoleId
+                    && ticket.SubjectUserId == observation.SubjectUserId
+                    && ticket.LastAuditId < observation.AuditId)
                 .ExecuteUpdateAsync(update => update.SetProperty(ticket => ticket.LastAuditId, observation.AuditId), ct);
 
             return;
@@ -156,23 +156,21 @@ public sealed partial class TicketCoordinator
 
         IQueryable<Ticket> matching = db.Tickets
             .Where(ticket => ticket.GuildId == observation.GuildId
-                             && ticket.SubjectUserId == observation.SubjectUserId
-                             && ticket.Action == observation.Action
-                             && ticket.RoleId == observation.RoleId);
+                && ticket.SubjectUserId == observation.SubjectUserId
+                && ticket.Action == observation.Action
+                && ticket.RoleId == observation.RoleId);
 
         var capture = config.Enabled && automodEnabled && config.CaptureFromUtc <= observation.CreatedAtUtc;
 
         var tracked = observation.Action != TicketAction.Role
-                      || (observation.RoleId is { } role && config.TrackedRoleIds.Contains(checked((long)role)));
+            || (observation.RoleId is { } role && config.TrackedRoleIds.Contains(checked((long)role)));
 
         if (capture
             && tracked
             && observation.CreatesTicket
             && !observation.OperationId.HasValue
             && !await matching.AnyAsync(ticket => ticket.SourceAuditId == observation.AuditId, ct))
-        {
             await CreateAuditTicketAsync(db, observation, resolveReviewPermissionAsync);
-        }
 
         if (observation.Removed || observation.Action == TicketAction.Timeout)
             await UpdateActiveRestrictionsAsync(matching, observation, operationAudits, resolveReviewPermissionAsync, ct);

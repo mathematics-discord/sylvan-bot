@@ -35,8 +35,8 @@ public sealed class SylvanMailLifecycle(
             select new { Post = post, settings.CloseAfterHours };
 
         var current = await mapped
-                          .SingleOrDefaultAsync(ct)
-                      ?? throw NotMapped();
+                .SingleOrDefaultAsync(ct)
+            ?? throw NotMapped();
 
         DateTimeOffset now = DateTimeOffset.UtcNow;
 
@@ -52,8 +52,8 @@ public sealed class SylvanMailLifecycle(
         await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
 
         SylvanMailConversation post = await CurrentPosts(db)
-                                          .SingleOrDefaultAsync(item => item.ThreadId == threadId, ct)
-                                      ?? throw NotMapped();
+                .SingleOrDefaultAsync(item => item.ThreadId == threadId, ct)
+            ?? throw NotMapped();
 
         post.Unresolve();
         return await SaveResolutionAsync(db, post, ct);

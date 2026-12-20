@@ -12,13 +12,13 @@ public sealed partial class TicketCoordinator
 
         Ticket? ticket = await db.Tickets
             .Where(ticket => ticket.GuildId == guildId
-                             && !ticket.Hidden
-                             && ticket.ApprovedAtUtc == null
-                             && ticket.Status != TicketStatus.Reverted
-                             && ticket.Publications.Any(reference => reference.ChannelId == channelId
-                                                                     && reference.MessageId == messageId
-                                                                     && reference.Current
-                                                                     && !reference.Removed))
+                && !ticket.Hidden
+                && ticket.ApprovedAtUtc == null
+                && ticket.Status != TicketStatus.Reverted
+                && ticket.Publications.Any(reference => reference.ChannelId == channelId
+                    && reference.MessageId == messageId
+                    && reference.Current
+                    && !reference.Removed))
             .SingleOrDefaultAsync(token);
 
         if (ticket is null)

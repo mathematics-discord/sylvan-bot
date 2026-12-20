@@ -11,7 +11,7 @@ public sealed class TicketDmModule(
     IHostApplicationLifetime lifetime,
     ILogger logger) : InteractionModuleBase<IInteractionContext>
 {
-    [ComponentInteraction("ticket-dm-edit:*:*:*", true)]
+    [ComponentInteraction("ticket-dm-edit:*:*:*", ignoreGroupNames: true)]
     public async Task EditAsync(ulong guildId, ulong ownerId, long number)
     {
         if (Context.User.Id != ownerId
@@ -22,7 +22,7 @@ public sealed class TicketDmModule(
         using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(lifetime.ApplicationStopping);
         deadline.CancelAfter(TimeSpan.FromSeconds(2));
         TicketActor actor = await boundary.GetActorAsync(guildId, ownerId, deadline.Token);
-        Ticket? ticket = await coordinator.ShowAsync(actor, number, false, deadline.Token);
+        Ticket? ticket = await coordinator.ShowAsync(actor, number, hidden: false, deadline.Token);
 
         if (ticket is null || ticket.ModeratorUserId != ownerId || !ticket.CanCorrect(actor))
             throw new BotCommandException("This ticket is no longer available to edit.");
@@ -30,11 +30,11 @@ public sealed class TicketDmModule(
         await TicketModals.OpenAsync(editors, Context, ticket);
     }
 
-    [ModalInteraction("ticket-dm-kick-save:*:*:*:*", true)]
+    [ModalInteraction("ticket-dm-kick-save:*:*:*:*", ignoreGroupNames: true)]
     public Task SaveKickAsync(ulong guildId, ulong session, long number, int version, TicketCommentModal modal)
         => SaveAsync(guildId, session, number, version, new TicketModerationEditModal { Comment = modal.Comment });
 
-    [ModalInteraction("ticket-dm-save:*:*:*:*", true)]
+    [ModalInteraction("ticket-dm-save:*:*:*:*", ignoreGroupNames: true)]
     public Task SaveAsync(ulong guildId, ulong session, long number, int version, TicketModerationEditModal modal)
         => editors.SubmitAsync(
             guildId,

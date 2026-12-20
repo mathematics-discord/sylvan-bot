@@ -38,14 +38,14 @@ public union TicketReference(long, TicketMessage)
                 or "ptb.discord.com"
                 or "canary.discord.com";
 
-            var parts = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+            var parts = uri.AbsolutePath.Split(separator: '/', StringSplitOptions.RemoveEmptyEntries);
 
             var validLink = validHost
-                            && string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.Ordinal)
-                            && parts.Length == 4
-                            && string.Equals(parts[0], "channels", StringComparison.Ordinal)
-                            && ulong.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var linkGuild)
-                            && linkGuild == guildId;
+                && string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.Ordinal)
+                && parts.Length == 4
+                && string.Equals(parts[0], "channels", StringComparison.Ordinal)
+                && ulong.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var linkGuild)
+                && linkGuild == guildId;
 
             if (validLink)
             {

@@ -13,8 +13,8 @@ public sealed class TicketDeliveryWorker(
     IHostApplicationLifetime lifetime,
     ILogger logger) : BackgroundService, IDiscordGatewayHandler
 {
-    private readonly SemaphoreSlim _publications = new SemaphoreSlim(0, 1);
-    private readonly SemaphoreSlim _prompts = new SemaphoreSlim(0, 1);
+    private readonly SemaphoreSlim _publications = new SemaphoreSlim(initialCount: 0, maxCount: 1);
+    private readonly SemaphoreSlim _prompts = new SemaphoreSlim(initialCount: 0, maxCount: 1);
     private readonly ILogger _logger = logger.ForContext<TicketDeliveryWorker>();
     private readonly CancellationToken _stoppingToken = lifetime.ApplicationStopping;
     private bool _ready;
@@ -186,10 +186,8 @@ public sealed class TicketDeliveryWorker(
                 break;
 
             foreach (var ticket in batch)
-            {
                 if (await publisher.SynchronizeAsync(ticket.GuildId, ticket.Id, token))
                     reviewSummary.MarkDirty(ticket.GuildId);
-            }
 
             after = batch[^1].Id;
         }

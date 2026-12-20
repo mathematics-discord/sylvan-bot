@@ -28,7 +28,7 @@ public sealed class DiscordGuildEmojiImporter(HttpClient httpClient, ILogger log
 
         try
         {
-            await using MemoryStream imageStream = await DownloadAsync(source: source, ct: ct).ConfigureAwait(false);
+            await using MemoryStream imageStream = await DownloadAsync(source, ct).ConfigureAwait(false);
             using Image image = new Image(imageStream);
 
             RequestOptions options = new RequestOptions
@@ -36,7 +36,7 @@ public sealed class DiscordGuildEmojiImporter(HttpClient httpClient, ILogger log
                 CancelToken = ct, AuditLogReason = $"Emoji yoink by moderator {moderator.Id}; source emoji {source.Id}",
             };
 
-            created = await guild.CreateEmoteAsync(name: destinationName, image: image, options: options).ConfigureAwait(false);
+            created = await guild.CreateEmoteAsync(destinationName, image, options: options).ConfigureAwait(false);
         }
         catch (HttpException exception)
         {
@@ -108,7 +108,7 @@ public sealed class DiscordGuildEmojiImporter(HttpClient httpClient, ILogger log
         try
         {
             using HttpResponseMessage response = await httpClient
-                .GetAsync(requestUri: cdnUri, completionOption: HttpCompletionOption.ResponseHeadersRead, cancellationToken: ct)
+                .GetAsync(cdnUri, HttpCompletionOption.ResponseHeadersRead, ct)
                 .ConfigureAwait(false);
 
             if (response.StatusCode == HttpStatusCode.NotFound)
@@ -126,7 +126,7 @@ public sealed class DiscordGuildEmojiImporter(HttpClient httpClient, ILogger log
 
             while (true)
             {
-                var bytesRead = await responseStream.ReadAsync(buffer: buffer, cancellationToken: ct).ConfigureAwait(false);
+                var bytesRead = await responseStream.ReadAsync(buffer, ct).ConfigureAwait(false);
 
                 if (bytesRead == 0)
                     break;
@@ -134,7 +134,7 @@ public sealed class DiscordGuildEmojiImporter(HttpClient httpClient, ILogger log
                 if (imageStream.Length + bytesRead > MaximumEmojiBytes)
                     throw EmojiYoinkErrors.ImageTooLarge;
 
-                await imageStream.WriteAsync(buffer.AsMemory(start: 0, length: bytesRead), cancellationToken: ct).ConfigureAwait(false);
+                await imageStream.WriteAsync(buffer.AsMemory(start: 0, bytesRead), ct).ConfigureAwait(false);
             }
 
             imageStream.Position = 0;

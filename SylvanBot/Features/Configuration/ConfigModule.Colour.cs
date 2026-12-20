@@ -26,11 +26,11 @@ public sealed partial class ConfigModule
         {
             if (Context.Guild is null)
             {
-                await RespondAsync(text: ResponseNoGuild, ephemeral: true);
+                await RespondAsync(ResponseNoGuild, ephemeral: true);
                 return;
             }
 
-            var refusal = RoleColourReconciler.MappingProblem(guild: Context.Guild, sourceId: source.Id, colourId: display.Id);
+            var refusal = RoleColourReconciler.MappingProblem(Context.Guild, source.Id, display.Id);
 
             if (refusal is not null)
                 throw new BotCommandException(refusal);
@@ -38,20 +38,20 @@ public sealed partial class ConfigModule
             await DeferAsync(ephemeral: true);
 
             ImmutableArray<RoleColourOption> previous = await operations.ListConfiguredOptionsAsync(
-                guildId: Context.Guild.Id,
-                ct: lifetime.ApplicationStopping);
+                Context.Guild.Id,
+                lifetime.ApplicationStopping);
 
             (RoleColourOption option, var created) = await operations.UpsertMappingAsync(
-                guildId: Context.Guild.Id,
-                optionId: id,
-                sourceRoleId: source.Id,
-                displayRoleId: display.Id,
-                ct: lifetime.ApplicationStopping);
+                Context.Guild.Id,
+                id,
+                source.Id,
+                display.Id,
+                lifetime.ApplicationStopping);
 
             var incomplete = await reconciler.ReconcileGuildAsync(
-                guild: Context.Guild,
-                previousMappings: new Optional<ImmutableArray<RoleColourOption>>(previous),
-                ct: lifetime.ApplicationStopping);
+                Context.Guild,
+                new Optional<ImmutableArray<RoleColourOption>>(previous),
+                lifetime.ApplicationStopping);
 
             var action = created ? "Registered" : "Updated";
 
@@ -66,25 +66,25 @@ public sealed partial class ConfigModule
         {
             if (Context.Guild is null)
             {
-                await RespondAsync(text: ResponseNoGuild, ephemeral: true);
+                await RespondAsync(ResponseNoGuild, ephemeral: true);
                 return;
             }
 
             await DeferAsync(ephemeral: true);
 
             ImmutableArray<RoleColourOption> previous = await operations.ListConfiguredOptionsAsync(
-                guildId: Context.Guild.Id,
-                ct: lifetime.ApplicationStopping);
+                Context.Guild.Id,
+                lifetime.ApplicationStopping);
 
             RoleColourOption option = await operations.DeleteMappingAsync(
-                guildId: Context.Guild.Id,
-                optionId: id,
-                ct: lifetime.ApplicationStopping);
+                Context.Guild.Id,
+                id,
+                lifetime.ApplicationStopping);
 
             var incomplete = await reconciler.ReconcileGuildAsync(
-                guild: Context.Guild,
-                previousMappings: new Optional<ImmutableArray<RoleColourOption>>(previous),
-                ct: lifetime.ApplicationStopping);
+                Context.Guild,
+                new Optional<ImmutableArray<RoleColourOption>>(previous),
+                lifetime.ApplicationStopping);
 
             await FollowupAsync($"Deleted colour mapping `{option.OptionId}`.{CheckSummary(incomplete)}", ephemeral: true);
         }
@@ -95,15 +95,15 @@ public sealed partial class ConfigModule
         {
             if (Context.Guild is null)
             {
-                await RespondAsync(text: ResponseNoGuild, ephemeral: true);
+                await RespondAsync(ResponseNoGuild, ephemeral: true);
                 return;
             }
 
             await DeferAsync(ephemeral: true);
 
             ImmutableArray<RoleColourOption> mappings = await operations.ListConfiguredOptionsAsync(
-                guildId: Context.Guild.Id,
-                ct: lifetime.ApplicationStopping);
+                Context.Guild.Id,
+                lifetime.ApplicationStopping);
 
             if (mappings.IsEmpty)
             {
@@ -112,9 +112,9 @@ public sealed partial class ConfigModule
             }
 
             var incomplete = await reconciler.ReconcileGuildAsync(
-                guild: Context.Guild,
+                Context.Guild,
                 previousMappings: default,
-                ct: lifetime.ApplicationStopping);
+                lifetime.ApplicationStopping);
 
             await FollowupAsync($"Role colour check completed.{CheckSummary(incomplete)}", ephemeral: true);
         }

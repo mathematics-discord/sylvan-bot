@@ -18,7 +18,7 @@ public sealed class SylvanMailForum(DiscordSocketClient client, ILogger logger) 
         (SylvanMailStatus.Resolved, "\u2705"),
     ];
 
-    private readonly SemaphoreSlim _tagSetup = new SemaphoreSlim(1, 1);
+    private readonly SemaphoreSlim _tagSetup = new SemaphoreSlim(initialCount: 1, maxCount: 1);
 
     public async Task ValidateForumAsync(ulong guildId, ulong forumId, CancellationToken ct)
     {
@@ -114,7 +114,7 @@ public sealed class SylvanMailForum(DiscordSocketClient client, ILogger logger) 
         // Only read Sylvan's own starter messages, never staff discussion. Titles can be freely renamed.
         while (true)
         {
-            IReadOnlyCollection<IThreadChannel> archived = await forum.GetPublicArchivedThreadsAsync(100, before, Options(ct));
+            IReadOnlyCollection<IThreadChannel> archived = await forum.GetPublicArchivedThreadsAsync(limit: 100, before, Options(ct));
 
             found = await FindMatchingPostAsync(archived, number, ct);
 
@@ -158,11 +158,9 @@ public sealed class SylvanMailForum(DiscordSocketClient client, ILogger logger) 
         ForumTag[] tags = unread is { } statusTag ? [statusTag] : [];
 
         if (tags.Length == 0 && forum.Flags.HasFlag(ChannelFlags.RequireTag))
-        {
             tags = forum.Tags
                 .Take(1)
                 .ToArray();
-        }
 
         EmbedBuilder embed = new EmbedBuilder()
             .WithTitle($"Case #{post.Number}")
@@ -204,7 +202,6 @@ public sealed class SylvanMailForum(DiscordSocketClient client, ILogger logger) 
                 return new Missing { Deadline = deadline };
 
             if (!close && (refresh || thread.IsArchived || thread.IsLocked))
-            {
                 await thread.ModifyAsync(
                     properties =>
                     {
@@ -217,7 +214,6 @@ public sealed class SylvanMailForum(DiscordSocketClient client, ILogger logger) 
                                 : ThreadArchiveDuration.OneWeek;
                     },
                     Options(ct));
-            }
 
             var statusApplied = await ApplyStatusAsync(thread, conversation.Status.GetValueOrDefault(), close, ct);
 

@@ -6,6 +6,17 @@ public sealed class InteractionDiagnostics(ILogger logger)
     private readonly ILogger _logger = logger.ForContext<DiscordInteractionHandler>();
     private readonly string _serviceInstanceId = Environment.MachineName;
 
+    internal static bool IsCrabInteraction(IDiscordInteraction interaction) => interaction switch
+    {
+        SocketSlashCommand slash => slash.Data.Name is "crab" or "crab2" || GetSlashCommandName(slash) is "mod crab2" or "config crabs2",
+        SocketMessageComponent component => component.Data.CustomId.StartsWith("cr3:", StringComparison.Ordinal),
+        SocketModal modal => modal.Data.CustomId.StartsWith("cr3:", StringComparison.Ordinal),
+        _ => false,
+    };
+
+    /// <summary>Identifies command usage while withholding private Navy query targets and opaque component IDs.</summary>
+    /// <param name="interaction">Incoming gateway interaction.</param>
+    /// <returns>Command identity and permitted target metadata.</returns>
     public static CommandUsageDetails GetCommandUsageDetails(SocketInteraction interaction)
     {
         return interaction switch
@@ -25,21 +36,21 @@ public sealed class InteractionDiagnostics(ILogger logger)
             .ForContext("component", "interaction_dispatch")
             .ForContext("outcome", "received")
             .ForContext("gateway_delay_ms", (DateTimeOffset.UtcNow - context.Interaction.CreatedAt).TotalMilliseconds)
-            .ForContext("command_name", value: usage.CommandName)
-            .ForContext("invoker_user_id", value: context.User.Id)
-            .ForContext("invokee_user_id", value: usage.InvokeeUserId)
-            .ForContext("invokee_username", value: usage.InvokeeUsername)
-            .ForContext("invokee_source", value: usage.InvokeeSource)
+            .ForContext("command_name", usage.CommandName)
+            .ForContext("invoker_user_id", context.User.Id)
+            .ForContext("invokee_user_id", usage.InvokeeUserId)
+            .ForContext("invokee_username", usage.InvokeeUsername)
+            .ForContext("invokee_source", usage.InvokeeSource)
             .Debug("Command invoked");
     }
 
     public ILogger CreateInteractionDiagnosticsLogger(IInteractionContext context)
     {
         ILogger interactionLogger = _logger
-            .ForContext("diag_event", value: DiagEventName)
-            .ForContext("service_instance_id", value: _serviceInstanceId)
-            .ForContext("process_id", value: Environment.ProcessId)
-            .ForContext("interaction_id", value: context.Interaction.Id)
+            .ForContext("diag_event", DiagEventName)
+            .ForContext("service_instance_id", _serviceInstanceId)
+            .ForContext("process_id", Environment.ProcessId)
+            .ForContext("interaction_id", context.Interaction.Id)
             .ForContext("interaction_type", context.Interaction.Type.ToString());
 
         return context.Interaction is SocketInteraction socketInteraction
@@ -55,15 +66,15 @@ public sealed class InteractionDiagnostics(ILogger logger)
         CommandUsageDetails usage
     ) =>
         new InteractionLogScopeDetails(
-            ServiceInstanceId: _serviceInstanceId,
-            ProcessId: Environment.ProcessId,
-            InteractionId: interaction.Id,
+            _serviceInstanceId,
+            Environment.ProcessId,
+            interaction.Id,
             interaction.Type.ToString(),
             GetInteractionName(interaction),
             interaction.CreatedAt.UtcDateTime.ToString("O"),
-            UserId: context.User.Id,
-            GuildId: context.Guild?.Id,
-            ChannelId: context.Channel?.Id,
+            context.User.Id,
+            context.Guild?.Id,
+            context.Channel?.Id,
             interaction.Type == InteractionType.ApplicationCommand ? usage.CommandName : null);
 
     private static IEnumerable<SocketSlashCommandDataOption> EnumerateSlashOptions(IReadOnlyCollection<SocketSlashCommandDataOption> options)
@@ -87,6 +98,7 @@ public sealed class InteractionDiagnostics(ILogger logger)
             // Poll routes contain the choice. Never log it alongside the voter.
             SocketMessageComponent component when component.Data.CustomId.StartsWith("poll:", StringComparison.Ordinal) => "poll",
             SocketModal modal when modal.Data.CustomId.StartsWith("poll:", StringComparison.Ordinal) => "poll",
+            _ when IsCrabInteraction(interaction) => "crab",
             SocketMessageComponent component => component.Data.CustomId,
             SocketModal modal => modal.Data.CustomId,
             _ => interaction.Type.ToString(),
@@ -98,9 +110,9 @@ public sealed class InteractionDiagnostics(ILogger logger)
         IUser? invokee = messageCommand.Data.Message.Author;
 
         return new CommandUsageDetails(
-            CommandName: messageCommand.Data.Name,
-            InvokeeUserId: invokee?.Id,
-            InvokeeUsername: invokee?.Username,
+            messageCommand.Data.Name,
+            invokee?.Id,
+            invokee?.Username,
             "message_context_author");
     }
 
@@ -116,7 +128,7 @@ public sealed class InteractionDiagnostics(ILogger logger)
                     or ApplicationCommandOptionType.SubCommandGroup);
 
             if (subCommandOption is null)
-                return string.Join(" ", values: parts);
+                return string.Join(" ", parts);
 
             parts.Add(subCommandOption.Name);
             options = subCommandOption.Options;
@@ -126,6 +138,9 @@ public sealed class InteractionDiagnostics(ILogger logger)
     private static CommandUsageDetails GetSlashUsageDetails(SocketSlashCommand slashCommand)
     {
         var commandName = GetSlashCommandName(slashCommand);
+
+        if (string.Equals(slashCommand.Data.Name, "crab", StringComparison.Ordinal))
+            return new CommandUsageDetails(commandName, InvokeeUserId: null, InvokeeUsername: null, InvokeeSource: null);
 
         IEnumerable<SocketSlashCommandDataOption> options = EnumerateSlashOptions(slashCommand.Data.Options);
 
@@ -138,32 +153,32 @@ public sealed class InteractionDiagnostics(ILogger logger)
             {
                 case SocketGuildUser guildUser:
                     return new CommandUsageDetails(
-                        CommandName: commandName,
-                        InvokeeUserId: guildUser.Id,
-                        InvokeeUsername: guildUser.Username,
+                        commandName,
+                        guildUser.Id,
+                        guildUser.Username,
                         $"slash_option:{option.Name}");
                 case SocketUser socketUser:
                     return new CommandUsageDetails(
-                        CommandName: commandName,
-                        InvokeeUserId: socketUser.Id,
-                        InvokeeUsername: socketUser.Username,
+                        commandName,
+                        socketUser.Id,
+                        socketUser.Username,
                         $"slash_option:{option.Name}");
                 case IUser user:
                     return new CommandUsageDetails(
-                        CommandName: commandName,
-                        InvokeeUserId: user.Id,
-                        InvokeeUsername: user.Username,
+                        commandName,
+                        user.Id,
+                        user.Username,
                         $"slash_option:{option.Name}");
                 case ulong userId:
                     return new CommandUsageDetails(
-                        CommandName: commandName,
-                        InvokeeUserId: userId,
+                        commandName,
+                        userId,
                         InvokeeUsername: null,
                         $"slash_option:{option.Name}");
             }
         }
 
-        return new CommandUsageDetails(CommandName: commandName, InvokeeUserId: null, InvokeeUsername: null, InvokeeSource: null);
+        return new CommandUsageDetails(commandName, InvokeeUserId: null, InvokeeUsername: null, InvokeeSource: null);
     }
 
     private static CommandUsageDetails GetUserContextUsageDetails(SocketUserCommand userCommand)
@@ -171,9 +186,9 @@ public sealed class InteractionDiagnostics(ILogger logger)
         IUser? invokee = userCommand.Data.Member ?? ((IUserCommandInteractionData)userCommand.Data).User;
 
         return new CommandUsageDetails(
-            CommandName: userCommand.Data.Name,
-            InvokeeUserId: invokee?.Id,
-            InvokeeUsername: invokee?.Username,
+            userCommand.Data.Name,
+            invokee?.Id,
+            invokee?.Username,
             "user_context_target");
     }
 

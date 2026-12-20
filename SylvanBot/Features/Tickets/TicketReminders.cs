@@ -161,7 +161,7 @@ public sealed class TicketReminders(
             moderator.NextDeliveryUtc = now.AddSeconds(interval);
 
             if (ticket.InitialPromptPending)
-                ticket.InitialPromptAfterUtc = now.AddSeconds(Math.Min(300, interval));
+                ticket.InitialPromptAfterUtc = now.AddSeconds(Math.Min(val1: 300, interval));
 
             await db.SaveChangesAsync(token);
         }
@@ -267,9 +267,7 @@ public sealed class TicketReminders(
                 return false;
 
             if (ticket?.Hidden != false)
-            {
                 await channel.DeleteMessageAsync(moderator.PromptMessageId!.Value, TicketBoundary.Options(token));
-            }
             else
             {
                 Embed[] embeds = await PromptEmbedsAsync(db, ticket, token);

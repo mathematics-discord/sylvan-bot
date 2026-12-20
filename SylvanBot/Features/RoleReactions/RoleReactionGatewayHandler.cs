@@ -36,13 +36,13 @@ public sealed class RoleReactionGatewayHandler(DiscordSocketClient client, RoleR
                 try
                 {
                     await coordinator.ProcessReactionAsync(
-                        guildId: work.GuildId,
-                        channelId: work.ChannelId,
-                        messageId: work.MessageId,
-                        userId: work.UserId,
-                        emote: work.Emote,
-                        added: work.Added,
-                        ct: stoppingToken
+                        work.GuildId,
+                        work.ChannelId,
+                        work.MessageId,
+                        work.UserId,
+                        work.Emote,
+                        work.Added,
+                        stoppingToken
                     );
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -52,7 +52,7 @@ public sealed class RoleReactionGatewayHandler(DiscordSocketClient client, RoleR
                 catch (Exception exception)
                 {
                     logger.Error(
-                        exception: exception,
+                        exception,
                         "Role reaction failed in guild {GuildId} on message {MessageId} for member {UserId} and emoji {Emoji}",
                         work.GuildId,
                         work.MessageId,
@@ -68,15 +68,15 @@ public sealed class RoleReactionGatewayHandler(DiscordSocketClient client, RoleR
     }
 
     private Task AddedAsync(Cacheable<IUserMessage, ulong> message, Cacheable<IMessageChannel, ulong> channel, SocketReaction reaction) => Enqueue(
-        messageId: message.Id,
-        channelId: channel.Id,
-        reaction: reaction,
+        message.Id,
+        channel.Id,
+        reaction,
         added: true);
 
     private Task RemovedAsync(Cacheable<IUserMessage, ulong> message, Cacheable<IMessageChannel, ulong> channel, SocketReaction reaction) => Enqueue(
-        messageId: message.Id,
-        channelId: channel.Id,
-        reaction: reaction,
+        message.Id,
+        channel.Id,
+        reaction,
         added: false);
 
     private Task Enqueue(ulong messageId, ulong channelId, SocketReaction reaction, bool added)
@@ -87,20 +87,20 @@ public sealed class RoleReactionGatewayHandler(DiscordSocketClient client, RoleR
             return Task.CompletedTask;
 
         ReactionWork work = new ReactionWork(
-            GuildId: guildChannel.GuildId,
-            ChannelId: channelId,
-            MessageId: messageId,
-            UserId: reaction.UserId,
-            Emote: reaction.Emote,
-            Added: added);
+            guildChannel.GuildId,
+            channelId,
+            messageId,
+            reaction.UserId,
+            reaction.Emote,
+            added);
 
         if (!_reactions.Writer.TryWrite(work))
 
             logger.Warning(
                 "Role reaction queue full or closed in guild {GuildId} on message {MessageId} for member {UserId}; toggle the reaction to retry",
-                propertyValue0: work.GuildId,
-                propertyValue1: messageId,
-                propertyValue2: reaction.UserId
+                work.GuildId,
+                messageId,
+                reaction.UserId
             );
 
 

@@ -33,8 +33,7 @@ public sealed record SylvanMailDeliveryOutcome
             ? new SylvanMailDeliveryOutcome { State = SylvanMailDeliveryState.Refused, Detail = rejection }
             : new SylvanMailDeliveryOutcome
             {
-                State = SylvanMailDeliveryState.Unpublished,
-                Detail = "Saved but unpublished: delivery could not start. No automatic resend.",
+                State = SylvanMailDeliveryState.Unpublished, Detail = "Saved but unpublished: delivery could not start. No automatic resend.",
             };
     }
 }

@@ -3,31 +3,59 @@ using System.Text.Json.Serialization;
 
 namespace SylvanBot.Application.Features.Crabs;
 
+/// <summary>Durable state of the ordered boards, outstanding send, and safe cleanup work.</summary>
+/// <param name="Active">Confirmed posts, at most one per slot.</param>
+/// <param name="Retiring">Superseded or displaced posts still requiring verified cleanup.</param>
+/// <param name="Sending">Reserved request whose outcome is unknown, or null if another create may begin.</param>
+/// <param name="Reserved">Issue seen on Discord but still awaiting a complete post at the destination.</param>
+/// <param name="Search">Progress reconciling the outstanding send, absent before the first history read.</param>
 public sealed record CrabPublication(
     CrabPublication.Post[] Active,
     CrabPublication.Post[] Retiring,
     CrabPublication.Attempt? Sending,
-    GazetteIssue? Reserved)
+    GazetteIssue? Reserved,
+    CrabPublication.ReceiptSearch? Search = null)
 {
+    /// <summary>Required relative order of the bot’s posts. Other messages can intervene.</summary>
     public enum Slot
     {
+        /// <summary>Top callers in the Expedition Register.</summary>
         Register,
+
+        /// <summary>Incumbent and lifetime service in supreme command.</summary>
         Office,
+
+        /// <summary>Fifty most senior officers.</summary>
         Navy,
+
+        /// <summary>Latest verified issue, once one is due.</summary>
         Gazette,
     }
 
+    /// <summary>Gets issue whose complete post has been confirmed, or null before first publication.</summary>
     [JsonIgnore]
     public GazetteIssue? Current => Find(Slot.Gazette)?.Identity.Issue;
 
+    /// <summary>Reads a saved checkpoint including older attempts without a search cursor.</summary>
+    /// <param name="json">Stored publication JSON, or null before the first board.</param>
+    /// <returns>Restored state or an empty board set.</returns>
     public static CrabPublication Read(string? json) => json is null
-        ? new CrabPublication([], [], null, null)
+        ? new CrabPublication([], [], Sending: null, Reserved: null)
         : JsonSerializer.Deserialize<CrabPublication>(json) ?? throw new InvalidDataException("Invalid publication checkpoint.");
 
+    /// <summary>Serialises the checkpoint without names or rendered content.</summary>
+    /// <returns>JSON for the guild’s publication column.</returns>
     public string Write() => JsonSerializer.Serialize(this);
 
+    /// <summary>Looks up the confirmed post for a board.</summary>
+    /// <param name="slot">Position in the board order.</param>
+    /// <returns>The active post, or null if this slot has never been confirmed.</returns>
     public Post? Find(Slot slot) => Array.Find(Active, post => post.Identity.Slot == slot);
 
+    /// <summary>Selects the next publishable issue without advancing coverage.</summary>
+    /// <param name="settings">Guild commissioning and daily close boundaries.</param>
+    /// <param name="now">UTC instant used for the noon cutoff.</param>
+    /// <returns>The outstanding reservation or a newly due issue. Absent during an unresolved send or when caught up.</returns>
     public Optional<GazetteIssue> Next(CrabSettings settings, DateTimeOffset now)
     {
         if (Sending is not null || settings.CommissionedAtUtc is not { } first || settings.ClosedThrough is not { } closed)
@@ -39,12 +67,17 @@ public sealed record CrabPublication(
         return GazetteIssue.Due(now, GazetteIssue.Day(first), closed, Current);
     }
 
-    public bool Complete(ulong destination)
+    /// <summary>Checks whether the confirmed set permits cleanup of superseded posts.</summary>
+    /// <param name="destination">Configured leaderboard channel.</param>
+    /// <returns>True when all required posts follow one another there and no reserved replacement remains.</returns>
+    public bool BoardsInOrder(ulong destination)
     {
         ulong previous = 0;
+
         foreach (Slot slot in Enum.GetValues<Slot>())
         {
             Post? post = Find(slot);
+
             if (post is null)
                 return slot == Slot.Gazette && Reserved is null;
 
@@ -57,91 +90,214 @@ public sealed record CrabPublication(
         return Reserved is null;
     }
 
+    /// <summary>Reserves a single create. Save this checkpoint before contacting Discord.</summary>
+    /// <param name="attempt">Identity and expected content of the proposed post.</param>
+    /// <returns>State that blocks further creates pending confirmation or definite rejection.</returns>
+    /// <exception cref="InvalidOperationException">A send is unresolved, or the issue and slot do not agree.</exception>
     public CrabPublication Begin(Attempt attempt)
     {
-        if (Sending is not null || (attempt.Slot == Slot.Gazette) != (attempt.Issue is not null))
+        if (Sending is not null || attempt.Slot == Slot.Gazette != attempt.Issue is not null)
             throw new InvalidOperationException("Conflicting publication attempt.");
 
-        return this with { Sending = attempt };
+        return this with { Sending = attempt, Search = null };
     }
 
-    public CrabPublication Reject() => this with { Sending = null };
+    /// <summary>Releases a send only after conclusive non-delivery.</summary>
+    /// <returns>A checkpoint that permits regrouping unissued days and preserves an earlier displaced issue.</returns>
+    public CrabPublication Reject() => this with { Sending = null, Search = null };
 
+    /// <summary>Forgets a retired post after confirming deletion or absence.</summary>
+    /// <param name="id">Message that no longer needs cleanup.</param>
+    /// <returns>State with all other retirement evidence intact.</returns>
     public CrabPublication Cleaned(ulong id)
     {
         Post[] remaining = Retiring
             .Where(post => post.Id != id)
             .ToArray();
+
         return this with { Retiring = remaining };
     }
 
+    /// <summary>Excludes older, active, and superseded posts from receipt matching.</summary>
+    /// <param name="channel">Observed channel ID.</param>
+    /// <param name="id">Observed message ID.</param>
+    /// <param name="component">Observed text component ID.</param>
+    /// <returns>True if the identifiers fit this send. Ownership and content require independent checks.</returns>
     public bool Candidate(ulong channel, ulong id, int component)
     {
-        return Sending is { } attempt && attempt.Channel == channel && id > attempt.After && component == attempt.Component
+        return Sending is { } attempt
+            && attempt.Channel == channel
+            && id > attempt.After
+            && component == attempt.Component
             && !Array.Exists(Active, post => post.Id == id)
             && !Array.Exists(Retiring, post => post.Id == id);
     }
 
-    public CrabPublication Confirm(ulong destination, ulong id, ulong? attachment, bool complete)
+    /// <summary>Advances one descending history page, retaining a possible match until uniqueness is established.</summary>
+    /// <param name="messageIds">All message IDs on the fetched page.</param>
+    /// <param name="matches">IDs on that page passing ownership, component, masthead, and text checks.</param>
+    /// <returns>Progress to checkpoint before reading another page. Exhaustion alone never authorises a resend.</returns>
+    public CrabPublication SearchPage(ulong[] messageIds, IEnumerable<ulong> matches)
     {
         Attempt attempt = Sending ?? throw new InvalidOperationException("No outstanding publication.");
-        if (!Candidate(attempt.Channel, id, attempt.Component))
-            throw new InvalidOperationException("A replacement must follow the confirmed prefix.");
+        ReceiptSearch search = Search ?? new ReceiptSearch();
 
+        if (search.Finished)
+            return this;
+
+        var oldest = messageIds
+            .DefaultIfEmpty(0UL)
+            .Min();
+
+        var reachedStart = messageIds.Length < ReceiptSearch.PageSize || oldest <= attempt.After;
+        var candidate = search.CandidateId;
+
+        foreach (var id in matches)
+        {
+            if (id == candidate || !Candidate(attempt.Channel, id, attempt.Component))
+                continue;
+
+            if (candidate.HasValue)
+                return this with { Search = new ReceiptSearch(oldest, CandidateId: null, Finished: true, Ambiguous: true) };
+
+            candidate = id;
+        }
+
+        return this with { Search = new ReceiptSearch(oldest, candidate, reachedStart) };
+    }
+
+    /// <summary>Records an observed post. Only complete delivery to the configured channel advances the active slot.</summary>
+    /// <param name="destination">Current channel, which may have changed after reservation.</param>
+    /// <param name="id">Verified message following the reserved prefix.</param>
+    /// <param name="attachment">Observed supplement ID, absent on text-only posts.</param>
+    /// <param name="complete">Whether all required content and attachment checks passed.</param>
+    /// <returns>Updated board state or retirement evidence for a partial or displaced post.</returns>
+    public CrabPublication Confirm(ulong destination, ulong id, ulong? attachment, bool complete)
+    {
+        Attempt attempt = MatchReceipt(id);
         Post post = new Post(attempt, id, attachment);
         var newIssue = attempt.Issue is not null && attempt.Issue != Current;
+
         if (destination != attempt.Channel || !complete || attempt.Proof.HasFile != attachment.HasValue)
-        {
             // A displaced or partial issue still owns its number, but cannot advance coverage.
             return this with
             {
-                Sending = null,
-                Retiring = [.. Retiring, post],
-                Reserved = newIssue ? attempt.Issue : Reserved,
+                Sending = null, Search = null, Retiring = [.. Retiring, post], Reserved = newIssue ? attempt.Issue : Reserved,
             };
-        }
 
         Post? previous = Find(attempt.Slot);
-        var remaining = Active
+
+        IEnumerable<Post> remaining = Active
             .Where(p => p.Identity.Slot != attempt.Slot);
+
         return this with
         {
             Sending = null,
+            Search = null,
             Reserved = newIssue ? null : Reserved,
             Active = [.. remaining, post],
             Retiring = previous is null ? Retiring : [.. Retiring, previous],
         };
     }
 
+    /// <summary>Records a verified in-place edit without changing coverage.</summary>
+    /// <param name="existing">Active post whose edit was checked.</param>
+    /// <param name="proof">Expected content now present on Discord.</param>
+    /// <param name="attachment">Verified replacement attachment ID, absent if the post is now plain.</param>
+    /// <returns>Checkpoint with the edited post’s new evidence.</returns>
     public CrabPublication Updated(Post existing, Proof proof, ulong? attachment)
     {
         Post updated = existing with { Identity = existing.Identity with { Proof = proof }, Attachment = attachment };
+
         Post[] active = Active
             .Select(post => post == existing ? updated : post)
             .ToArray();
+
         return this with { Active = active };
     }
 
+    private Attempt MatchReceipt(ulong id)
+    {
+        Attempt attempt = Sending ?? throw new InvalidOperationException("No outstanding publication.");
+
+        if (Search is not null && (!Search.Finished || Search.CandidateId != id))
+            throw new InvalidOperationException("Recovery requires a unique receipt across the entire search.");
+
+        if (!Candidate(attempt.Channel, id, attempt.Component))
+            throw new InvalidOperationException("A replacement must follow the confirmed prefix.");
+
+        return attempt;
+    }
+
+    /// <summary>A proposed checkpoint or send outcome to reconcile against the latest guild settings.</summary>
     public union Update(CrabPublication, Receipt, Rejection);
 
+    /// <summary>Progress of a bounded search for one positively identified post.</summary>
+    /// <param name="Before">Exclusive upper message ID for the next page, zero before searching.</param>
+    /// <param name="CandidateId">Sole match so far, absent for zero or multiple matches.</param>
+    /// <param name="Finished">True after reaching the history boundary or detecting a duplicate.</param>
+    /// <param name="Ambiguous">True if distinct posts matched the same request.</param>
+    public sealed record ReceiptSearch(ulong Before = 0, ulong? CandidateId = null, bool Finished = false, bool Ambiguous = false)
+    {
+        /// <summary>Maximum messages examined per recovery pass.</summary>
+        public const int PageSize = 100;
+    }
+
+    /// <summary>A positively identified Discord message awaiting a durable decision.</summary>
+    /// <param name="Id">Discord message ID.</param>
+    /// <param name="Attachment">Observed file ID or null if missing.</param>
+    /// <param name="Complete">Whether text, components, and required file metadata match the reservation.</param>
     public sealed record Receipt(ulong Id, ulong? Attachment, bool Complete);
 
+    /// <summary>A definitive send rejection. A timeout or missing history is insufficient.</summary>
     public sealed record Rejection;
 
+    /// <summary>Fingerprints of the intended post, retained without the rendered names.</summary>
+    /// <param name="TextHash">SHA-256 of the UTF-8 text component.</param>
+    /// <param name="Bytes">Supplement length in bytes, zero without a file.</param>
+    /// <param name="FileHash">SHA-256 of the supplement, absent for text-only posts.</param>
     public sealed record Proof(string TextHash, int Bytes, string? FileHash)
     {
+        /// <summary>Gets a value indicating whether whether publication requires a complete supplement.</summary>
         [JsonIgnore]
         public bool HasFile => FileHash is not null;
     }
 
+    /// <summary>Identity fixed before one Discord create and retained with any resulting post.</summary>
+    /// <param name="Channel">Channel where the request was made.</param>
+    /// <param name="Slot">Purpose of the post.</param>
+    /// <param name="Component">Random ID on the identifying text component.</param>
+    /// <param name="After">Exclusive lower message bound including the confirmed board prefix.</param>
+    /// <param name="Issue">Exact issue for a Gazette, otherwise null.</param>
+    /// <param name="Proof">Expected text and supplement fingerprints.</param>
     public sealed record Attempt(ulong Channel, Slot Slot, int Component, ulong After, GazetteIssue? Issue, Proof Proof)
     {
+        /// <summary>Rechecks the destination and issue before the send becomes outstanding.</summary>
+        /// <param name="destination">Currently configured channel.</param>
+        /// <param name="current">Last confirmed issue, eligible for repair.</param>
+        /// <param name="due">Issue currently eligible for publication, if any.</param>
+        /// <returns>True for a valid destination and a board, repair, or still-due issue.</returns>
         public bool CanReserve(ulong? destination, GazetteIssue? current, Optional<GazetteIssue> due) =>
             Channel == destination && (Issue is null || Issue == current || Issue == due.ValueOrDefault);
     }
 
+    /// <summary>Receipt kept until the post is safely replaced and removed.</summary>
+    /// <param name="Identity">Origin and last verified content.</param>
+    /// <param name="Id">Discord message ID.</param>
+    /// <param name="Attachment">Last observed attachment ID, absent when no file was present.</param>
     public sealed record Post(Attempt Identity, ulong Id, ulong? Attachment)
     {
+        /// <summary>Checks the saved evidence for a supplement whose attachment ID alone cannot establish its contents.</summary>
+        /// <param name="desired">Content intended for this edit.</param>
+        /// <param name="observedAttachment">ID returned by the latest Discord read.</param>
+        /// <returns>True for text-only output or an unchanged, previously confirmed file. The message shape is checked separately.</returns>
+        public bool VerifiesFile(Proof desired, ulong? observedAttachment) =>
+            !desired.HasFile || (Identity.Proof == desired && Attachment.HasValue && Attachment == observedAttachment);
+
+        /// <summary>Checks relative order without requiring contiguous messages.</summary>
+        /// <param name="channel">Expected leaderboard channel.</param>
+        /// <param name="previous">ID of the preceding confirmed post, or zero for the Register.</param>
+        /// <returns>True if this message belongs to that channel and follows the prefix.</returns>
         public bool Follows(ulong channel, ulong previous) => Identity.Channel == channel && Id > previous;
     }
 }

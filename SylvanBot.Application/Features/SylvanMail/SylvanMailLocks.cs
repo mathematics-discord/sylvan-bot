@@ -2,8 +2,8 @@
 
 public sealed class SylvanMailLocks
 {
-    private readonly SemaphoreSlim _mailbox = new SemaphoreSlim(1, 1);
-    private readonly SemaphoreSlim _settings = new SemaphoreSlim(1, 1);
+    private readonly SemaphoreSlim _mailbox = new SemaphoreSlim(initialCount: 1, maxCount: 1);
+    private readonly SemaphoreSlim _settings = new SemaphoreSlim(initialCount: 1, maxCount: 1);
 
     public Task<IDisposable> MailboxAsync(CancellationToken ct) => AcquireAsync(_mailbox, ct);
 

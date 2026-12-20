@@ -30,8 +30,9 @@ public sealed class EmojiYoinkModule(DiscordGuildEmojiImporter importer) : Slash
                 throw EmojiYoinkErrors.SourceAlreadyInGuild;
 
             await DeferAsync().ConfigureAwait(false);
+
             GuildEmote created = await importer
-                .ImportAsync(guild: guild, moderator: Context.User, source: source, ct: CancellationToken.None)
+                .ImportAsync(guild, Context.User, source, CancellationToken.None)
                 .ConfigureAwait(false);
 
             await FollowupAsync($"Added emoji {created}.").ConfigureAwait(false);

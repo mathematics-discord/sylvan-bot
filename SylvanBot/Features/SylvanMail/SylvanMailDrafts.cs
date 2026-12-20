@@ -13,7 +13,7 @@ public sealed class SylvanMailDrafts(DiscordSocketClient client, ILogger logger)
     {
         ImmutableArray<SylvanMailAttachment> attachments = source
             .Attachments
-            .Select(item => new SylvanMailAttachment(Url: item.Url, Filename: item.Filename, Size: item.Size, item.IsSpoiler()))
+            .Select(item => new SylvanMailAttachment(item.Url, item.Filename, item.Size, item.IsSpoiler()))
             .ToImmutableArray();
 
         var unsupported =
@@ -25,15 +25,15 @@ public sealed class SylvanMailDrafts(DiscordSocketClient client, ILogger logger)
             || (string.IsNullOrWhiteSpace(source.Content) && attachments.IsEmpty && source.Embeds.Count > 0);
 
         return new SylvanMailMessage(
-            SourceMessageId: source.Id,
-            SourceChannelId: source.Channel.Id,
-            AuthorId: source.Author.Id,
-            Timestamp: source.Timestamp,
-            Username: source.Author.Username,
-            GuildId: guildId,
+            source.Id,
+            source.Channel.Id,
+            source.Author.Id,
+            source.Timestamp,
+            source.Author.Username,
+            guildId,
             source.Content ?? string.Empty,
-            Attachments: attachments,
-            UnsupportedContent: unsupported);
+            attachments,
+            unsupported);
     }
 
     public async Task<DotNext.Optional<SylvanMailMessage>> ReadDraftAsync(
@@ -43,12 +43,12 @@ public sealed class SylvanMailDrafts(DiscordSocketClient client, ILogger logger)
         SylvanMailDraftAction action,
         CancellationToken ct)
     {
-        IMessageChannel channel = await MessageChannelAsync(client: client, channelId: threadId, ct: ct, retryMode: RetryMode.RetryRatelimit);
+        IMessageChannel channel = await MessageChannelAsync(client, threadId, ct, RetryMode.RetryRatelimit);
 
         if (channel is not IThreadChannel thread)
             return default;
 
-        IMessage fetched = await channel.GetMessageAsync(id: messageId, mode: CacheMode.AllowDownload, ReactionOptions(ct));
+        IMessage fetched = await channel.GetMessageAsync(messageId, CacheMode.AllowDownload, ReactionOptions(ct));
 
         if (fetched is not IUserMessage source)
             return default;
@@ -68,7 +68,7 @@ public sealed class SylvanMailDrafts(DiscordSocketClient client, ILogger logger)
             return default;
 
         var content = source.Content ?? string.Empty;
-        SylvanMailReply? reply = SylvanMailReply.Parse(content: content, botId: client.CurrentUser.Id, replyToBot: false, replyPingEnabled: false);
+        SylvanMailReply? reply = SylvanMailReply.Parse(content, client.CurrentUser.Id, replyToBot: false, replyPingEnabled: false);
         var hasReplyPing = source.Type == MessageType.Reply && source.MentionedUserIds.Contains(client.CurrentUser.Id);
 
         // A body mention prepares a draft without needing the referenced message.
@@ -79,27 +79,27 @@ public sealed class SylvanMailDrafts(DiscordSocketClient client, ILogger logger)
             if (!replyToBot && source.Reference?.MessageId.IsSpecified == true)
             {
                 IMessage? referenced = await channel.GetMessageAsync(
-                    id: source.Reference.MessageId.Value,
-                    mode: CacheMode.AllowDownload,
+                    source.Reference.MessageId.Value,
+                    CacheMode.AllowDownload,
                     ReactionOptions(ct));
 
                 replyToBot = referenced?.Author.Id == client.CurrentUser.Id;
             }
 
-            reply = SylvanMailReply.Parse(content: content, botId: client.CurrentUser.Id, replyToBot: replyToBot, replyPingEnabled: true);
+            reply = SylvanMailReply.Parse(content, client.CurrentUser.Id, replyToBot, replyPingEnabled: true);
         }
 
         if (reply is null)
         {
-            await SetDraftReadyAsync(threadId: threadId, messageId: messageId, ready: false, ct: ct);
+            await SetDraftReadyAsync(threadId, messageId, ready: false, ct);
 
-            return new DotNext.Optional<SylvanMailMessage>(ReadMessage(source: source, guildId: thread.GuildId));
+            return new DotNext.Optional<SylvanMailMessage>(ReadMessage(source, thread.GuildId));
         }
 
         var prefix = action != SylvanMailDraftAction.SendSigned ? "From staff: " : $"From {Format.Sanitize(source.Author.Username)}: ";
 
         return new DotNext.Optional<SylvanMailMessage>(
-            ReadMessage(source: source, guildId: thread.GuildId) with { Content = reply.Content, OutboundPrefix = prefix });
+            ReadMessage(source, thread.GuildId) with { Content = reply.Content, OutboundPrefix = prefix });
     }
 
     public async Task SetDraftReadyAsync(ulong threadId, ulong messageId, bool ready, CancellationToken ct)
@@ -108,10 +108,10 @@ public sealed class SylvanMailDrafts(DiscordSocketClient client, ILogger logger)
 
         try
         {
-            IMessageChannel channel = await MessageChannelAsync(client: client, channelId: threadId, ct: ct, retryMode: RetryMode.RetryRatelimit);
+            IMessageChannel channel = await MessageChannelAsync(client, threadId, ct, RetryMode.RetryRatelimit);
             timing.Next("message");
 
-            if (await channel.GetMessageAsync(id: messageId, mode: CacheMode.AllowDownload, ReactionOptions(ct)) is not IUserMessage message)
+            if (await channel.GetMessageAsync(messageId, CacheMode.AllowDownload, ReactionOptions(ct)) is not IUserMessage message)
                 return;
 
             Emoji oldSend = new Emoji("\U0001F4E4");
@@ -124,7 +124,7 @@ public sealed class SylvanMailDrafts(DiscordSocketClient client, ILogger logger)
             foreach (var control in new[] { AnonymousEmoji, SignedEmoji, CancelEmoji })
             {
                 Emoji emoji = new Emoji(control);
-                var marked = message.Reactions.TryGetValue(key: emoji, out ReactionMetadata reaction) && reaction.IsMe;
+                var marked = message.Reactions.TryGetValue(emoji, out ReactionMetadata reaction) && reaction.IsMe;
 
                 if (ready == marked)
                     continue;
@@ -145,24 +145,24 @@ public sealed class SylvanMailDrafts(DiscordSocketClient client, ILogger logger)
 
                 if (add)
 
-                    await message.AddReactionAsync(emote: emoji, ReactionOptions(ct));
+                    await message.AddReactionAsync(emoji, ReactionOptions(ct));
 
                 else
 
-                    await message.RemoveReactionAsync(emote: emoji, userId: client.CurrentUser.Id, ReactionOptions(ct));
+                    await message.RemoveReactionAsync(emoji, client.CurrentUser.Id, ReactionOptions(ct));
             }
         }
         catch (Exception exception)
         {
-            LogFailure(logger: logger, "draft reaction", sourceId: messageId, exception: exception);
+            LogFailure(logger, "draft reaction", messageId, exception);
         }
     }
 
     public async Task ClearReactionsAsync(ulong threadId, ulong messageId, CancellationToken ct)
     {
-        IMessageChannel channel = await MessageChannelAsync(client: client, channelId: threadId, ct: ct, retryMode: RetryMode.RetryRatelimit);
+        IMessageChannel channel = await MessageChannelAsync(client, threadId, ct, RetryMode.RetryRatelimit);
 
-        if (await channel.GetMessageAsync(id: messageId, mode: CacheMode.AllowDownload, ReactionOptions(ct)) is IUserMessage message)
+        if (await channel.GetMessageAsync(messageId, CacheMode.AllowDownload, ReactionOptions(ct)) is IUserMessage message)
             await message.RemoveAllReactionsAsync(ReactionOptions(ct));
     }
 
@@ -176,14 +176,14 @@ public sealed class SylvanMailDrafts(DiscordSocketClient client, ILogger logger)
         try
         {
             IMessageChannel channel = await MessageChannelAsync(
-                client: client,
-                channelId: message.SourceChannelId,
-                ct: ct,
-                retryMode: RetryMode.RetryRatelimit);
+                client,
+                message.SourceChannelId,
+                ct,
+                RetryMode.RetryRatelimit);
 
             timing.Next("message");
 
-            if (await channel.GetMessageAsync(id: message.SourceMessageId, mode: CacheMode.AllowDownload, ReactionOptions(ct)) is IUserMessage source)
+            if (await channel.GetMessageAsync(message.SourceMessageId, CacheMode.AllowDownload, ReactionOptions(ct)) is IUserMessage source)
             {
                 timing.Next("clear_reactions");
                 await source.RemoveAllReactionsAsync(ReactionOptions(ct));
@@ -194,7 +194,7 @@ public sealed class SylvanMailDrafts(DiscordSocketClient client, ILogger logger)
         catch (Exception exception)
         {
             // The payload was delivered; a failed reaction must never turn it into a failed delivery or cause a resend.
-            LogFailure(logger: logger, "success reaction", sourceId: message.SourceMessageId, exception: exception);
+            LogFailure(logger, "success reaction", message.SourceMessageId, exception);
         }
     }
 

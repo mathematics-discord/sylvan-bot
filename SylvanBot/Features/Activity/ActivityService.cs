@@ -13,13 +13,13 @@ public sealed class ActivityService(IDbContextFactory<BotDbContext> contexts, Di
 {
     private readonly ConcurrentDictionary<ulong, SemaphoreSlim> _gates = new ConcurrentDictionary<ulong, SemaphoreSlim>();
 
-    public static decimal Award(decimal weight, decimal recent, long cap) => cap == 0 ? weight : Math.Min(weight, Math.Max(0, cap - recent));
+    public static decimal Award(decimal weight, decimal recent, long cap) => cap == 0 ? weight : Math.Min(weight, Math.Max(val1: 0, cap - recent));
 
     public static decimal ResolveWeight(IReadOnlyDictionary<ulong, decimal> weights, ulong channelId, ulong parentId, ulong? categoryId)
     {
         if (weights.TryGetValue(channelId, out var weight)
             || weights.TryGetValue(parentId, out weight)
-            || categoryId.HasValue && weights.TryGetValue(categoryId.Value, out weight))
+            || (categoryId.HasValue && weights.TryGetValue(categoryId.Value, out weight)))
             return weight;
 
         return 1m;
@@ -27,7 +27,7 @@ public sealed class ActivityService(IDbContextFactory<BotDbContext> contexts, Di
 
     public async Task RunAsync(ulong guildId, Func<BotDbContext, Task> action, CancellationToken ct)
     {
-        SemaphoreSlim gate = _gates.GetOrAdd(guildId, _ => new SemaphoreSlim(1, 1));
+        SemaphoreSlim gate = _gates.GetOrAdd(guildId, _ => new SemaphoreSlim(initialCount: 1, maxCount: 1));
         await gate.WaitAsync(ct);
 
         try
@@ -133,7 +133,7 @@ public sealed class ActivityService(IDbContextFactory<BotDbContext> contexts, Di
                     await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(ct);
 
                     if (newMember)
-                        await AddMemberAsync(db, channel.Guild.Id, member.UserId, 0m, ct);
+                        await AddMemberAsync(db, channel.Guild.Id, member.UserId, xp: 0m, ct);
 
                     if (xp > 0)
                     {

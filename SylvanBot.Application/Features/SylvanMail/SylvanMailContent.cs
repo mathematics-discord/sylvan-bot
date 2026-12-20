@@ -34,12 +34,12 @@ internal static class SylvanMailContent
 
         while (index < content.Length)
         {
-            var length = Math.Min(val1: size, content.Length - index);
+            var length = Math.Min(size, content.Length - index);
 
             if (index + length < content.Length && char.IsHighSurrogate(content[(index + length) - 1]))
                 length--;
 
-            chunks.Add(content.Substring(startIndex: index, length: length));
+            chunks.Add(content.Substring(index, length));
             index += length;
         }
 
