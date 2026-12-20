@@ -48,8 +48,8 @@ public sealed partial class CrabGame
                 return Refusal.Duplicate;
 
             NavyCall call = player is null
-                ? new NavyCall(summonerId, now)
-                : new NavyCall(summonerId, now, player.LastInvokedAt, player.Best);
+                ? new NavyCall(summonerId, now, InteractionId: interactionId)
+                : new NavyCall(summonerId, now, player.LastInvokedAt, player.Best, interactionId);
 
             if (call.CheckCooldown().TryGet(out Cooldown? cooldown))
                 return cooldown;
@@ -63,7 +63,7 @@ public sealed partial class CrabGame
                 db.CrabPlayers.Add(player);
             }
 
-            Accepted prepared = await PrepareSummonAsync(db, settings, call, interactionId, ct);
+            Accepted prepared = await PrepareSummonAsync(db, settings, call, ct);
             player.Accept(interactionId, now, prepared.Dispatch.PersonalBest);
             return await SaveSummonAsync(db, player, interactionId, prepared, ct);
         }
@@ -106,30 +106,30 @@ public sealed partial class CrabGame
         }
     }
 
-    private async Task<Accepted> PrepareSummonAsync(BotDbContext db, CrabSettings settings, NavyCall call, ulong interactionId, CancellationToken ct)
+    private async Task<Accepted> PrepareSummonAsync(BotDbContext db, CrabSettings settings, NavyCall call, CancellationToken ct)
     {
         var commissioning = settings.CommissionedAtUtc is null;
 
-        (Navy atDispatch, CrabTenure open) = commissioning
+        (Navy beforeDraw, CrabTenure open) = commissioning
             ? await CommissionAsync(db, settings, call.NowUtc, ct)
             : await LoadNavyAsync(db, settings.GuildId, ct);
 
-        NavyResult draw = atDispatch.DrawEligibleCrew(call, _draws.NextDouble, _draws.Next);
+        NavyResult draw = beforeDraw.DrawEligibleCrew(call, _draws.NextDouble, _draws.Next, ct);
 
         if (draw is Inspection inspection)
         {
             TrackPersonnel(db, commissioning, inspection.Navy, [inspection.Change]);
-            return PrepareDelivery(inspection.Dispatch, inspection.Officer);
+            return PrepareDelivery(inspection.Dispatch, inspection.Officer with { Crab = inspection.Change.Final });
         }
 
         Expedition voyage = (Expedition)draw.Value;
         TrackPersonnel(db, commissioning, voyage.Navy, voyage.Changes);
-        RecordPromotions(db, voyage.DailyRegister, interactionId, call.NowUtc);
+        RecordPromotions(db, voyage.DailyRegister, call.InteractionId, call.NowUtc);
 
         Optional<Accession> accession = default;
 
-        if (voyage.Navy.Incumbent != atDispatch.Incumbent)
-            accession = await SucceedAsync(db, open, voyage.Navy, interactionId, call.NowUtc, ct);
+        if (voyage.Navy.Incumbent != beforeDraw.Incumbent)
+            accession = await SucceedAsync(db, open, voyage.Navy, call.InteractionId, call.NowUtc, ct);
 
         Voyage report = new Voyage(voyage.Formation, voyage.Commander, voyage.Manifest, voyage.Honours, accession);
         return PrepareDelivery(voyage.Dispatch, report);

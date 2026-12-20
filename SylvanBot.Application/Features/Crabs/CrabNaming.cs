@@ -57,7 +57,15 @@ public union CrabNaming(Crab, AutomodRule, CrabNaming.Refusal)
         if (!ValidName(input))
             return Refusal.Format;
 
-        return crab with { Name = input, NamedBy = userId, NamedAtUtc = now, NameRevision = checked(crab.NameRevision + 1) };
+        return crab with
+        {
+            Name = input,
+            NamedBy = userId,
+            NamedAtUtc = now,
+            NameRevision = checked(crab.NameRevision + 1),
+            OfferId = null,
+            OfferExpiresUtc = null,
+        };
     }
 
     private static Optional<bool> IsExempt(AutomodConfiguration policy, ulong guildId, Optional<ulong[]> roles)

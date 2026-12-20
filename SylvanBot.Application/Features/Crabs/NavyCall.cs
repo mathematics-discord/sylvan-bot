@@ -7,11 +7,13 @@ namespace SylvanBot.Application.Features.Crabs;
 /// <param name="NowUtc">Effective instant used for cooldown, records, and credit.</param>
 /// <param name="LastAcceptedUtc">Previous accepted call, absent for a new caller.</param>
 /// <param name="PersonalBest">Previous best, absent before the first accepted call.</param>
+/// <param name="InteractionId">Call responsible for any inspection reservation.</param>
 public sealed record NavyCall(
     ulong SummonerId,
     DateTimeOffset NowUtc,
     Optional<DateTimeOffset> LastAcceptedUtc = default,
-    Optional<CrabScore> PersonalBest = default)
+    Optional<CrabScore> PersonalBest = default,
+    ulong InteractionId = 0)
 {
     /// <summary>Applies the 390-second interval from the last accepted call.</summary>
     /// <returns>The original retry deadline while cooling down, otherwise no refusal.</returns>
@@ -28,7 +30,7 @@ public sealed record NavyCall(
         return default;
     }
 
-    internal Dispatch Score(RankedCrab[] crew)
+    internal Dispatch Score(RankedCrab[] crew, NavyRanks ranks, CancellationToken ct)
     {
         var cp = crew
             .Sum(member => member.Rank.Cp);
@@ -36,7 +38,11 @@ public sealed record NavyCall(
         var positions = crew
             .Sum(member => member.Position);
 
-        CrabScore score = new CrabScore(crew.Length, cp, positions, NowUtc.ToUniversalTime());
+        Optional<int> distinction = crew.Length == 1
+            ? default
+            : new Optional<int>(Distinction.Calculate(version: 2, ranks, crew.Length, cp, positions, ct));
+
+        CrabScore score = new CrabScore(crew.Length, cp, positions, NowUtc.ToUniversalTime(), distinction, ranks.Strength, ScoringVersion: 2);
 
         RankedCrab[] reunions = crew
             .Where(member => member.Crab.NamedBy.TryGet(out var userId) && userId == SummonerId)

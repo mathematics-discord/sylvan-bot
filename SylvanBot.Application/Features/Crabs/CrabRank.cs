@@ -38,18 +38,4 @@ public sealed record CrabRank(int LastPosition, int Grade, string Title)
     /// <param name="grade">Numeric grade from zero through ten.</param>
     /// <returns>Rank represented by that grade.</returns>
     public static CrabRank ForGrade(int grade) => Ranks[10 - grade];
-
-    /// <summary>Resolves seniority against the fixed rank quotas.</summary>
-    /// <param name="position">One-based place in the Navy.</param>
-    /// <returns>The rank covering this position.</returns>
-    public static CrabRank ForPosition(int position)
-    {
-        ArgumentOutOfRangeException.ThrowIfLessThan(position, other: 1);
-
-        foreach (CrabRank rank in Ranks)
-            if (position <= rank.LastPosition)
-                return rank;
-
-        throw new ArgumentOutOfRangeException(nameof(position));
-    }
 }

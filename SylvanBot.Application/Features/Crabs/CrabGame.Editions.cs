@@ -46,7 +46,8 @@ public sealed partial class CrabGame
                 .Where(crab => crab.GuildId == guildId && numbers.Contains(crab.ServiceNumber))
                 .ToDictionaryAsync(crab => crab.ServiceNumber, ct);
 
-            GazetteDay proceedings = GazetteDay.Close(day, changes, promotions, officers);
+            (Optional<CrabWatch> watch, settings.Watches) = CrabWatch.Close(settings.Watches, day);
+            GazetteDay proceedings = GazetteDay.Close(day, changes, promotions, officers, watch);
             db.CrabEditions.Add(new CrabEdition { GuildId = guildId, Day = day, Proceedings = proceedings.Write() });
             settings.ClosedThrough = day;
             await db.SaveChangesAsync(ct);

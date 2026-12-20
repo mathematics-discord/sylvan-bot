@@ -129,7 +129,7 @@ public sealed class CrabNamingModule(
             return;
         }
 
-        await ReplyAsync($"Name recorded for № {named.ServiceNumber:D4}.");
+        await ReplyAsync($"Name recorded for Nº {named.ServiceNumber:D4}.");
     }
 
     private async Task RejectAsync(CrabOffer offer, CrabNaming.Refusal refusal)

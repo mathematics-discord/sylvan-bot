@@ -29,10 +29,12 @@ public sealed record CrabOffer(
     public bool Allows(ulong guildId, ulong channelId, ulong userId, DateTimeOffset now) =>
         GuildId == guildId && ChannelId == channelId && SummonerId == userId && now < ExpiresUtc && ServiceNumber is >= 1 and <= Navy.Size;
 
-    internal bool IsCurrent(Crab officer, CrabSettings? settings, ulong userId, DateTimeOffset now) =>
-        settings is not null
-        && Allows(officer.GuildId, settings.GameplayChannel, userId, now)
+    internal bool MatchesReservation(Crab officer) =>
+        officer.GuildId == GuildId
         && officer.ServiceNumber == ServiceNumber
+        && officer.Active
+        && officer.OfferId == CallId
+        && officer.OfferExpiresUtc == ExpiresUtc
         && !officer.Name.HasValue
         && officer.NameRevision == Revision;
 }

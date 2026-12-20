@@ -53,6 +53,9 @@ public sealed class BotDbContext(DbContextOptions<BotDbContext> options) : DbCon
     /// <summary>Play destinations and the guild’s durable publication checkpoint.</summary>
     public DbSet<CrabSettings> CrabSettings => Set<CrabSettings>();
 
+    /// <summary>Circulation choices survive role deletion and do not require a player record.</summary>
+    public DbSet<GazetteSubscriber> GazetteSubscribers => Set<GazetteSubscriber>();
+
     /// <summary>Closed days retained for publication and repair.</summary>
     public DbSet<CrabEdition> CrabEditions => Set<CrabEdition>();
 

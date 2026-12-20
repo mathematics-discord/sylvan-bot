@@ -1,44 +1,65 @@
 using System.Text;
 using SylvanBot.Application.Features.Crabs;
+using static SylvanBot.Features.Crabs.CrabBoardMembers;
 
 namespace SylvanBot.Features.Crabs;
 
-internal static class CrabBoardText
+internal sealed class CrabBoardText(CrabBoards boards, CrabBoardMembers members)
 {
     internal const int Limit = 4000;
     internal const string RegisterTitle = "The Expedition Register";
+    internal const string UpperTitle = RegisterTitle + " · 1–25";
+    internal const string LowerTitle = RegisterTitle + " · 26–50";
     internal const string OfficeTitle = "Office of the Admiral of the Fleet";
     internal const string ListTitle = "The Navy List";
 
-    internal static string Register(CrabBoards.Standing[] players, bool plain = false)
+    internal CrabBoardText(CrabBoards boards, DiscordSocketClient client, ulong guild)
+        : this(boards, CrabBoardMembers.FromSocket(boards, client, guild)) { }
+
+    internal bool Loading => members.Loading;
+
+    internal string Register(bool lower) => members.Fit(layout =>
     {
-        if (players.Length == 0)
-            return $"## {RegisterTitle}\nThe Admiralty awaits the return of the first expedition.";
+        var title = lower ? LowerTitle : UpperTitle;
+        StringBuilder text = new StringBuilder($"## {title}");
+        var start = lower ? 25 : 0;
+        var end = Math.Min(start + 25, boards.Players.Length);
 
-        StringBuilder text = new StringBuilder(plain ? RegisterTitle : $"## {RegisterTitle}");
+        if (end <= start)
+            text.Append(lower
+                ? "\nAppointments to the remaining places are invited."
+                : "\nThe Admiralty awaits the return of the first expedition.");
 
-        for (var i = 0; i < players.Length; i++)
-        {
-            CrabBoards.Standing player = players[i];
-            var place = i switch { 0 => "🥇", 1 => "🥈", 2 => "🥉", _ => $"{i + 1}." };
-            var noun = player.Count == 1 ? "crab" : "crabs";
-            var score = plain ? $"{player.Count} {noun} {player.Cp} CP" : $"**{player.Count}** {noun} · {player.Cp} CP";
-            text.Append($"\n{place} <@{player.UserId}> {score}");
-        }
+        for (var i = start; i < end; i++)
+            text.Append(Standing(i + 1, boards.Players[i], layout));
 
-        text.Append("\nTies favour higher CP, lower position sum, earlier record, then lower user ID. Known values take precedence.");
-        return text.Length > Limit && !plain ? Register(players, plain: true) : text.ToString();
+        if (lower)
+            text.Append("\n-# Count ties favour higher Distinction (%), then higher CP, lower position sum, earlier achievement, and lower user ID."
+                + " Known values beat missing ones (—).");
+
+        return text.ToString();
+    });
+
+    private static string Standing(int number, CrabBoards.Standing player, Layout layout)
+    {
+        var place = number switch { 1 => "🥇", 2 => "🥈", 3 => "🥉", _ => $"{number}." };
+        var noun = player.Count == 1 ? "crab" : "crabs";
+        var power = player.Cp == 0 ? "—" : $"{player.Cp} CP";
+        var distinction = player.Distinction is { } score ? CrabPresentation.Percent(score) : "—";
+        var count = layout.Compact ? $"{player.Count} {noun}" : $"**{player.Count} {noun}**";
+        return $"\n{place} {layout.Member(player.UserId)} · {count} · {power} · {distinction}";
     }
 
-    internal static string Office(CrabBoards.Office office, Func<string, string> icon)
+    internal string Office(Func<string, string> icon) => members.Fit(layout =>
     {
+        CrabBoards.Office office = boards.Command;
         Crab holder = office.Holder;
 
         var attribution = holder.NamedBy.TryGet(out var namer)
-            ? $" · Named by <@{namer}> <t:{holder.NamedAtUtc.Value.ToUnixTimeSeconds()}:f>"
+            ? $" · Named by {layout.Member(namer)} <t:{holder.NamedAtUtc.Value.ToUnixTimeSeconds()}:f>"
             : "";
 
-        var predecessor = office.Predecessor.TryGet(out var previous) ? $"Succeeded № {previous:D4}" : "Inaugural appointment";
+        var predecessor = office.Predecessor.TryGet(out var previous) ? $"Succeeded Nº {previous:D4}" : "Inaugural appointment";
         var since = office.Appointed.ToUnixTimeSeconds();
 
         var closing = (office.Sequence % 3) switch
@@ -50,41 +71,52 @@ internal static class CrabBoardText
 
         var portrait = icon(CrabRank.ForGrade(10).PortraitKey);
 
-        return $"## {OfficeTitle}\n{portrait} **{Identity(holder)}**{attribution}\n"
-            + $"Appointed <t:{since}:f> (<t:{since}:R>) · Term № {office.Time.Terms} · {predecessor}\n\n"
+        return $"## {OfficeTitle}\n{portrait} **{layout.Officer(holder)}**{attribution}\n"
+            + $"Appointed <t:{since}:f> (<t:{since}:R>) · Term Nº {office.Time.Terms} · {predecessor}\n\n"
             + $"Lifetime expeditions · {holder.Expeditions}\nCommands · {holder.Commands}\n"
-            + $"Grand Fleets commanded · {holder.GrandFleetCommands}\nGrand Armadas commanded · {holder.GrandArmadaCommands}\n"
-            + $"Total time in office · {Duration(office.Time.Total)}\nLongest tenure · {Duration(office.Time.Longest)}\n\n*{closing}*";
+            + $"Grand Ships · {holder.GrandShipCommands}\nGrand Squadrons · {holder.GrandSquadronCommands}\n"
+            + $"Grand Task Groups · {holder.GrandTaskGroupCommands}\nGrand Flotillas · {holder.GrandFlotillaCommands}\n"
+            + $"Grand Fleets · {holder.GrandFleetCommands}\nGrand Armadas · {holder.GrandArmadaCommands}\n"
+            + $"Total time in office · {Duration(office.Time.Total)}\nLongest tenure · {Duration(office.Time.Longest)}\n\n"
+            + $"### Officer of the Watch\n{Watch(office, layout)}\n\n*{closing}*";
+    });
+
+    private static string Watch(CrabBoards.Office office, Layout layout)
+    {
+        if (!office.Watch.TryGet(out CrabBoards.Watch? watch))
+            return "The watch is vacant.";
+
+        RankedCrab member = watch.Officer;
+        var credit = member.Crab.NamedBy.TryGet(out var user) ? $" · Named by {layout.Member(user)}" : "";
+        return $"{member.Rank.Title} {layout.Officer(member.Crab)}{credit} · Appointed <t:{watch.Appointed.ToUnixTimeSeconds()}:f>";
     }
 
-    internal static string NavyList(RankedCrab[] officers, Func<string, string> icon, bool plain = false)
+    internal string NavyList(Func<string, string> icon) => members.Fit(layout =>
     {
-        StringBuilder text = new StringBuilder(plain ? ListTitle : $"## {ListTitle}");
-        text.Append("\nPosition · Officer · Lifetime expeditions");
+        StringBuilder text = new StringBuilder($"## {ListTitle}\n-# Position · Officer · Effective seniority · Named by");
         var grade = -1;
 
-        foreach (RankedCrab officer in officers)
+        foreach (RankedCrab officer in boards.Seniority)
         {
             CrabRank rank = officer.Rank;
 
             if (grade != rank.Grade)
             {
                 grade = rank.Grade;
-                var badge = plain ? "" : icon(rank.SleeveKey);
+                var badge = layout.Compact ? "" : icon(rank.SleeveKey);
                 var title = $"{badge} {rank.Title}".TrimStart();
-                text.Append(plain ? $"\n{title}" : $"\n### {title}");
+                text.Append(layout.Compact ? $"\n{title}" : $"\n### {title}");
             }
 
-            var identity = Identity(officer.Crab);
-            var count = officer.Crab.Expeditions;
-            text.Append(plain ? $"\n{officer.Position}. {identity} {count}" : $"\n{officer.Position}. {identity} · {count}");
+            Crab crab = officer.Crab;
+            text.Append(System.Globalization.CultureInfo.InvariantCulture, $"\n{officer.Position}. {layout.Officer(crab)} · {crab.Seniority}");
+
+            if (crab.NamedBy.TryGet(out var user))
+                text.Append(layout.Compact ? $" · {layout.Member(user)}" : $" · named by {layout.Member(user)}");
         }
 
-        return text.Length > Limit && !plain ? NavyList(officers, icon, plain: true) : text.ToString();
-    }
-
-    internal static string Identity(Crab officer) =>
-        officer.Name.TryGet(out var name) ? $"{name} (№ {officer.ServiceNumber:D4})" : $"№ {officer.ServiceNumber:D4}";
+        return text.ToString();
+    });
 
     private static string Duration(TimeSpan span) =>
         span < TimeSpan.FromMinutes(1) && span > TimeSpan.Zero ? "under a minute" : $"{(long)span.TotalDays}d {span.Hours}h {span.Minutes}m";

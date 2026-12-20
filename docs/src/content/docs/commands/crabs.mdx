@@ -1,21 +1,25 @@
 ---
-title: /crab2 and /crab
+title: /crab2
 description: Call the Navy, name an officer, read the boards and Gazette, and look up private service records.
 ---
 
 import RoleMention from '../../../components/RoleMention.astro';
 
-Run `/crab2` in the server’s crab channel. Sylvan pings you with the number
-of crabs and their combined crab power (CP). If you beat your personal best,
-Sylvan pings you again with the new record. You can call again after six
-minutes and thirty seconds. If you call too early or in the wrong channel,
-only you see the reply.
+Run `/crab2 call` in the server’s crab channel. Sylvan mentions you silently in
+one public result, including any new personal best. You can call again
+after six minutes and thirty seconds. If you call too early or in the
+wrong channel, only you see the reply.
 
 ## Inspections and expeditions
 
-One crab answers a **Service Inspection**. If the officer is unnamed and
-you have fewer than 16 current names in this server, you can choose **Give
-them a name** within ten minutes. Only the caller can use the offer.
+When one crab answers, you’ve called a **Service Inspection**. Sylvan
+offers the lowest-numbered available unnamed officer for naming. Select
+**Give them a name** within ten minutes. Only you can use this offer.
+
+You can have up to 16 current names per server. At that limit, you’ll
+usually meet an officer you’ve named. If no suitable officer is available,
+another active officer can appear without a naming offer. The serving
+Admiral of the Fleet never attends inspections.
 
 **AutoMod checks the entire submission before spelling and spacing.** A
 match can result in a timeout or a ban, including a permanent ban. Use 1–32
@@ -23,59 +27,101 @@ letters from A–Z or a–z, counting any spaces and hyphens towards the limit.
 Separate words with one space or hyphen. Names are public and may be shared
 by several officers. A retry keeps the original deadline.
 
-Two or more crabs sail on an expedition. The most senior officer commands.
-The portraits show each crab’s rank when the expedition set sail, highest
-rank first.
+Each newly named officer takes the watch until the next naming. The watch
+is ceremonial. It doesn’t affect the draw, rank, or command.
 
+Two or more crabs sail on an expedition. Everyone on active service has
+the same chance of sailing. The most senior participant commands. When
+the Admiral of the Fleet sails, even a two-crab Ship becomes **Grand**.
 An Armada starts at 67 crabs. The chance of **more than 67** is 1 in 420.
-A larger call beats a smaller one for your personal best. Ties go to the
-higher CP, then the lower sum of the officers’ positions, then the earlier
-call.
+
+The result shows the ranks at departure, their combined crab power (CP),
+and any reunions with officers you’ve named. A multiplier beside a portrait
+shows how many officers it represents. For 24 hours, anyone who can see
+the result can select **View expedition manifest** to read the full crew
+list privately, 20 officers at a time.
+
+## Active service and the Naval Reserve
+
+The Navy has 5,000 permanent service numbers. A new Navy starts with 200
+active officers. When the Reserve was introduced, named officers, past
+and present holders of supreme command, and officers with at least three
+voyages stayed active. Reservists keep their service records. They can’t
+sail, attend inspections, or receive names until recalled.
+
+Sylvan recalls reservists in service number order to keep at least 100
+active officers unnamed while reserves last. If a call needs more crabs
+than are active, Sylvan recalls enough for the whole expedition. These
+officers stay active.
+
+Each voyage adds one to an officer’s **effective seniority**. On recall,
+an officer starts with their actual voyage count or one point below a
+random active officer, whichever is greater. The difference is a permanent
+adjustment. Inspections add no seniority. The incumbent keeps supreme
+command on a tie. Other ties follow the permanent order set when the Navy
+was commissioned.
+
+## Personal bests
+
+A larger call always wins. For expeditions of the same size, higher
+**Distinction** wins. Sylvan compares your crew with 100,000 sample crews
+of the same size drawn from the same active Navy. Higher CP wins each
+comparison. At equal CP, the lower sum of the officers’ positions wins.
+Distinction is the percentage your crew beats, counting a tie as half a
+win. Calling the entire Navy scores 50% because every sample ties.
+
+Equal Distinction goes to higher CP, then the lower position sum, then
+the earlier call. Inspections skip Distinction. Older records keep their
+places, and known values beat missing ones at each step.
 
 ## The boards and Gazette
 
-The leaderboard channel has three permanent boards, followed by the latest
+The leaderboard channel has four permanent posts, followed by the latest
 issue of **The Admiralty Gazette** once the first issue is due.
 
 - **The Expedition Register** lists the best call from each of the top 50
-  players. The same tie rules apply as for personal bests, with the lower
-  user ID breaking a final tie. Older records keep their count and start
-  with zero CP. Known position sums and times beat missing ones.
+  players in two posts, places 1–25 and 26–50. The same tie rules apply
+  as for personal bests, with the lower user ID breaking a final tie.
 - **Office of the Admiral of the Fleet** shows who holds supreme command,
-  their predecessor, and their service across all terms in office.
-- **The Navy List** shows the 50 most senior officers. Expeditions determine
-  seniority. The incumbent keeps command on a tie.
+  their predecessor, their service across all terms, and the Officer of
+  the Watch.
+- **The Navy List** shows the top 50 active officers by effective seniority,
+  with credit for each name.
 
 At **12:00 UTC**, the Gazette reports the previous UTC day, including
-quiet days. It records each change of supreme command and the highest
-other promotion each named officer earned that day. The Admiralty adds
-one observation on supreme command for each day covered. Promotions take
-effect during play. For a busy issue, open the attached text supplement
-for the full register and each day’s editorial.
+quiet days. It records each change of supreme command, the highest other
+promotion each named officer earned, and the officer on watch at day’s
+end. Promotions take effect during play. For a busy issue, open the
+attached text supplement for the full register and each day’s editorial.
+After an interruption, one issue can cover several days in date order.
 
-Coverage starts on the day the Navy is commissioned. If publication is
-interrupted, the next issue can cover several days, in date order.
+Select **Subscribe to the Gazette** on the current issue to receive the
+🦀 role. Each new issue mentions the role once. Select **Unsubscribe** to
+remove it. Sylvan confirms your choice privately. You can subscribe
+before playing, and your subscription survives a channel move or
+replacement of the role. Discord’s notification settings still apply.
 
 ## Private records
 
 | Command | What you see |
 | --- | --- |
-| `/crab inspect service_number:32` | Current rank, naming credit, first sighting, service totals, and time in supreme command. Use a number from 1 to 5,000. |
-| `/crab named` | The officers you currently name. Select a member in `user` to see theirs. |
-| `/crab history` | Each term of supreme command, newest first, using current names. Page controls last 15 minutes. |
-| `/crab statistics` | Population, naming progress, inspections, expeditions, and changes of command. |
+| `/crab2 inspect service_number:32` | Officer Nº 0032’s rank or reserve status, naming credit, first sighting, service, seniority adjustment, and time in supreme command. Choose 1 to 5,000. |
+| `/crab2 named` | The officers you currently name. Select a member in `user` to see theirs. |
+| `/crab2 history` | Each term of supreme command, newest first, using current names. Page controls last 15 minutes. |
+| `/crab2 statistics` | Active and reserve totals, naming progress, inspections, expeditions, Grand commands, and changes of command. |
 
 ## Remove a name
 
 <RoleMention id="1522665207225127034" /> and above can run
 `/mod crab2 service_number:32`. This clears the name and attribution, frees
 the member’s slot, and invalidates earlier offers. A future inspection can
-offer the officer a new name. Sylvan confirms removal privately, then
+offer the officer a new name. The watch continues by service number.
+Sylvan confirms removal privately, then
 updates the boards, the current Gazette, and any supplement. If Sylvan
 loses **Attach Files**, a supplement can still show the old name until
 Sylvan can replace it. A later name cannot
 replace the old one in a Gazette entry. Earlier gameplay messages stay as
-posted. `/crab history` shows each holder’s current name.
+posted. `/crab2 history` shows each holder’s current name.
 
 ## Choose the channels
 
@@ -83,7 +129,13 @@ posted. `/crab history` shows each holder’s current name.
 `/config crabs2 channel:#crabs leaderboard:#crab-board`. Choose two
 different text channels in this server. Sylvan needs **View Channel**,
 **Send Messages**, and **Read Message History** in both channels, plus
-**Attach Files** in the leaderboard channel.
+**Attach Files** in the leaderboard channel. Sylvan also needs to be able
+to manage the 🦀 role. Leave it below Sylvan’s highest role with no
+permissions or channel overrides.
+
+Allow the `/crab2` command group in Discord where members should have
+access. This setting covers calling and private lookups together. Only
+the gameplay channel accepts `/crab2 call`.
 
 Play moves immediately and records carry over. Sylvan confirms both channels
 privately and posts the boards in the background. Sylvan retries failed
@@ -111,6 +163,6 @@ Sylvan checks older messages in batches and resumes automatically when
 it can verify a unique receipt. If Discord definitively rejected the send,
 Sylvan can retry and include days that have since become due. An empty
 history cannot distinguish a crash before sending from a deleted post.
-Without a verifiable receipt or a definite rejection, or if several posts
-match, leave the attempt pending. Moving the boards or restarting Sylvan
-cannot safely clear it.
+If a complete search finds no surviving copy of a Gazette, Sylvan can
+restore it silently. Multiple matches or an incomplete search need
+investigation. Leave an uncertain attempt in place.

@@ -34,6 +34,23 @@ public sealed class CrabSettings
     [Column(TypeName = "jsonb")]
     public string? Publication { get; set; }
 
+    /// <summary>Last completed establishment conversion, independent of the schema version.</summary>
+    public int ActVersion { get; set; }
+
+    /// <summary>Appointments needed by the current Office and unclosed days.</summary>
+    [Column(TypeName = "jsonb")]
+    public string? Watches { get; set; }
+
+    /// <summary>Bound subscription role, independent of the announcements role.</summary>
+    public ulong? GazetteRoleId { get; set; }
+
+    /// <summary>Identity of an unfinished Discord role creation or rename.</summary>
+    public Guid? GazetteRoleCreation { get; set; }
+
+    /// <summary>Order 02 obligation and receipt, absent outside the original production conversion.</summary>
+    [Column(TypeName = "jsonb")]
+    public string? Proclamation { get; set; }
+
     /// <summary>Effective play destination including the single-channel fallback.</summary>
     public ulong GameplayChannel => GameplayChannelId ?? ChannelId;
 }

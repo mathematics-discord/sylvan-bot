@@ -7,10 +7,12 @@ namespace SylvanBot.Features.Crabs;
 
 internal sealed class CrabBoardMessage(string text, GazetteIssue? issue = null, string? supplement = null)
 {
+    private const string Subscribe = "Subscribe to the Gazette";
+    private const string Unsubscribe = "Unsubscribe";
     private readonly byte[]? _file = supplement is null ? null : Encoding.UTF8.GetBytes(supplement);
 
     internal GazetteIssue? Issue => issue;
-    internal Proof Proof => new Proof(Hash(text), _file?.Length ?? 0, _file is null ? null : Convert.ToHexString(SHA256.HashData(_file)));
+    internal Proof Proof => new Proof(Hash(text), _file?.Length ?? 0, _file is null ? null : Convert.ToHexString(SHA256.HashData(_file)), issue is not null);
 
     internal static bool Owned(IMessage message, ulong guild, ulong channel, ulong bot) =>
         message is IUserMessage
@@ -31,14 +33,20 @@ internal sealed class CrabBoardMessage(string text, GazetteIssue? issue = null, 
 
         return attempt.Slot switch
         {
-            Slot.Register => heading.EndsWith(CrabBoardText.RegisterTitle, StringComparison.Ordinal),
+            Slot.Register => heading.EndsWith(CrabBoardText.UpperTitle, StringComparison.Ordinal)
+                || heading.EndsWith(CrabBoardText.RegisterTitle, StringComparison.Ordinal),
+            Slot.LowerRegister => heading.EndsWith(CrabBoardText.LowerTitle, StringComparison.Ordinal),
             Slot.Office => heading.EndsWith(CrabBoardText.OfficeTitle, StringComparison.Ordinal),
             Slot.Navy => heading.EndsWith(CrabBoardText.ListTitle, StringComparison.Ordinal),
             Slot.Gazette => heading.EndsWith(GazetteText.Title, StringComparison.Ordinal)
-                && display.Content.Contains("\n" + GazetteText.Masthead(attempt.Issue!) + "\n", StringComparison.Ordinal),
+                && HasMasthead(display.Content, attempt.Issue!),
             _ => false,
         };
     }
+
+    private static bool HasMasthead(string text, GazetteIssue edition) =>
+        text.Contains("\n" + GazetteText.Masthead(edition) + "\n", StringComparison.Ordinal)
+        || text.Contains("\n" + GazetteText.Masthead(edition, legacy: true) + "\n", StringComparison.Ordinal);
 
     internal static bool SameText(IMessage message, Proof proof) =>
         message.Components.FirstOrDefault() is TextDisplayComponent display
@@ -49,10 +57,25 @@ internal sealed class CrabBoardMessage(string text, GazetteIssue? issue = null, 
         if (!string.IsNullOrEmpty(message.Content) || message.Embeds.Count != 0 || !SameText(message, proof))
             return false;
 
+        if (!CorrectLayout(message, proof))
+            return false;
+
         return proof.HasFile
             ? edition is not null && HasSupplement(message, GazetteText.FileName(edition), proof.Bytes)
-            : message.Components.Count == 1 && message.Attachments.Count == 0;
+            : message.Attachments.Count == 0;
     }
+
+    private static bool CorrectLayout(IMessage message, Proof proof)
+    {
+        var expected = 1 + (proof.HasFile ? 1 : 0) + (proof.Controls ? 1 : 0);
+        return message.Components.Count == expected && (!proof.Controls || message.Components.Last() is ActionRowComponent row && ValidControls(row));
+    }
+
+    internal static bool ValidControls(ActionRowComponent row) => row.Components.ToArray() is
+    [
+        ButtonComponent { Label: Subscribe, CustomId: GazetteModule.SubscribeId, IsDisabled: false, Style: ButtonStyle.Primary },
+        ButtonComponent { Label: Unsubscribe, CustomId: GazetteModule.UnsubscribeId, IsDisabled: false, Style: ButtonStyle.Secondary },
+    ];
 
     internal MessageComponent Components(int component)
     {
@@ -62,16 +85,28 @@ internal sealed class CrabBoardMessage(string text, GazetteIssue? issue = null, 
         if (_file is not null)
             card.WithFile(new FileComponentBuilder(new UnfurledMediaItemProperties($"attachment://{GazetteText.FileName(issue!)}")));
 
+        if (issue is not null)
+        {
+            ActionRowBuilder buttons = new ActionRowBuilder()
+                .WithButton(Subscribe, GazetteModule.SubscribeId)
+                .WithButton(Unsubscribe, GazetteModule.UnsubscribeId, ButtonStyle.Secondary);
+            card.WithActionRow(buttons);
+        }
+
         return card.Build();
     }
 
-    internal async Task<IUserMessage> SendAsync(ITextChannel channel, MessageComponent components, RequestOptions options)
+    internal async Task<IUserMessage> SendAsync(ITextChannel channel, MessageComponent components, RequestOptions options, ulong? notifyRole)
     {
+        AllowedMentions mentions = notifyRole is { } id ? new AllowedMentions { RoleIds = [id] } : AllowedMentions.None;
+
+        MessageFlags flags = notifyRole.HasValue ? MessageFlags.ComponentsV2 : MessageFlags.ComponentsV2 | MessageFlags.SuppressNotification;
+
         if (_file is null)
             return await channel.SendMessageAsync(
                 components: components,
-                flags: MessageFlags.ComponentsV2,
-                allowedMentions: AllowedMentions.None,
+                flags: flags,
+                allowedMentions: mentions,
                 options: options);
 
         await using MemoryStream stream = new MemoryStream(_file, writable: false);
@@ -79,8 +114,8 @@ internal sealed class CrabBoardMessage(string text, GazetteIssue? issue = null, 
         return await channel.SendFileAsync(
             new FileAttachment(stream, GazetteText.FileName(issue!)),
             components: components,
-            flags: MessageFlags.ComponentsV2,
-            allowedMentions: AllowedMentions.None,
+            flags: flags,
+            allowedMentions: mentions,
             options: options);
     }
 
@@ -107,7 +142,7 @@ internal sealed class CrabBoardMessage(string text, GazetteIssue? issue = null, 
 
     private static bool HasSupplement(IMessage message, string name, int bytes)
     {
-        if (message.Attachments.Count != 1 || message.Components.Count != 2 || message.Components.Last() is not FileComponent file)
+        if (message.Attachments.Count != 1 || message.Components.ElementAt(1) is not FileComponent file)
             return false;
 
         IAttachment attachment = message.Attachments.Single();

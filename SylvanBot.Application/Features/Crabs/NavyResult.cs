@@ -12,10 +12,11 @@ public union NavyResult(NavyResult.Inspection, NavyResult.Expedition, NavyResult
     /// <param name="Officer">Officer as seen by the caller.</param>
     /// <param name="Change">Inspection and first-sighting changes.</param>
     /// <param name="Navy">Snapshot after the inspection.</param>
-    public sealed record Inspection(Dispatch Dispatch, RankedCrab Officer, CrabChange Change, Navy Navy)
+    /// <param name="Offered">Whether this inspection reserved the officer for naming.</param>
+    public sealed record Inspection(Dispatch Dispatch, RankedCrab Officer, CrabChange Change, Navy Navy, bool Offered)
     {
-        /// <summary>The inspected officer if unnamed. The caller’s quota is checked separately.</summary>
-        public Optional<RankedCrab> NamingCandidate => Officer.Crab.Name.HasValue ? default : new Optional<RankedCrab>(Officer);
+        /// <summary>The officer only when this call reserved naming rights.</summary>
+        public Optional<RankedCrab> NamingCandidate => Offered ? new Optional<RankedCrab>(Officer) : default;
     }
 
     /// <summary>A scored expedition and its resulting service changes, before persistence.</summary>

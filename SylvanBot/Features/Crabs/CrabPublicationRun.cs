@@ -29,8 +29,10 @@ internal sealed partial class CrabPublicationRun(
 
     internal bool Searching => _state.Search is { Finished: false };
     internal ILogger Diagnostics => _operation ?? logger;
+    internal bool WarmingUp { get; init; }
+    internal bool Deferred { get; private set; }
 
-    internal async Task PublishAsync(HashSet<ulong> deferredCleanup, bool scoresOnly)
+    internal async Task PublishAsync(HashSet<ulong> deferredCleanup, bool scoresOnly, bool circulationReady)
     {
         if (_state.Sending is { } pending)
         {
@@ -43,16 +45,10 @@ internal sealed partial class CrabPublicationRun(
         }
 
         ITextChannel channel = await ChannelAsync(_destination);
-        CrabBoards boards = await records.BoardsAsync(Guild, ct);
-        CrabBoardMessage register = new CrabBoardMessage(CrabBoardText.Register(boards.Players));
-        CrabBoardMessage office = new CrabBoardMessage(CrabBoardText.Office(boards.Command, _icon));
-        CrabBoardMessage list = new CrabBoardMessage(CrabBoardText.NavyList(boards.Seniority, _icon));
 
         // Only a score update can reuse verified, unchanged posts. A repair can displace every later slot.
         var reuse = scoresOnly && _state.BoardsInOrder(_destination) && !_state.Next(settings, clock.GetUtcNow()).HasValue;
-        var registerId = await MaintainAsync(channel, Slot.Register, register, prefix: 0, reuse);
-        var officeId = await MaintainAsync(channel, Slot.Office, office, registerId, reuse);
-        var navyId = await MaintainAsync(channel, Slot.Navy, list, officeId, reuse);
+        var navyId = await MaintainBoardsAsync(channel, reuse);
 
         Post? gazette = _state.Find(Slot.Gazette);
 
@@ -63,13 +59,36 @@ internal sealed partial class CrabPublicationRun(
         }
 
         await CleanAsync(deferredCleanup);
+        await PublishDueAsync(channel, navyId, deferredCleanup, circulationReady);
+    }
 
+    private async Task PublishDueAsync(ITextChannel channel, ulong navyId, HashSet<ulong> deferredCleanup, bool circulationReady)
+    {
         while (_state.Next(settings, clock.GetUtcNow()).TryGet(out GazetteIssue? issue))
         {
+            if (!circulationReady && _state.FirstPublication(issue))
+            {
+                Deferred = true;
+                return;
+            }
+
             CrabBoardMessage paper = await GazetteAsync(issue);
             await CreateAsync(channel, Slot.Gazette, paper, navyId);
             await CleanAsync(deferredCleanup);
         }
+    }
+
+    private async Task<ulong> MaintainBoardsAsync(ITextChannel channel, bool reuse)
+    {
+        CrabBoards boards = await records.BoardsAsync(Guild, ct);
+        CrabBoardText text = new CrabBoardText(boards, client, Guild);
+        var loading = WarmingUp && text.Loading && _state.BoardsInOrder(_destination);
+
+        // Both halves come from one ranking and one set of disambiguated names. Each edit checkpoints separately.
+        var upper = await MaintainAsync(channel, Slot.Register, new CrabBoardMessage(text.Register(lower: false)), prefix: 0, reuse, loading);
+        var lower = await MaintainAsync(channel, Slot.LowerRegister, new CrabBoardMessage(text.Register(lower: true)), upper, reuse, loading);
+        var office = await MaintainAsync(channel, Slot.Office, new CrabBoardMessage(text.Office(_icon)), lower, reuse);
+        return await MaintainAsync(channel, Slot.Navy, new CrabBoardMessage(text.NavyList(_icon)), office, reuse);
     }
 
     private async Task<CrabBoardMessage> GazetteAsync(GazetteIssue issue)
@@ -86,11 +105,17 @@ internal sealed partial class CrabPublicationRun(
             .ToArray();
 
         IReadOnlyDictionary<int, Crab> live = await records.OfficersAsync(Guild, numbers, ct);
-        GazetteText paper = GazetteText.Render(issue, days, live, _icon);
+        GazetteText paper = GazetteText.Render(issue, days, live, _icon, settings.GazetteRoleId);
         return new CrabBoardMessage(paper.Text, issue, paper.Supplement);
     }
 
-    private async Task<ulong> MaintainAsync(ITextChannel channel, Slot slot, CrabBoardMessage desired, ulong prefix, bool reuse)
+    private async Task<ulong> MaintainAsync(
+        ITextChannel channel,
+        Slot slot,
+        CrabBoardMessage desired,
+        ulong prefix,
+        bool reuse,
+        bool loading = false)
     {
         Post? post = _state.Find(slot);
 
@@ -100,18 +125,24 @@ internal sealed partial class CrabPublicationRun(
         if (reuse && post.Identity.Proof == desired.Proof)
             return post.Id;
 
-        if (await UpdateIfPresentAsync(channel, post, desired))
+        if (await UpdateIfPresentAsync(channel, post, desired, loading))
             return post.Id;
 
         return await CreateAsync(channel, slot, desired, prefix);
     }
 
-    private async Task<bool> UpdateIfPresentAsync(ITextChannel channel, Post post, CrabBoardMessage desired)
+    private async Task<bool> UpdateIfPresentAsync(ITextChannel channel, Post post, CrabBoardMessage desired, bool loading = false)
     {
         IUserMessage? message = await ReadAsync(channel, post.Id, post.Identity);
 
         if (message is null)
             return false;
+
+        if (loading && Matches(message, post.Identity.Proof, post.Identity.Issue))
+        {
+            Deferred |= post.Identity.Proof != desired.Proof;
+            return true;
+        }
 
         Proof proof = desired.Proof;
 
@@ -154,7 +185,8 @@ internal sealed partial class CrabPublicationRun(
             .FlattenAsync();
 
         var after = Math.Max(prefix, latest.FirstOrDefault()?.Id ?? 0);
-        Attempt attempt = new Attempt(channel.Id, slot, Random.Shared.Next(minValue: 1, int.MaxValue), after, desired.Issue, proof);
+        var notifyRole = await NotificationRoleAsync(desired.Issue);
+        Attempt attempt = new Attempt(channel.Id, slot, NewMarker(), after, desired.Issue, proof, notifyRole);
         using ActivityLog log = BeginLog(operation, attempt);
         MessageComponent components = desired.Components(attempt.Component);
         await SaveAsync(_state.Begin(attempt));
@@ -163,7 +195,7 @@ internal sealed partial class CrabPublicationRun(
 
         try
         {
-            sent = await desired.SendAsync(channel, components, _request);
+            sent = await desired.SendAsync(channel, components, _request, attempt.NotifyRole);
         }
         catch (HttpException error) when (Rejected(error.HttpCode))
         {
@@ -178,6 +210,29 @@ internal sealed partial class CrabPublicationRun(
         await ConfirmAsync(sent, attempt);
         log.Outcome = "verified";
         return sent.Id;
+    }
+
+    private int NewMarker()
+    {
+        int marker;
+        do
+            marker = Random.Shared.Next(minValue: 1, int.MaxValue);
+        while (Array.Exists(_state.Active, post => post.Identity.Component == marker)
+            || Array.Exists(_state.Retiring, post => post.Identity.Component == marker));
+
+        return marker;
+    }
+
+    private async Task<ulong?> NotificationRoleAsync(GazetteIssue? issue)
+    {
+        if (issue is null || !_state.FirstPublication(issue))
+            return null;
+
+        var id = settings.GazetteRoleId ?? throw new Blocked(_destination, "No bound Gazette role.");
+        IGuild guild = await client.Rest.GetGuildAsync(Guild, _request);
+        IRole role = guild.GetRole(id) ?? throw new Blocked(_destination, "Gazette role deleted during restoration.");
+        CrabPublisher.CheckRole(client.GetGuild(Guild), role);
+        return role.Id;
     }
 
     private static bool Rejected(HttpStatusCode code) =>
@@ -228,16 +283,34 @@ internal sealed partial class CrabPublicationRun(
         if (Searching)
             return;
 
-        // A crash before the request and a lost response followed by deletion look identical.
-        // Neither permits another create.
+        // A successful search can prove absence, but cannot establish whether Discord notified the role.
+        if (_state.Search is { CandidateId: null, Finished: true, Ambiguous: false })
+        {
+            logger.Warning("No surviving receipt for {Slot} issue {Issue}, repairing silently", attempt.Slot, attempt.Issue?.Number);
+            await SaveAsync(_state.RepairMissingPost());
+            return;
+        }
+
         if (_state.Search?.CandidateId is not { } id)
             throw Pending(attempt, _state.Search?.Ambiguous == true ? "multiple matching posts" : "no verifiable receipt");
 
+        await AdoptReceiptAsync(attempt, id);
+    }
+
+    private async Task AdoptReceiptAsync(Attempt attempt, ulong id)
+    {
         ITextChannel channel = await ChannelAsync(attempt.Channel);
         IUserMessage? receipt = await ReadAsync(channel, id, attempt);
 
-        if (receipt is null || !SameText(receipt, attempt.Proof))
-            throw Pending(attempt, "the matching post disappeared or changed");
+        if (receipt is null)
+        {
+            logger.Warning("Crab {Slot} receipt {MessageId} deleted before verification, repairing silently", attempt.Slot, id);
+            await SaveAsync(_state.RepairMissingPost(id));
+            return;
+        }
+
+        if (!SameText(receipt, attempt.Proof))
+            throw Pending(attempt, "the matching post changed");
 
         await ConfirmAsync(receipt, attempt);
 
@@ -265,9 +338,10 @@ internal sealed partial class CrabPublicationRun(
             .Select(message => message.Id)
             .ToArray();
 
+        // A changed post with the same marker is uncertain, never evidence that the create failed.
         IEnumerable<ulong> matches = page
             .Where(message => message.Id != settings.MessageId && Owned(message, Guild, channel.Id, _bot))
-            .Where(message => Identifies(message, attempt) && SameText(message, attempt.Proof))
+            .Where(message => message.Components.FirstOrDefault() is TextDisplayComponent text && text.Id == attempt.Component)
             .Select(message => message.Id);
 
         await SaveAsync(_state.SearchPage(ids, matches));
@@ -277,7 +351,8 @@ internal sealed partial class CrabPublicationRun(
     {
         // An unresolved create can block publication indefinitely. Still redact known posts in place.
         Post[] confirmed = _state.Active
-            .Where(post => post.Identity.Channel == _destination && post.Identity.Slot != Slot.Register)
+            .Where(post => post.Identity.Channel == _destination)
+            .Where(post => post.Identity.Slot != Slot.Register || _state.Find(Slot.LowerRegister) != null)
             .ToArray();
 
         if (confirmed.Length == 0)
@@ -285,13 +360,16 @@ internal sealed partial class CrabPublicationRun(
 
         ITextChannel channel = await ChannelAsync(_destination);
         CrabBoards boards = await records.BoardsAsync(Guild, ct);
+        CrabBoardText text = new CrabBoardText(boards, client, Guild);
 
         foreach (Post post in confirmed)
         {
             CrabBoardMessage desired = post.Identity.Slot switch
             {
-                Slot.Office => new CrabBoardMessage(CrabBoardText.Office(boards.Command, _icon)),
-                Slot.Navy => new CrabBoardMessage(CrabBoardText.NavyList(boards.Seniority, _icon)),
+                Slot.Register => new CrabBoardMessage(text.Register(lower: false)),
+                Slot.LowerRegister => new CrabBoardMessage(text.Register(lower: true)),
+                Slot.Office => new CrabBoardMessage(text.Office(_icon)),
+                Slot.Navy => new CrabBoardMessage(text.NavyList(_icon)),
                 Slot.Gazette => await GazetteAsync(post.Identity.Issue!),
                 _ => throw new InvalidOperationException("Unexpected board."),
             };

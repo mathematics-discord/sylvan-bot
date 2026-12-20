@@ -16,21 +16,27 @@ public sealed record CrabPublication(
     GazetteIssue? Reserved,
     CrabPublication.ReceiptSearch? Search = null)
 {
-    /// <summary>Required relative order of the bot’s posts. Other messages can intervene.</summary>
+    /// <summary>Persistent identifiers in the publication JSON. Never renumber these to change the display order.</summary>
     public enum Slot
     {
         /// <summary>Top callers in the Expedition Register.</summary>
-        Register,
+        Register = 0,
 
         /// <summary>Incumbent and lifetime service in supreme command.</summary>
-        Office,
+        Office = 1,
 
         /// <summary>Fifty most senior officers.</summary>
-        Navy,
+        Navy = 2,
 
         /// <summary>Latest verified issue, once one is due.</summary>
-        Gazette,
+        Gazette = 3,
+
+        /// <summary>Places 26 through 50, immediately following the upper Register.</summary>
+        LowerRegister = 4,
     }
+
+    /// <summary>The required relative order of the bot’s posts. Other messages can intervene.</summary>
+    public static ReadOnlySpan<Slot> DisplayOrder => [Slot.Register, Slot.LowerRegister, Slot.Office, Slot.Navy, Slot.Gazette];
 
     /// <summary>Gets issue whose complete post has been confirmed, or null before first publication.</summary>
     [JsonIgnore]
@@ -51,6 +57,14 @@ public sealed record CrabPublication(
     /// <param name="slot">Position in the board order.</param>
     /// <returns>The active post, or null if this slot has never been confirmed.</returns>
     public Post? Find(Slot slot) => Array.Find(Active, post => post.Identity.Slot == slot);
+
+    /// <summary>Only the current complete paper in its configured destination accepts subscriber actions.</summary>
+    public bool Accepts(ulong? destination, Post verified) =>
+        verified.Identity.Channel == destination && verified.Identity.Proof.Controls && Find(Slot.Gazette) == verified;
+
+    /// <summary>A displaced, incomplete, or uncertain first publication retains its number and cannot ping again.</summary>
+    public bool FirstPublication(GazetteIssue issue) =>
+        Sending is null && Reserved is null && issue.Number == (Current?.Number ?? 0) + 1;
 
     /// <summary>Selects the next publishable issue without advancing coverage.</summary>
     /// <param name="settings">Guild commissioning and daily close boundaries.</param>
@@ -74,7 +88,7 @@ public sealed record CrabPublication(
     {
         ulong previous = 0;
 
-        foreach (Slot slot in Enum.GetValues<Slot>())
+        foreach (Slot slot in DisplayOrder)
         {
             Post? post = Find(slot);
 
@@ -106,6 +120,20 @@ public sealed record CrabPublication(
     /// <returns>A checkpoint that permits regrouping unissued days and preserves an earlier displaced issue.</returns>
     public CrabPublication Reject() => this with { Sending = null, Search = null };
 
+    /// <summary>
+    /// A complete search found no surviving copy. A permanent slot can be recreated, and a missing Gazette retains
+    /// its number for silent repair. An incomplete or ambiguous search never permits a new send.
+    /// </summary>
+    /// <param name="deleted">Unique candidate now confirmed deleted, or null for an exhausted search with no candidate.</param>
+    public CrabPublication RepairMissingPost(ulong? deleted = null)
+    {
+        if (Sending is null || Search is not { Finished: true, Ambiguous: false } || Search.CandidateId != deleted)
+            throw new InvalidOperationException("No completed search for a missing post.");
+
+        var reserve = Sending.Issue is { } issue && issue != Current ? issue : Reserved;
+        return this with { Sending = null, Search = null, Reserved = reserve };
+    }
+
     /// <summary>Forgets a retired post after confirming deletion or absence.</summary>
     /// <param name="id">Message that no longer needs cleanup.</param>
     /// <returns>State with all other retirement evidence intact.</returns>
@@ -135,8 +163,8 @@ public sealed record CrabPublication(
 
     /// <summary>Advances one descending history page, retaining a possible match until uniqueness is established.</summary>
     /// <param name="messageIds">All message IDs on the fetched page.</param>
-    /// <param name="matches">IDs on that page passing ownership, component, masthead, and text checks.</param>
-    /// <returns>Progress to checkpoint before reading another page. Exhaustion alone never authorises a resend.</returns>
+    /// <param name="matches">Owned IDs with the reserved component marker. A unique candidate still needs full verification.</param>
+    /// <returns>Progress to checkpoint before reading another page. Only a unique candidate can be adopted.</returns>
     public CrabPublication SearchPage(ulong[] messageIds, IEnumerable<ulong> matches)
     {
         Attempt attempt = Sending ?? throw new InvalidOperationException("No outstanding publication.");
@@ -149,7 +177,8 @@ public sealed record CrabPublication(
             .DefaultIfEmpty(0UL)
             .Min();
 
-        var reachedStart = messageIds.Length < ReceiptSearch.PageSize || oldest <= attempt.After;
+        // Even a short page can stop above the boundary. Continue until a successful empty read or the saved floor.
+        var reachedStart = oldest <= attempt.After;
         var candidate = search.CandidateId;
 
         foreach (var id in matches)
@@ -178,8 +207,8 @@ public sealed record CrabPublication(
         Post post = new Post(attempt, id, attachment);
         var newIssue = attempt.Issue is not null && attempt.Issue != Current;
 
+        // A displaced or partial issue still owns its number, but cannot advance coverage.
         if (destination != attempt.Channel || !complete || attempt.Proof.HasFile != attachment.HasValue)
-            // A displaced or partial issue still owns its number, but cannot advance coverage.
             return this with
             {
                 Sending = null, Search = null, Retiring = [.. Retiring, post], Reserved = newIssue ? attempt.Issue : Reserved,
@@ -256,7 +285,8 @@ public sealed record CrabPublication(
     /// <param name="TextHash">SHA-256 of the UTF-8 text component.</param>
     /// <param name="Bytes">Supplement length in bytes, zero without a file.</param>
     /// <param name="FileHash">SHA-256 of the supplement, absent for text-only posts.</param>
-    public sealed record Proof(string TextHash, int Bytes, string? FileHash)
+    /// <param name="Controls">True for the new two-button paper. Older reservations remain verifiable without a row.</param>
+    public sealed record Proof(string TextHash, int Bytes, string? FileHash, bool Controls = false)
     {
         /// <summary>Gets a value indicating whether whether publication requires a complete supplement.</summary>
         [JsonIgnore]
@@ -270,7 +300,8 @@ public sealed record CrabPublication(
     /// <param name="After">Exclusive lower message bound including the confirmed board prefix.</param>
     /// <param name="Issue">Exact issue for a Gazette, otherwise null.</param>
     /// <param name="Proof">Expected text and supplement fingerprints.</param>
-    public sealed record Attempt(ulong Channel, Slot Slot, int Component, ulong After, GazetteIssue? Issue, Proof Proof)
+    /// <param name="NotifyRole">Sole role allowed to receive a notification on this first issue attempt.</param>
+    public sealed record Attempt(ulong Channel, Slot Slot, int Component, ulong After, GazetteIssue? Issue, Proof Proof, ulong? NotifyRole = null)
     {
         /// <summary>Rechecks the destination and issue before the send becomes outstanding.</summary>
         /// <param name="destination">Currently configured channel.</param>

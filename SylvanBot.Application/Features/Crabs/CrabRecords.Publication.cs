@@ -7,6 +7,18 @@ namespace SylvanBot.Application.Features.Crabs;
 
 public sealed partial class CrabRecords
 {
+    /// <summary>Returns detached Gazette choices for reconciliation by the single publisher.</summary>
+    public async Task<GazetteSubscriber[]> SubscribersAsync(ulong guild, CancellationToken ct)
+    {
+        await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
+
+        return await db.GazetteSubscribers
+            .AsNoTracking()
+            .Where(row => row.GuildId == guild)
+            .OrderBy(row => row.UserId)
+            .ToArrayAsync(ct);
+    }
+
     /// <summary>Discovers Navies requiring scheduled maintenance, including idle guilds.</summary>
     /// <param name="ct">Cancels the operation during shutdown.</param>
     /// <returns>Guild IDs with a commissioning time.</returns>
@@ -31,7 +43,7 @@ public sealed partial class CrabRecords
         return settings?.CommissionedAtUtc is null ? default : new Optional<CrabSettings>(settings);
     }
 
-    /// <summary>Takes a consistent snapshot for the three permanent boards.</summary>
+    /// <summary>Takes a consistent snapshot for the four permanent boards.</summary>
     /// <param name="guildId">The guild that owns the Navy.</param>
     /// <param name="ct">Cancels the operation during shutdown.</param>
     /// <returns>Ranked players, officers, and current office data.</returns>
@@ -40,18 +52,7 @@ public sealed partial class CrabRecords
         await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
         await using IDbContextTransaction snapshot = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
 
-        IQueryable<CrabBoards.Standing> players = db.CrabPlayers
-            .Where(player => player.GuildId == guildId)
-            .Select(player => new CrabBoards.Standing
-            {
-                UserId = player.UserId,
-                Count = player.PersonalBest,
-                Cp = player.BestCp,
-                Sum = player.BestPositionSum,
-                Achieved = player.BestAchievedAtUtc,
-            });
-
-        CrabBoards.Standing[] bests = await CrabBoards.Register(players)
+        CrabBoards.Standing[] bests = await CrabBoards.Register(Standings(db, guildId))
             .ToArrayAsync(ct);
 
         CrabTenure open = await db.CrabTenures
@@ -75,12 +76,22 @@ public sealed partial class CrabRecords
 
         ServiceTime time = await TimeInOfficeAsync(db, guildId, open.Holder, clock.GetUtcNow(), longest: true, ct);
 
+        var watches = await db.CrabSettings
+            .Where(settings => settings.GuildId == guildId)
+            .Select(settings => settings.Watches)
+            .SingleAsync(ct);
+
+        Optional<CrabBoards.Watch> watch = default;
+        if (CrabWatch.Current(watches).TryGet(out CrabWatch? appointment))
+            watch = new CrabBoards.Watch(navy.ByServiceNumber(appointment.Officer.Number), appointment.AppointedAtUtc);
+
         CrabBoards.Office office = new CrabBoards.Office(
             list[0].Crab,
             open.Sequence,
             open.StartedAtUtc,
             predecessor.HasValue ? new Optional<int>(predecessor.Value) : default,
-            time);
+            time,
+            watch);
 
         return new CrabBoards(bests, list, office);
     }
@@ -104,4 +115,17 @@ public sealed partial class CrabRecords
             .Select(GazetteDay.Read)
             .ToArray();
     }
+
+    internal static IQueryable<CrabBoards.Standing> Standings(BotDbContext db, ulong guildId) =>
+        db.CrabPlayers
+            .Where(player => player.GuildId == guildId)
+            .Select(player => new CrabBoards.Standing
+            {
+                UserId = player.UserId,
+                Count = player.PersonalBest,
+                Cp = player.BestCp,
+                Distinction = player.BestDistinction,
+                Sum = player.BestPositionSum,
+                Achieved = player.BestAchievedAtUtc,
+            });
 }

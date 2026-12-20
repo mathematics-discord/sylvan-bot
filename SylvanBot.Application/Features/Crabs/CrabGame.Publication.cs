@@ -12,7 +12,7 @@ public sealed partial class CrabGame
     /// <summary>Extent of the next board refresh. Broader requests take precedence when events coalesce.</summary>
     public enum RefreshScope
     {
-        /// <summary>Call credit may change the three live boards but cannot change a closed day.</summary>
+        /// <summary>Call credit may change the four live boards but cannot change a closed day.</summary>
         Scores,
 
         /// <summary>Verify every post, including the current Gazette and its supplement.</summary>
@@ -79,6 +79,7 @@ public sealed partial class CrabGame
             };
 
             Validate(previous, observed, next, NowUtc());
+            await CheckCirculationAsync(db, settings, previous, next, ct);
             settings.Publication = next.Write();
 
             if (legacyRemoved)
@@ -104,6 +105,28 @@ public sealed partial class CrabGame
         current.MessageId == observed.MessageId
         && current.ChannelId == observed.ChannelId
         && current.ClosedThrough == observed.ClosedThrough;
+
+    // Establish a precise cutoff for button choices under the writer. Later choices belong to the next issue.
+    private static async Task CheckCirculationAsync(
+        BotDbContext db,
+        CrabSettings settings,
+        CrabPublication previous,
+        CrabPublication next,
+        CancellationToken ct)
+    {
+        if (previous.Sending is not null || next.Sending?.NotifyRole is not { } role)
+            return;
+
+        if (settings.GazetteRoleId != role || next.Sending.Issue is not { } issue || !previous.FirstPublication(issue))
+            throw new InvalidOperationException("Only an unissued Gazette can notify the current role.");
+
+        var pending = await db.GazetteSubscribers
+            .Where(row => row.GuildId == settings.GuildId && !row.Absent)
+            .AnyAsync(row => !row.Subscribed || row.AppliedRoleId != role, ct);
+
+        if (pending)
+            throw new InvalidOperationException("Subscriber changes are still pending.");
+    }
 
     private static void Validate(CrabPublication previous, CrabSettings observed, CrabPublication next, DateTimeOffset now)
     {

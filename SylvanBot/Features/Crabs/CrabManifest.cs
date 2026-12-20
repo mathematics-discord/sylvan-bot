@@ -23,6 +23,18 @@ public sealed record CrabManifest(
     int Commander,
     CrabManifest.Row[] Rows)
 {
+    /// <summary>Scoring rules at dispatch. Earlier Valkey payloads use the original Navy and omit the score details.</summary>
+    public int ScoringVersion { get; init; } = 1;
+
+    /// <summary>Dispatch strength, absent on legacy manifests.</summary>
+    public int? NavySize { get; init; }
+
+    /// <summary>Exact sampled score, absent on legacy manifests.</summary>
+    public int? Distinction { get; init; }
+
+    /// <summary>Position sum before service credit, absent on legacy manifests.</summary>
+    public int? PositionSum { get; init; }
+
     /// <summary>Exclusive deadline 24 hours after dispatch, shared by all viewers.</summary>
     public DateTimeOffset ExpiresUtc => DispatchedUtc.AddHours(24);
 
@@ -47,7 +59,13 @@ public sealed record CrabManifest(
             voyage.IsGrand,
             dispatch.Score.Cp,
             voyage.Commander.Crab.ServiceNumber,
-            rows);
+            rows)
+        {
+            ScoringVersion = dispatch.Score.ScoringVersion,
+            NavySize = dispatch.Score.NavySize.Value,
+            Distinction = dispatch.Score.Distinction.Value,
+            PositionSum = dispatch.Score.PositionSum.Value,
+        };
     }
 
     /// <summary>One officer as dispatched, independent of later rank changes.</summary>

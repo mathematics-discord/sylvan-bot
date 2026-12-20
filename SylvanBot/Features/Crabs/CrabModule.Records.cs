@@ -1,25 +1,8 @@
 using SylvanBot.Application.Features.Crabs;
-using SylvanBot.Interactions;
 
 namespace SylvanBot.Features.Crabs;
 
-/// <summary>Guild commands and private page controls for service records and expedition manifests.</summary>
-/// <param name="records">Reads guild-scoped records and live name revisions.</param>
-/// <param name="controls">Authenticates dispatch references and viewer-bound sessions.</param>
-/// <param name="icons">Resolves application emoji, with an empty string for missing artwork.</param>
-/// <param name="clock">Dates open terms and history sessions.</param>
-/// <param name="lifetime">Signals shutdown to outstanding requests.</param>
-/// <param name="logger">Records page outcomes without disclosing private targets.</param>
-[Group("crab", "Read the Navy’s service records")]
-[CommandContextType(InteractionContextType.Guild)]
-[RequireContext(ContextType.Guild)]
-public sealed class CrabRecordsModule(
-    CrabRecords records,
-    CrabControls controls,
-    CrabIcons icons,
-    TimeProvider clock,
-    IHostApplicationLifetime lifetime,
-    ILogger logger) : SlashCommandBase
+public sealed partial class CrabModule
 {
     private const string Empty = "This server has no commissioned Navy yet.";
     private CancellationToken Stopping => lifetime.ApplicationStopping;
@@ -64,7 +47,8 @@ public sealed class CrabRecordsModule(
         }
 
         await ReplyAsync(
-            $"### Navy statistics\nPopulation · {stats.Population}\nNamed · {stats.Named}/{stats.Population}\n"
+            $"### Navy statistics\nPopulation · {stats.Population}\nActive · {stats.Active}\nReserve · {stats.Population - stats.Active}\n"
+            + $"Named · {stats.Named}/{stats.Active} active\nGrand commands · {stats.Grand}\n"
             + $"Inspections · {stats.Inspections}\nExpeditions · {stats.Expeditions}\nGrand Fleets · {stats.Fleet}\nGrand Armadas · {stats.Armada}\n"
             + $"Successions · {stats.Successions}\nDistinct holders of supreme command · {stats.Holders}");
     }
@@ -198,7 +182,7 @@ public sealed class CrabRecordsModule(
     {
         message.Components = components;
         message.Flags = MessageFlags.ComponentsV2;
-        message.AllowedMentions = new AllowedMentions { UserIds = [Context.User.Id] };
+        message.AllowedMentions = AllowedMentions.None;
     });
 
     private Task ReplyAsync(string text) => ShowAsync(

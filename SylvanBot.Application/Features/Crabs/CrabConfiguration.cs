@@ -12,9 +12,18 @@ public sealed class CrabConfiguration : IEntityTypeConfiguration<Crab>
     {
         builder.ToTable(
             "crabs",
-            table => table.HasCheckConstraint(
-                "CK_crabs_name",
-                "num_nonnulls(\"Name\", \"NamedBy\", \"NamedAtUtc\") IN (0, 3)"));
+            table =>
+            {
+                table.HasCheckConstraint("CK_crabs_name", """num_nonnulls("Name", "NamedBy", "NamedAtUtc") IN (0, 3)""");
+                table.HasCheckConstraint("CK_crabs_offer", """("OfferId" IS NULL) = ("OfferExpiresUtc" IS NULL)""");
+                table.HasCheckConstraint("CK_crabs_adjustment", """
+                    "Adjustment" >= 0 AND ("Active" OR "Adjustment" = 0)
+                    AND "CareerHigh" BETWEEN -1 AND 10 AND (NOT "Active" OR "CareerHigh" >= 0)
+                    """);
+                table.HasCheckConstraint("CK_crabs_bounds", """
+                    "ServiceNumber" BETWEEN 1 AND 5000 AND "TiePosition" BETWEEN 1 AND 5000
+                    """);
+            });
 
         builder.HasKey(crab => new { crab.GuildId, crab.ServiceNumber });
 

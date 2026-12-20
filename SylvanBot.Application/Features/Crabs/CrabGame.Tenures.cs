@@ -70,6 +70,7 @@ public sealed partial class CrabGame
             throw new InvalidOperationException("An uncommissioned guild already has Navy records.");
 
         Navy navy = Navy.Commission(guildId, _draws.Next);
+        settings.ActVersion = 2;
         settings.CommissionedAtUtc = now;
         CrabTenure inaugural = new CrabTenure { GuildId = guildId, Sequence = 1, Holder = navy.Incumbent, StartedAtUtc = now };
         db.CrabTenures.Add(inaugural);

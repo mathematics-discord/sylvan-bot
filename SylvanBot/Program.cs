@@ -3,6 +3,7 @@ using Serilog.Debugging;
 using Serilog.Events;
 using Serilog.Filters;
 using Serilog.Formatting.Json;
+using SylvanBot.Features.Crabs;
 using SylvanBot.Interactions;
 
 namespace SylvanBot;
@@ -11,6 +12,9 @@ public static class Program
 {
     public static async Task<int> Main(string[] args)
     {
+        if (args is ["crabs-order-02", ..])
+            return OrderSignal.Request(args);
+
         if (args is ["commands", ..])
             return await CommandRegistrationTool.RunAsync(args[1..]);
 

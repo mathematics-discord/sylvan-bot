@@ -9,7 +9,14 @@ namespace SylvanBot.Application.Features.Crabs;
 /// <param name="Changes">Handovers in order, excluding inauguration.</param>
 /// <param name="Grades">Highest ordinary promotion per officer, grouped by descending grade.</param>
 /// <param name="Editorial">Chosen command remark, absent for legacy proceedings.</param>
-public sealed record GazetteDay(int Version, DateOnly Date, GazetteDay.Change[] Changes, GazetteDay.Grade[] Grades, string? Editorial = null)
+/// <param name="Watch">Closing appointment, absent for vacancies and editions predating the Watch.</param>
+public sealed record GazetteDay(
+    int Version,
+    DateOnly Date,
+    GazetteDay.Change[] Changes,
+    GazetteDay.Grade[] Grades,
+    string? Editorial = null,
+    CrabWatch? Watch = null)
 {
     /// <summary>Mandatory verdict when command returns to the opening holder after at least two changes.</summary>
     public const string NoNetChange = "The Admiralty reports no net change in the senior leadership of the Service.";
@@ -21,12 +28,14 @@ public sealed record GazetteDay(int Version, DateOnly Date, GazetteDay.Change[] 
     /// <param name="changes">Accessions with outgoing tenure starts when known.</param>
     /// <param name="promotions">Named ordinary promotions with the revisions held at dispatch.</param>
     /// <param name="officers">Current officers used only to sort names whose revisions still match.</param>
-    /// <returns>Version-two proceedings without display names.</returns>
+    /// <param name="watch">Last committed appointment before the reporting day ended, if any.</param>
+    /// <returns>Version-three proceedings without display names.</returns>
     public static GazetteDay Close(
         DateOnly date,
         IEnumerable<Change> changes,
         IEnumerable<CrabPromotion> promotions,
-        IReadOnlyDictionary<int, Crab> officers)
+        IReadOnlyDictionary<int, Crab> officers,
+        Optional<CrabWatch> watch = default)
     {
         Change[] accessions = changes
             .Where(change => change.Sequence > 1 && GazetteIssue.Day(change.Start) == date)
@@ -46,7 +55,7 @@ public sealed record GazetteDay(int Version, DateOnly Date, GazetteDay.Change[] 
             .Select(group => new Grade(group.Key, Order(group, officers)))
             .ToArray();
 
-        return new GazetteDay(Version: 2, date, accessions, grades, ChooseEditorial(accessions));
+        return new GazetteDay(Version: 3, date, accessions, grades, ChooseEditorial(accessions), watch.ValueOrDefault);
     }
 
     /// <summary>Restores a legacy or editorial-bearing day without reselecting its copy.</summary>
@@ -54,7 +63,7 @@ public sealed record GazetteDay(int Version, DateOnly Date, GazetteDay.Change[] 
     /// <returns>The closed day with its original order and revisions.</returns>
     public static GazetteDay Read(string json) =>
         JsonSerializer.Deserialize<GazetteDay>(json) is { } day
-        && (day.Version == 1 || day is { Version: 2, Editorial: not null })
+        && (day.Version == 1 || day is { Version: 2 or 3, Editorial: not null })
             ? day
             : throw new InvalidDataException("Unknown Gazette format.");
 
@@ -66,6 +75,9 @@ public sealed record GazetteDay(int Version, DateOnly Date, GazetteDay.Change[] 
     /// <returns>Service numbers in the day’s events, possibly repeated.</returns>
     public IEnumerable<int> ServiceNumbers()
     {
+        if (Watch is not null)
+            yield return Watch.Officer.Number;
+
         foreach (Change change in Changes)
         {
             yield return change.Incoming.Number;

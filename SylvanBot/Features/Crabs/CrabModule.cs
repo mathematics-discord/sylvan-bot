@@ -7,18 +7,31 @@ namespace SylvanBot.Features.Crabs;
 /// <summary>Accepts gameplay calls privately and delivers confirmed draws publicly.</summary>
 /// <param name="game">Sole writer for the draw and all credit.</param>
 /// <param name="delivery">Sends the confirmed deployment.</param>
+/// <param name="records">Reads guild-scoped records and live name revisions.</param>
+/// <param name="controls">Authenticates dispatch references and viewer-bound sessions.</param>
+/// <param name="icons">Resolves application emoji, with an empty string for missing artwork.</param>
+/// <param name="clock">Dates open terms and history sessions.</param>
 /// <param name="lifetime">Signals shutdown to outstanding requests.</param>
 /// <param name="logger">Distinguishes refused, uncertain, accepted, and cleanup outcomes.</param>
+[Group("crab2", "Call the Navy and read its service records")]
+[DefaultMemberPermissions(default)]
 [CommandContextType(InteractionContextType.Guild)]
 [RequireContext(ContextType.Guild)]
-public sealed class CrabModule(CrabGame game, CrabDelivery delivery, IHostApplicationLifetime lifetime, ILogger logger) : SlashCommandBase
+public sealed partial class CrabModule(
+    CrabGame game,
+    CrabDelivery delivery,
+    CrabRecords records,
+    CrabControls controls,
+    CrabIcons icons,
+    TimeProvider clock,
+    IHostApplicationLifetime lifetime,
+    ILogger logger) : SlashCommandBase
 {
     /// <summary>
     /// Acknowledges privately, requests one draw, and removes the acknowledgement only after delivery. Cleanup failure
     /// never repeats the call.
     /// </summary>
-    [SlashCommand("crab2", "Call upon the crabs.")]
-    [DefaultMemberPermissions(default)]
+    [SlashCommand("call", "Call upon the crabs.")]
     public async Task CallAsync()
     {
         await DeferAsync(ephemeral: true);
@@ -29,7 +42,7 @@ public sealed class CrabModule(CrabGame game, CrabDelivery delivery, IHostApplic
         if (result is Unconfirmed uncertain)
         {
             logger.Warning("Crab call {CallId} unconfirmed ({FailureType})", interaction.Id, uncertain.Error.GetType().Name);
-            await ReplyAsync("I could not confirm whether your call was recorded. I will not repeat the draw.");
+            await ReplyToCallAsync("I could not confirm whether your call was recorded. I will not repeat the draw.");
             return;
         }
 
@@ -37,7 +50,7 @@ public sealed class CrabModule(CrabGame game, CrabDelivery delivery, IHostApplic
         {
             var reason = result is Refusal refusal ? refusal.ToString() : result.Value.GetType().Name;
             logger.Information("Crab call {CallId} refused {Outcome}", interaction.Id, reason);
-            await ReplyAsync(RefusalMessage(result));
+            await ReplyToCallAsync(RefusalMessage(result));
             return;
         }
 
@@ -46,7 +59,7 @@ public sealed class CrabModule(CrabGame game, CrabDelivery delivery, IHostApplic
 
         if (!await delivery.SendAsync(Context.Channel, interaction.Id, accepted, ct))
         {
-            await ReplyAsync("Your call was recorded, but I could not confirm delivery of every message.");
+            await ReplyToCallAsync("Your call was recorded, but I could not confirm delivery of every message.");
             return;
         }
 
@@ -70,7 +83,7 @@ public sealed class CrabModule(CrabGame game, CrabDelivery delivery, IHostApplic
         _ => throw new ArgumentException("Expected a refused call.", nameof(result)),
     };
 
-    private Task ReplyAsync(string text) => ModifyOriginalResponseAsync(message =>
+    private Task ReplyToCallAsync(string text) => ModifyOriginalResponseAsync(message =>
     {
         message.Content = text;
         message.AllowedMentions = AllowedMentions.None;

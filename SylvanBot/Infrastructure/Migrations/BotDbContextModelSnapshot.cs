@@ -16,7 +16,7 @@ partial class BotDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261220023739_CrabNavyAndPublication";
+    public override string LastMigrationId => "20261220161848_NavalEstablishment";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -290,6 +290,12 @@ partial class BotDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("ServiceNumber")
                     .HasColumnType("integer");
 
+                b.Property<bool>("Active")
+                    .HasColumnType("boolean");
+
+                b.Property<long>("Adjustment")
+                    .HasColumnType("bigint");
+
                 b.Property<int>("CareerHigh")
                     .HasColumnType("integer");
 
@@ -305,6 +311,18 @@ partial class BotDbContextModelSnapshot : ModelSnapshot
                 b.Property<long>("GrandFleetCommands")
                     .HasColumnType("bigint");
 
+                b.Property<long>("GrandFlotillaCommands")
+                    .HasColumnType("bigint");
+
+                b.Property<long>("GrandShipCommands")
+                    .HasColumnType("bigint");
+
+                b.Property<long>("GrandSquadronCommands")
+                    .HasColumnType("bigint");
+
+                b.Property<long>("GrandTaskGroupCommands")
+                    .HasColumnType("bigint");
+
                 b.Property<long>("Inspections")
                     .HasColumnType("bigint");
 
@@ -312,6 +330,12 @@ partial class BotDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("integer");
 
                 b.Property<long>("NameRevision")
+                    .HasColumnType("bigint");
+
+                b.Property<DateTimeOffset?>("OfferExpiresUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<long?>("OfferId")
                     .HasColumnType("bigint");
 
                 b.Property<DateTimeOffset?>("StoredFirstSighting")
@@ -342,7 +366,13 @@ partial class BotDbContextModelSnapshot : ModelSnapshot
 
                 b.ToTable("crabs", t =>
                     {
+                        t.HasCheckConstraint("CK_crabs_adjustment", "\"Adjustment\" >= 0 AND (\"Active\" OR \"Adjustment\" = 0)\nAND \"CareerHigh\" BETWEEN -1 AND 10 AND (NOT \"Active\" OR \"CareerHigh\" >= 0)");
+
+                        t.HasCheckConstraint("CK_crabs_bounds", "\"ServiceNumber\" BETWEEN 1 AND 5000 AND \"TiePosition\" BETWEEN 1 AND 5000");
+
                         t.HasCheckConstraint("CK_crabs_name", "num_nonnulls(\"Name\", \"NamedBy\", \"NamedAtUtc\") IN (0, 3)");
+
+                        t.HasCheckConstraint("CK_crabs_offer", "(\"OfferId\" IS NULL) = (\"OfferExpiresUtc\" IS NULL)");
                     });
             });
 
@@ -377,7 +407,16 @@ partial class BotDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("BestCp")
                     .HasColumnType("integer");
 
+                b.Property<int?>("BestDistinction")
+                    .HasColumnType("integer");
+
+                b.Property<int?>("BestNavySize")
+                    .HasColumnType("integer");
+
                 b.Property<int?>("BestPositionSum")
+                    .HasColumnType("integer");
+
+                b.Property<int>("BestScoringVersion")
                     .HasColumnType("integer");
 
                 b.Property<long?>("LastInteractionId")
@@ -391,7 +430,12 @@ partial class BotDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("GuildId", "UserId");
 
-                b.ToTable("crab_players");
+                b.ToTable("crab_players", t =>
+                    {
+                        t.HasCheckConstraint("CK_crab_players_distinction", "\"BestDistinction\" BETWEEN 0 AND 200000");
+
+                        t.HasCheckConstraint("CK_crab_players_population", "(\"BestScoringVersion\" = 0 AND \"BestNavySize\" IS NULL AND \"BestDistinction\" IS NULL)\nOR (\"BestScoringVersion\" IN (1, 2) AND \"BestNavySize\" IS NOT NULL\n    AND (\"BestScoringVersion\" = 2 OR \"BestNavySize\" = 5000)\n    AND \"BestNavySize\" BETWEEN 200 AND 5000 AND \"PersonalBest\" BETWEEN 1 AND \"BestNavySize\"\n    AND \"BestCp\" > 0 AND \"BestPositionSum\" IS NOT NULL AND \"BestAchievedAtUtc\" IS NOT NULL\n    AND (\"PersonalBest\" = 1) = (\"BestDistinction\" IS NULL))");
+                    });
             });
 
         modelBuilder.Entity("SylvanBot.Application.Features.Crabs.CrabPromotion", b =>
@@ -429,6 +473,9 @@ partial class BotDbContextModelSnapshot : ModelSnapshot
                 b.Property<long>("GuildId")
                     .HasColumnType("bigint");
 
+                b.Property<int>("ActVersion")
+                    .HasColumnType("integer");
+
                 b.Property<long?>("BoardChannelId")
                     .HasColumnType("bigint");
 
@@ -444,10 +491,22 @@ partial class BotDbContextModelSnapshot : ModelSnapshot
                 b.Property<long?>("GameplayChannelId")
                     .HasColumnType("bigint");
 
+                b.Property<Guid?>("GazetteRoleCreation")
+                    .HasColumnType("uuid");
+
+                b.Property<long?>("GazetteRoleId")
+                    .HasColumnType("bigint");
+
                 b.Property<long>("MessageId")
                     .HasColumnType("bigint");
 
+                b.Property<string>("Proclamation")
+                    .HasColumnType("jsonb");
+
                 b.Property<string>("Publication")
+                    .HasColumnType("jsonb");
+
+                b.Property<string>("Watches")
                     .HasColumnType("jsonb");
 
                 b.HasKey("GuildId");
@@ -492,6 +551,31 @@ partial class BotDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("GuildId", "StartedAtUtc");
 
                 b.ToTable("crab_tenures");
+            });
+
+        modelBuilder.Entity("SylvanBot.Application.Features.Crabs.GazetteSubscriber", b =>
+            {
+                b.Property<long>("GuildId")
+                    .HasColumnType("bigint");
+
+                b.Property<long>("UserId")
+                    .HasColumnType("bigint");
+
+                b.Property<bool>("Absent")
+                    .HasColumnType("boolean");
+
+                b.Property<long?>("AppliedRoleId")
+                    .HasColumnType("bigint");
+
+                b.Property<long>("Revision")
+                    .HasColumnType("bigint");
+
+                b.Property<bool>("Subscribed")
+                    .HasColumnType("boolean");
+
+                b.HasKey("GuildId", "UserId");
+
+                b.ToTable("crab_gazette_subscribers");
             });
 
         modelBuilder.Entity("SylvanBot.Application.Features.Logging.LoggingConfiguration", b =>

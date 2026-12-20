@@ -44,13 +44,15 @@ public sealed partial class CrabRecords(IDbContextFactory<BotDbContext> contexts
     {
         await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
         await using IDbContextTransaction snapshot = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
-        Optional<RankedCrab> current = await OfficerAsync(db, guildId, number, ct);
+        Optional<Navy> current = await ReadNavyAsync(db, guildId, ct);
 
-        if (!current.TryGet(out RankedCrab? officer))
+        if (number is < 1 or > Navy.Size || !current.TryGet(out Navy? navy))
             return default;
 
+        Crab crab = navy.Find(number);
+        Optional<RankedCrab> officer = crab.Active ? navy.ByServiceNumber(number) : default(Optional<RankedCrab>);
         ServiceTime time = await TimeInOfficeAsync(db, guildId, number, clock.GetUtcNow(), longest: false, ct);
-        return new Service(officer, time.Terms, time.Total);
+        return new Service(crab, officer, time.Terms, time.Total);
     }
 
     /// <summary>Resolves current standing for a name announcement using only the open tenure.</summary>
@@ -61,7 +63,13 @@ public sealed partial class CrabRecords(IDbContextFactory<BotDbContext> contexts
     public async Task<Optional<RankedCrab>> OfficerAsync(ulong guildId, int number, CancellationToken ct)
     {
         await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
-        return await OfficerAsync(db, guildId, number, ct);
+        await using IDbContextTransaction snapshot = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+        Optional<Navy> current = await ReadNavyAsync(db, guildId, ct);
+
+        if (number is < 1 or > Navy.Size || !current.TryGet(out Navy? navy) || !navy.Find(number).Active)
+            return default;
+
+        return navy.ByServiceNumber(number);
     }
 
     /// <summary>Lists the officers currently named by a member in seniority order.</summary>
@@ -78,26 +86,11 @@ public sealed partial class CrabRecords(IDbContextFactory<BotDbContext> contexts
         if (!current.TryGet(out Navy? navy))
             return [];
 
-        return Enumerable.Range(start: 1, Navy.Size)
+        return Enumerable.Range(start: 1, navy.Strength)
             .Select(navy.AtPosition)
             .Where(row => row.Crab.StoredNamer == userId)
             .Take(CrabOffer.Limit)
             .ToArray();
-    }
-
-    /// <summary>Checks available naming capacity before offering a button.</summary>
-    /// <param name="guildId">The guild that owns the Navy.</param>
-    /// <param name="userId">Caller of the inspection.</param>
-    /// <param name="ct">Cancels the operation during shutdown.</param>
-    /// <returns>True if below quota. Submission checks again under the writer.</returns>
-    public async Task<bool> CanOfferAsync(ulong guildId, ulong userId, CancellationToken ct)
-    {
-        await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
-
-        var total = await db.Crabs
-            .CountAsync(c => c.GuildId == guildId && c.StoredNamer == userId, ct);
-
-        return total < CrabOffer.Limit;
     }
 
     /// <summary>Fetches current revisions for one guild so stale names can be withheld.</summary>
@@ -169,6 +162,9 @@ public sealed partial class CrabRecords(IDbContextFactory<BotDbContext> contexts
             .Select(group => new
             {
                 Population = group.Count(),
+                Active = group.Count(crab => crab.Active),
+                SmallGrand = group.Sum(crab => crab.GrandShipCommands + crab.GrandSquadronCommands
+                    + crab.GrandTaskGroupCommands + crab.GrandFlotillaCommands),
                 Named = group.Count(crab => crab.StoredNamer != null),
                 Inspections = group.Sum(crab => crab.Inspections),
                 Expeditions = group.Sum(crab => crab.Commands),
@@ -201,40 +197,9 @@ public sealed partial class CrabRecords(IDbContextFactory<BotDbContext> contexts
             totals.Fleet,
             totals.Armada,
             terms.Count - 1,
-            terms.Holders);
-    }
-
-    private static async Task<Optional<RankedCrab>> OfficerAsync(BotDbContext db, ulong guildId, int number, CancellationToken ct)
-    {
-        // The open holder wins a tie even against an officer with earlier permanent precedence.
-        IQueryable<Crab> officers = db.Crabs
-            .AsNoTracking()
-            .Where(crab => crab.GuildId == guildId);
-
-        var standing = await officers
-            .Where(crab => crab.ServiceNumber == number)
-            .Join(
-                db.CrabTenures
-                    .Where(term => term.EndedAtUtc == null),
-                crab => crab.GuildId,
-                term => term.GuildId,
-                (crab, term) => new { Crab = crab, term.Holder })
-            .Select(row => new
-            {
-                row.Crab,
-                IsIncumbent = row.Holder == number,
-                Ahead = officers
-                    .Count(peer => peer.Expeditions > row.Crab.Expeditions
-                        || (peer.Expeditions == row.Crab.Expeditions
-                            && (peer.ServiceNumber == row.Holder || peer.TiePosition < row.Crab.TiePosition))),
-            })
-            .SingleOrDefaultAsync(ct);
-
-        if (standing is null)
-            return default;
-
-        var position = standing.IsIncumbent ? 1 : standing.Ahead + 1;
-        return new RankedCrab(standing.Crab, position);
+            terms.Holders,
+            totals.Active,
+            checked(totals.SmallGrand + totals.Fleet + totals.Armada));
     }
 
     private static async Task<ServiceTime> TimeInOfficeAsync(
@@ -275,10 +240,11 @@ public sealed partial class CrabRecords(IDbContextFactory<BotDbContext> contexts
     }
 
     /// <summary>An officer’s private service record.</summary>
+    /// <param name="Crab">Permanent service data, including reservists.</param>
     /// <param name="Officer">Rank and personnel data at inspection time.</param>
     /// <param name="Terms">Number of appointments including any open term.</param>
     /// <param name="InCommand">Total duration across all terms.</param>
-    public sealed record Service(RankedCrab Officer, int Terms, TimeSpan InCommand);
+    public sealed record Service(Crab Crab, Optional<RankedCrab> Officer, int Terms, TimeSpan InCommand);
 
     /// <summary>Lifetime command service sampled at a single instant.</summary>
     /// <param name="Terms">Number of appointments.</param>
@@ -308,6 +274,8 @@ public sealed partial class CrabRecords(IDbContextFactory<BotDbContext> contexts
     /// <param name="Armada">Grand Armadas commanded.</param>
     /// <param name="Successions">Changes of command after inauguration.</param>
     /// <param name="Holders">Different officers ever appointed.</param>
+    /// <param name="Active">Officers currently eligible to sail.</param>
+    /// <param name="Grand">All six sizes commanded under the flag.</param>
     public sealed record Statistics(
         int Population,
         int Named,
@@ -316,5 +284,7 @@ public sealed partial class CrabRecords(IDbContextFactory<BotDbContext> contexts
         long Fleet,
         long Armada,
         long Successions,
-        int Holders);
+        int Holders,
+        int Active,
+        long Grand);
 }

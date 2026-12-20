@@ -139,7 +139,7 @@ public sealed class InteractionDiagnostics(ILogger logger)
     {
         var commandName = GetSlashCommandName(slashCommand);
 
-        if (string.Equals(slashCommand.Data.Name, "crab", StringComparison.Ordinal))
+        if (slashCommand.Data.Name is "crab" or "crab2")
             return new CommandUsageDetails(commandName, InvokeeUserId: null, InvokeeUsername: null, InvokeeSource: null);
 
         IEnumerable<SocketSlashCommandDataOption> options = EnumerateSlashOptions(slashCommand.Data.Options);

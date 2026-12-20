@@ -138,7 +138,9 @@ public sealed class CrabControls(IServiceProvider services, IHostEnvironment env
             throw new BotCommandException(Forbidden);
 
         // The random token is the opaque reference to this call or its viewer-specific page session.
-        return $"{environment.EnvironmentName}:{guild}:crabs:v3:{token}:{kind}";
+        // Pre-Act offers lack a reservation. Let them expire without consuming them or invalidating private pages.
+        var version = string.Equals(kind, "offer", StringComparison.Ordinal) ? 4 : 3;
+        return $"{environment.EnvironmentName}:{guild}:crabs:v{version}:{token}:{kind}";
     }
 
     private async Task<string> StoreAsync<T>(ulong guild, string kind, T data, DateTimeOffset deadline)

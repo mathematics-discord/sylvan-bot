@@ -11,15 +11,20 @@ internal static class CrabPages
     /// <returns>Private record text.</returns>
     public static string Inspect(CrabRecords.Service service, Func<string, string> icon)
     {
-        RankedCrab member = service.Officer;
-        Crab crab = member.Crab;
+        Crab crab = service.Crab;
+        var rank = service.Officer.TryGet(out RankedCrab? member)
+            ? $"{icon(member.Rank.PortraitKey)} **{Identity(member)}** · position {member.Position} · {member.Rank.Cp} CP"
+            : $"**Naval Reserve · Nº {crab.ServiceNumber:D4}**";
+        var high = crab.CareerHigh < 0 ? "No appointment yet" : CrabRank.ForGrade(crab.CareerHigh).Title;
         var attribution = crab.NamedBy.HasValue ? $"Named by <@{crab.NamedBy.Value}> {Time(crab.NamedAtUtc.Value)}" : "Unnamed";
         var sighting = crab.FirstSeenUtc.HasValue ? Time(crab.FirstSeenUtc.Value) : "Not yet sighted";
 
-        return $"{icon(member.Rank.PortraitKey)} **{Identity(member)}** · position {member.Position} · {member.Rank.Cp} CP\n"
-            + $"{attribution}\nFirst sighting · {sighting}\nCareer high · {CrabRank.ForGrade(crab.CareerHigh).Title}\n"
+        return $"{rank}\n{attribution}\nFirst sighting · {sighting}\nCareer high · {high}\n"
             + $"Inspections · {crab.Inspections}\nExpeditions · {crab.Expeditions}\nLargest force · {crab.LargestForce}\n"
-            + $"Commands · {crab.Commands} including {crab.GrandFleetCommands} Grand Fleets and {crab.GrandArmadaCommands} Grand Armadas\n"
+            + $"Adjustment · {crab.Adjustment}\nEffective seniority · {crab.Seniority}\nCommands · {crab.Commands}\n"
+            + $"Grand commands · {crab.GrandShipCommands} Ships, {crab.GrandSquadronCommands} Squadrons, "
+            + $"{crab.GrandTaskGroupCommands} Task Groups, {crab.GrandFlotillaCommands} Flotillas, "
+            + $"{crab.GrandFleetCommands} Fleets, and {crab.GrandArmadaCommands} Armadas\n"
             + $"Supreme command · {service.Terms} terms totalling {Duration(service.InCommand)}";
     }
 
@@ -33,6 +38,9 @@ internal static class CrabPages
     {
         var formation = FormationName(manifest.Formation, manifest.Grand);
         var header = $"{formation} · {manifest.Cp} CP · {Time(manifest.DispatchedUtc)} · Page {page + 1}/{(manifest.Rows.Length + 19) / 20}";
+
+        if (manifest.Distinction is { } distinction)
+            header += $" · Distinction {Percent(distinction)} · {manifest.Rows.Length} of {manifest.NavySize} active · position sum {manifest.PositionSum}";
 
         (string, string)[] lines = manifest.Rows
             .Skip(page * 20)
@@ -69,7 +77,7 @@ internal static class CrabPages
                 var duration = Duration((term.End ?? now) - term.Start);
 
                 return (icon(rank.SleeveKey),
-                    $"#{term.AppointmentSequence} {holder} · term {term.HolderTermNumber} · {Time(term.Start)} – {end} · {duration}");
+                    $"Nº {term.AppointmentSequence} {holder} · term Nº {term.HolderTermNumber} · {Time(term.Start)} – {end} · {duration}");
             })
             .ToArray();
 

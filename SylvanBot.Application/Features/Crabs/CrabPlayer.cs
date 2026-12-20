@@ -32,13 +32,25 @@ public sealed class CrabPlayer
     /// <summary>Latest credited interaction, absent for callers with only legacy history.</summary>
     public ulong? LastInteractionId { get; private set; }
 
+    /// <summary>Twice the reference wins plus ties. Zero is a measured result.</summary>
+    public int? BestDistinction { get; internal set; }
+
+    /// <summary>Active strength at dispatch, unknown for count-only scores.</summary>
+    public int? BestNavySize { get; internal set; }
+
+    /// <summary>Zero for counts, one for historical crews, two for the active list.</summary>
+    public int BestScoringVersion { get; internal set; }
+
     /// <summary>The comparable best, preserving missing legacy tie-breakers.</summary>
     [NotMapped]
     public CrabScore Best => new CrabScore(
         PersonalBest,
         BestCp,
         BestPositionSum.HasValue ? new Optional<int>(BestPositionSum.Value) : default,
-        BestAchievedAtUtc.HasValue ? new Optional<DateTimeOffset>(BestAchievedAtUtc.Value) : default);
+        BestAchievedAtUtc.HasValue ? new Optional<DateTimeOffset>(BestAchievedAtUtc.Value) : default,
+        BestDistinction.HasValue ? new Optional<int>(BestDistinction.Value) : default,
+        BestNavySize.HasValue ? new Optional<int>(BestNavySize.Value) : default,
+        BestScoringVersion);
 
     internal void Accept(ulong interactionId, DateTimeOffset now, CrabScore best)
     {
@@ -46,6 +58,9 @@ public sealed class CrabPlayer
         LastInvokedAt = now;
         PersonalBest = best.Count;
         BestCp = best.Cp;
+        BestDistinction = best.Distinction.HasValue ? best.Distinction.Value : null;
+        BestNavySize = best.NavySize.HasValue ? best.NavySize.Value : null;
+        BestScoringVersion = best.ScoringVersion;
         BestPositionSum = best.PositionSum.HasValue ? best.PositionSum.Value : null;
         BestAchievedAtUtc = best.AchievedAtUtc.HasValue ? best.AchievedAtUtc.Value : null;
     }

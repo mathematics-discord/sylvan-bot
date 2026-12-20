@@ -6,8 +6,6 @@ namespace SylvanBot.Features.Crabs;
 
 internal static class CrabPresentation
 {
-    internal const string Call = "You have called upon the crabs.";
-
     internal static string Cooldown(DateTimeOffset retryAt)
     {
         var seconds = retryAt.ToUnixTimeSeconds();
@@ -19,7 +17,7 @@ internal static class CrabPresentation
     }
 
     internal static string Identity(CrabRank rank, int number, string? name) =>
-        name is null ? $"{rank.Title} № {number:D4}" : $"{rank.Title} {name} (№ {number:D4})";
+        name is null ? $"{rank.Title} Nº {number:D4}" : $"{rank.Title} {name} (Nº {number:D4})";
 
     internal static string Identity(RankedCrab member) => Identity(member.Rank, member.Crab.ServiceNumber, member.Crab.Name.ValueOrDefault);
 
@@ -32,62 +30,35 @@ internal static class CrabPresentation
     internal static string FormationName(Formation formation, bool grand) =>
         (grand ? "Grand " : "") + (formation == Formation.TaskGroup ? "Task Group" : formation.ToString());
 
-    internal static IEnumerable<string> Messages(Accepted call, Func<string, string> icon, IReadOnlyDictionary<int, Crab> live, string notice)
-    {
-        var count = call.Dispatch.Score.Count;
-        var answer = count == 1 ? "1 crab has" : $"{count} crabs have";
-
-        (RankedCrab[] crew, var detail) = call.Deployment switch
-        {
-            RankedCrab inspection => (new[] { inspection }, $"Service Inspection · {Identity(inspection, live)}"),
-            Voyage voyage => (voyage.Manifest, $"{FormationName(voyage.Formation, voyage.IsGrand)} · In command: {Identity(voyage.Commander, live)}"),
-        };
-
-        // Even 67 animated midshipman portraits and the report fit in a 4,000-character text display.
-        const int batchSize = 67;
-
-        IEnumerable<string[]> batches = crew
-            .Select(member => Portrait(member.Rank, icon))
-            .Chunk(batchSize);
-
-        var batch = 0;
-
-        foreach (var portraits in batches)
-        {
-            var crabs = string.Concat(portraits);
-
-            if (batch == 0)
-                yield return $"<@{call.Dispatch.SummonerId}> {Call} {answer} answered:\n{crabs}\n{detail} · {call.Dispatch.Score.Cp} CP{notice}";
-            else if (batch == 1)
-            {
-                var reveal = count == batchSize + 1 ? "there's one more crab" : "there are yet more crabs";
-                yield return $"Hold on... there's... {reveal}:\n{crabs}\nThe chance of calling more than 67 crabs was 1 in 420.";
-            }
-            else
-                yield return crabs;
-
-            batch++;
-        }
-    }
+    internal static string Percent(int distinction) =>
+        FormattableString.Invariant($"{distinction / 2000m:0.####}%");
 
     internal static string Best(Accepted result)
     {
         if (!result.PreviousBest.TryGet(out CrabScore? previous))
-            return string.Empty;
+            return "";
 
         CrabScore score = result.Dispatch.Score;
+        return $"\n\n🏆 **New personal best!** {Reason(score, previous)}";
+    }
 
-        var bySeniority = previous.Count == score.Count
-            && previous.Cp == score.Cp
-            && previous.PositionSum.HasValue
-            && score.PositionSum.Value < previous.PositionSum.Value;
+    private static string Reason(CrabScore score, CrabScore previous)
+    {
+        if (score.Count > previous.Count)
+            return $"Your previous record was {previous.Count}.";
 
-        var explanation = bySeniority
-            ? $" The lower position sum wins on seniority ({score.PositionSum.Value} against {previous.PositionSum.Value})."
-            : $" Previously {previous.Count} at {previous.Cp} CP.";
+        if (score.Distinction.TryGet(out var distinction) && score.Distinction != previous.Distinction)
+            return previous.Distinction.TryGet(out var old)
+                ? $"Higher Distinction wins ({Percent(distinction)} against {Percent(old)})."
+                : "A scored expedition beats a count-only record.";
 
-        var noun = score.Count == 1 ? "crab" : "crabs";
-        return $"New personal best for <@{result.Dispatch.SummonerId}>! {score.Count} {noun} at {score.Cp} CP.{explanation}";
+        if (score.Cp > previous.Cp)
+            return $"Higher power wins ({score.Cp} against {previous.Cp} CP).";
+
+        if (previous.PositionSum.TryGet(out var sum) && score.PositionSum.Value < sum)
+            return $"The lower position sum wins on seniority ({score.PositionSum.Value} against {sum}).";
+
+        return "The earlier achievement wins.";
     }
 
     internal static string HonourText(
@@ -104,7 +75,7 @@ internal static class CrabPresentation
             var verb = change.IsRestoration ? "returns to" : "assumes";
 
             return $"{portrait} **A change of supreme command**\n{Identity(change.Incoming, live)} {verb} the office of Admiral of the Fleet "
-                + $"for term № {term.HolderTermNumber}. {Identity(change.Outgoing, live)} stands relieved after {Duration(term.OutgoingDuration)}. "
+                + $"for term Nº {term.HolderTermNumber}. {Identity(change.Outgoing, live)} stands relieved after {Duration(term.OutgoingDuration)}. "
                 + $"Summoned by <@{summoner}>.{Attribution(change.Incoming.Crab, live)}";
         }
 
@@ -155,10 +126,4 @@ internal static class CrabPresentation
 
     private static string Attribution(Crab officer, IReadOnlyDictionary<int, Crab> live) =>
         Current(officer, live) && officer.NamedBy.TryGet(out var namer) ? $" Named by <@{namer}>." : string.Empty;
-
-    private static string Portrait(CrabRank rank, Func<string, string> icon)
-    {
-        var portrait = icon(rank.PortraitKey);
-        return string.IsNullOrEmpty(portrait) ? $"[{rank.Title}]" : portrait;
-    }
 }

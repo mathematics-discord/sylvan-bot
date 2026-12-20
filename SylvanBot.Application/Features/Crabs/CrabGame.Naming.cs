@@ -30,19 +30,18 @@ public sealed partial class CrabGame
             await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
             await using IDbContextTransaction snapshot = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
 
-            Crab? crab = await db.Crabs
-                .AsNoTracking()
-                .SingleOrDefaultAsync(c => c.GuildId == offer.GuildId && c.ServiceNumber == offer.ServiceNumber, ct);
-
             CrabSettings? settings = await db.CrabSettings.FindAsync([offer.GuildId], ct);
 
-            if (crab is null || !offer.IsCurrent(crab, settings, summonerId, clock.GetUtcNow()))
+            if (settings?.CommissionedAtUtc is null || !offer.Allows(settings.GuildId, settings.GameplayChannel, summonerId, clock.GetUtcNow()))
                 return Refusal.InvalidOffer;
 
-            var names = await db.Crabs
-                .CountAsync(c => c.GuildId == offer.GuildId && c.StoredNamer == summonerId, ct);
+            (Navy navy, _) = await LoadNavyAsync(db, offer.GuildId, ct);
+            Crab crab = navy.Find(offer.ServiceNumber);
 
-            if (names >= CrabOffer.Limit)
+            if (!offer.MatchesReservation(crab))
+                return Refusal.InvalidOffer;
+
+            if (!navy.CanName(summonerId))
                 return Refusal.Quota;
 
             AutomodConfiguration policy = await NamingPolicyAsync(db, offer.GuildId, ct);
@@ -56,12 +55,13 @@ public sealed partial class CrabGame
             if (verdict is not Crab named)
                 return verdict;
 
-            db.Attach(named)
-                .OriginalValues.SetValues(crab);
+            Navy updated = navy.AssignName(named, _draws.Next);
+            TrackPersonnel(db, commissioning: false, updated, updated.ChangesSince(navy));
+            settings.Watches = CrabWatch.Appoint(settings.Watches, named);
 
             writeStarted = true;
             await db.SaveChangesAsync(ct);
-            await snapshot.CommitAsync(ct);
+            await CommitNameAsync(snapshot, named, ct);
             Refresh(offer.GuildId);
             return named;
         }
@@ -142,5 +142,24 @@ public sealed partial class CrabGame
             .ToArrayAsync(ct);
 
         return new AutomodConfiguration(rules, exemptions, disabled);
+    }
+
+    private async Task CommitNameAsync(IDbContextTransaction transaction, Crab named, CancellationToken ct)
+    {
+        try
+        {
+            await transaction.CommitAsync(ct);
+        }
+        catch (Exception error) when (MayHaveCommitted(error))
+        {
+            // A revision can only advance once under this writer. Never retry the name or draw another donor.
+            Refresh(named.GuildId);
+            using CancellationTokenSource timeout = new CancellationTokenSource(VerificationTimeout);
+            await using BotDbContext check = await contexts.CreateDbContextAsync(timeout.Token);
+            Crab? stored = await check.Crabs.FindAsync([named.GuildId, named.ServiceNumber], timeout.Token);
+
+            if (stored?.NameRevision != named.NameRevision || stored.NamedBy != named.NamedBy)
+                throw;
+        }
     }
 }

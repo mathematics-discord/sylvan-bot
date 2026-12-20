@@ -6,17 +6,22 @@ public sealed partial class Navy
     /// <summary>Permanent number of officers in each commissioned Navy.</summary>
     public const int Size = 5000;
 
+    /// <summary>Size of the inaugural active list and lower limit on active strength.</summary>
+    public const int MinimumStrength = 200;
+
+    private readonly NavyRanks _ranks;
     private readonly Crab[] _personnel;
     private readonly int[] _serviceNumbers;
     private readonly int[] _positions;
 
-    private Navy(Crab[] personnel, int[] serviceNumbers)
+    private Navy(Crab[] personnel, int[] serviceNumbers, NavyRanks ranks)
     {
+        _ranks = ranks;
         _personnel = personnel;
         _serviceNumbers = serviceNumbers;
         _positions = new int[Size];
 
-        for (var i = 0; i < Size; i++)
+        for (var i = 0; i < Strength; i++)
             _positions[serviceNumbers[i] - 1] = i + 1;
     }
 
@@ -26,10 +31,14 @@ public sealed partial class Navy
         _personnel[replacement.ServiceNumber - 1] = replacement;
         _serviceNumbers = previous._serviceNumbers;
         _positions = previous._positions;
+        _ranks = previous._ranks;
     }
 
     /// <summary>The guild that owns the Navy.</summary>
     public ulong GuildId => _personnel[0].GuildId;
+
+    /// <summary>Officers currently ranked and eligible for expeditions.</summary>
+    public int Strength => _serviceNumbers.Length;
 
     /// <summary>Service number occupying first place in this snapshot.</summary>
     public int Incumbent => _serviceNumbers[0];
@@ -53,20 +62,56 @@ public sealed partial class Navy
         for (var i = 0; i < Size; i++)
         {
             var number = order[i];
-            personnel[number - 1] = new Crab(guildId, number, i + 1, CrabRank.ForPosition(i + 1).Grade);
+            personnel[number - 1] = new Crab(guildId, number, i + 1, CareerHigh: -1) { Active = number <= MinimumStrength };
         }
 
-        return new Navy(personnel, order);
+        return Appoint(personnel, incumbent: 0);
     }
 
     /// <summary>Validates stored officers and ranks them without electing a different incumbent.</summary>
     /// <param name="guildId">The guild that owns the Navy.</param>
     /// <param name="personnel">Exactly one complete permutation of service numbers and tie positions.</param>
-    /// <param name="incumbent">Service number of the open tenure’s holder, who must share the highest expedition count.</param>
+    /// <param name="incumbent">Service number of the open tenure’s holder, who must share the highest seniority.</param>
     /// <returns>The reconstructed Navy ordered by credit, incumbent priority at the maximum, then permanent precedence.</returns>
     public static Navy Reconstruct(ulong guildId, IEnumerable<Crab> personnel, int incumbent)
     {
         ValidateNumber(incumbent);
+        Crab[] officers = IndexOfficers(guildId, personnel);
+        ValidateService(officers, incumbent);
+        return Rank(officers, incumbent);
+    }
+
+    /// <summary>Looks up an active officer by one-based seniority.</summary>
+    /// <param name="position">Place within the active list.</param>
+    /// <returns>Officer and rank in this snapshot.</returns>
+    public RankedCrab AtPosition(int position)
+    {
+        CrabRank rank = _ranks.ForPosition(position);
+        return new RankedCrab(Find(_serviceNumbers[position - 1]), position, rank);
+    }
+
+    /// <summary>Looks up a permanent identity, including those in reserve.</summary>
+    /// <param name="number">Permanent service number.</param>
+    /// <returns>Officer without any assumption of current rank.</returns>
+    public Crab Find(int number)
+    {
+        ValidateNumber(number);
+        return _personnel[number - 1];
+    }
+
+    /// <summary>Finds a serving officer and their current position.</summary>
+    /// <param name="number">Active officer's permanent service number.</param>
+    /// <returns>Officer and rank in this snapshot.</returns>
+    public RankedCrab ByServiceNumber(int number)
+    {
+        if (!Find(number).Active)
+            throw new ArgumentException("A reservist has no active rank.", nameof(number));
+
+        return AtPosition(_positions[number - 1]);
+    }
+
+    private static Crab[] IndexOfficers(ulong guildId, IEnumerable<Crab> personnel)
+    {
         Crab[] officers = new Crab[Size];
         var ties = new bool[Size];
 
@@ -93,30 +138,36 @@ public sealed partial class Navy
         if (Array.IndexOf(officers, value: null) >= 0)
             throw new ArgumentException("Incomplete Navy.", nameof(personnel));
 
-        Navy navy = Rank(officers, incumbent);
-
-        if (navy.Incumbent != incumbent)
-            throw new ArgumentException("The incumbent must share the highest expedition count.", nameof(incumbent));
-
-        return navy;
+        return officers;
     }
 
-    /// <summary>Looks up a place in the current order of seniority.</summary>
-    /// <param name="position">One-based place from 1 to 5,000.</param>
-    /// <returns>Officer and rank in this snapshot.</returns>
-    public RankedCrab AtPosition(int position)
+    private static void ValidateService(Crab[] officers, int incumbent)
     {
-        ValidateNumber(position);
-        return new RankedCrab(_personnel[_serviceNumbers[position - 1] - 1], position);
-    }
+        Crab admiral = officers[incumbent - 1];
 
-    /// <summary>Looks up a permanent identity regardless of current seniority.</summary>
-    /// <param name="number">Permanent service number from 1 to 5,000.</param>
-    /// <returns>Officer and one-based position in this snapshot.</returns>
-    public RankedCrab ByServiceNumber(int number)
-    {
-        ValidateNumber(number);
-        return new RankedCrab(_personnel[number - 1], _positions[number - 1]);
+        var overtaken = officers
+            .Any(officer => officer.Seniority > admiral.Seniority);
+
+        if (!admiral.Active || overtaken)
+            throw new ArgumentException("The incumbent must be active and share the maximum seniority.", nameof(incumbent));
+
+        var invalidReserve = officers
+            .Any(crab => !crab.Active && (crab.Name.HasValue || crab.Adjustment != 0));
+
+        if (invalidReserve)
+            throw new ArgumentException("Reservists must be unnamed and have no adjustment.", nameof(officers));
+
+        var negativeCredit = officers
+            .Any(crab => crab.Adjustment < 0 || crab.Expeditions < 0);
+
+        if (negativeCredit)
+            throw new ArgumentException("Negative service credit.", nameof(officers));
+
+        var strength = officers
+            .Count(crab => crab.Active);
+
+        if (strength < RequiredStrength(officers))
+            throw new ArgumentException("Active Navy below establishment.", nameof(officers));
     }
 
     private static void ValidateNumber(int number)
@@ -125,19 +176,20 @@ public sealed partial class Navy
         ArgumentOutOfRangeException.ThrowIfGreaterThan(number, Size);
     }
 
-    private static Navy Rank(Crab[] officers, int incumbent)
+    private static Navy Rank(Crab[] officers, int incumbent, NavyRanks? ranks = null)
     {
         var maximum = officers
-            .Max(crab => crab.Expeditions);
+            .Max(crab => crab.Seniority);
 
         var order = officers
-            .OrderByDescending(crab => crab.Expeditions)
-            .ThenByDescending(crab => crab.Expeditions == maximum && crab.ServiceNumber == incumbent)
+            .Where(crab => crab.Active)
+            .OrderByDescending(crab => crab.Seniority)
+            .ThenByDescending(crab => crab.Seniority == maximum && crab.ServiceNumber == incumbent)
             .ThenBy(crab => crab.TiePosition)
             .Select(crab => crab.ServiceNumber)
             .ToArray();
 
-        return new Navy(officers, order);
+        return new Navy(officers, order, ranks ?? new NavyRanks(order.Length));
     }
 
     private static void Shuffle(int[] pool, int count, Func<int, int> next)
