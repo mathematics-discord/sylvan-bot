@@ -32,34 +32,42 @@ internal static class CrabPresentation
     internal static string FormationName(Formation formation, bool grand) =>
         (grand ? "Grand " : "") + (formation == Formation.TaskGroup ? "Task Group" : formation.ToString());
 
-    internal static IEnumerable<string> Messages(Accepted call, string portrait, IReadOnlyDictionary<int, Crab> live, string notice)
+    internal static IEnumerable<string> Messages(Accepted call, Func<string, string> icon, IReadOnlyDictionary<int, Crab> live, string notice)
     {
         var count = call.Dispatch.Score.Count;
         var answer = count == 1 ? "1 crab has" : $"{count} crabs have";
 
-        var detail = call.Deployment switch
+        (RankedCrab[] crew, var detail) = call.Deployment switch
         {
-            RankedCrab inspection => $"Service Inspection · {Identity(inspection, live)}",
-            Voyage voyage => $"{FormationName(voyage.Formation, voyage.IsGrand)} · In command: {Identity(voyage.Commander, live)}",
+            RankedCrab inspection => (new[] { inspection }, $"Service Inspection · {Identity(inspection, live)}"),
+            Voyage voyage => (voyage.Manifest, $"{FormationName(voyage.Formation, voyage.IsGrand)} · In command: {Identity(voyage.Commander, live)}"),
         };
 
-        var first = string.IsNullOrEmpty(portrait) ? "🦀" : portrait;
+        // Even 67 animated midshipman portraits and the report fit in a 4,000-character text display.
+        const int batchSize = 67;
 
-        yield return $"<@{call.Dispatch.SummonerId}> {Call} {answer} answered:\n{first}{Crabs(Math.Min(count, val2: 67) - 1)}\n"
-            + $"{detail} · {call.Dispatch.Score.Cp} CP{notice}";
+        IEnumerable<string[]> batches = crew
+            .Select(member => Portrait(member.Rank, icon))
+            .Chunk(batchSize);
 
-        var remaining = count - 67;
+        var batch = 0;
 
-        if (remaining <= 0)
-            yield break;
+        foreach (var portraits in batches)
+        {
+            var crabs = string.Concat(portraits);
 
-        var reveal = remaining == 1 ? "there's one more crab" : "there are yet more crabs";
+            if (batch == 0)
+                yield return $"<@{call.Dispatch.SummonerId}> {Call} {answer} answered:\n{crabs}\n{detail} · {call.Dispatch.Score.Cp} CP{notice}";
+            else if (batch == 1)
+            {
+                var reveal = count == batchSize + 1 ? "there's one more crab" : "there are yet more crabs";
+                yield return $"Hold on... there's... {reveal}:\n{crabs}\nThe chance of calling more than 67 crabs was 1 in 420.";
+            }
+            else
+                yield return crabs;
 
-        yield return $"Hold on... there's... {reveal}:\n{Crabs(Math.Min(remaining, val2: 900))}\n"
-            + "The chance of calling more than 67 crabs was 1 in 420.";
-
-        for (remaining -= 900; remaining > 0; remaining -= 900)
-            yield return Crabs(Math.Min(remaining, val2: 900));
+            batch++;
+        }
     }
 
     internal static string Best(Accepted result)
@@ -148,5 +156,9 @@ internal static class CrabPresentation
     private static string Attribution(Crab officer, IReadOnlyDictionary<int, Crab> live) =>
         Current(officer, live) && officer.NamedBy.TryGet(out var namer) ? $" Named by <@{namer}>." : string.Empty;
 
-    private static string Crabs(int count) => string.Concat(Enumerable.Repeat("🦀", count));
+    private static string Portrait(CrabRank rank, Func<string, string> icon)
+    {
+        var portrait = icon(rank.PortraitKey);
+        return string.IsNullOrEmpty(portrait) ? $"[{rank.Title}]" : portrait;
+    }
 }

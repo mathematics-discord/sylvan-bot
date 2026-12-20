@@ -198,7 +198,7 @@ public sealed class CrabRecordsModule(
     {
         message.Components = components;
         message.Flags = MessageFlags.ComponentsV2;
-        message.AllowedMentions = AllowedMentions.None;
+        message.AllowedMentions = new AllowedMentions { UserIds = [Context.User.Id] };
     });
 
     private Task ReplyAsync(string text) => ShowAsync(
@@ -209,7 +209,7 @@ public sealed class CrabRecordsModule(
     private string Failure(Exception ex)
     {
         if (ex is BotCommandException expected)
-            logger.Information("Crab view declined {Reason}", expected.Message);
+            logger.Information(expected, "Crab view declined");
         else
             logger.Warning("Crab view unavailable ({FailureType})", ex.GetType().Name);
 

@@ -31,20 +31,21 @@ public sealed class CrabTests
         CrabPresentation.Cooldown(retryAt).ShouldBe($"You can call upon the crabs again <t:{timestamp}:R>.");
     }
 
-    /// <summary>Every officer appears once, including over the rare reveal and full deployment.</summary>
+    /// <summary>Every officer appears once at their dispatch rank, in manifest order across the rare reveal.</summary>
     /// <param name="count">Number of officers answering.</param>
     /// <param name="expectedMessages">Public batches required for the draw.</param>
     [TestCase(1, 1)]
     [TestCase(67, 1)]
     [TestCase(68, 2)]
-    [TestCase(500, 2)]
-    [TestCase(2000, 4)]
-    [TestCase(5000, 7)]
+    [TestCase(134, 2)]
+    [TestCase(135, 3)]
+    [TestCase(5000, 75)]
     public void EveryCrabIsDelivered(int count, int expectedMessages)
     {
         Navy navy = Navy.Commission(1, _ => 0);
 
         var crew = Enumerable.Range(count == 1 ? 2 : 1, count)
+            .Reverse()
             .ToArray();
 
         NavyResult result = navy.Resolve(new NavyCall(42, DateTimeOffset.UnixEpoch), crew);
@@ -61,27 +62,60 @@ public sealed class CrabTests
 
         Dictionary<int, Crab> live = [];
 
-        var messages = CrabPresentation.Messages(accepted, "", live, "")
+        var messages = CrabPresentation.Messages(accepted, CrabBoardTests.Icon, live, "")
             .ToArray();
 
         messages.Length.ShouldBe(expectedMessages);
-        messages[0].ShouldContain("You have called upon the crabs.");
+        messages[0].ShouldStartWith("<@42> You have called upon the crabs.");
         messages[0].ShouldContain(count == 1 ? "1 crab has answered" : "crabs have answered");
         messages[0].ShouldContain(count == 1 ? "Service Inspection" : "Grand Armada");
         messages[0].ShouldContain($"{accepted.Dispatch.Score.Cp} CP");
-        messages[0].Split("🦀").Length.ShouldBe(Math.Min(count, 67) + 1);
-        (string.Concat(messages).Split("🦀").Length - 1).ShouldBe(count);
-        messages.ShouldAllBe(message => message.Length <= 2000 && message.Split("🦀").Length <= 901);
+        messages.ShouldAllBe(message => message.Length <= 4000);
+        messages[0].Split("<:crab_").Length.ShouldBe(Math.Min(count, 67) + 1);
+
+        messages
+            .Skip(1)
+            .ShouldAllBe(message => !message.Contains("<@"));
+
+        RankedCrab[] dispatched = accepted.Deployment switch
+        {
+            RankedCrab inspected => [inspected],
+            Voyage voyage => voyage.Manifest,
+        };
+
+        IEnumerable<string> expected = dispatched
+            .Select(member => CrabBoardTests.Icon(member.Rank.PortraitKey));
+
+        IEnumerable<string> actual = messages
+            .Select((message, index) => index < 2 ? message.Split('\n')[1] : message);
+
+        string.Concat(actual).ShouldBe(string.Concat(expected));
 
         if (count > 67)
             messages[1].ShouldContain("more than 67 crabs was 1 in 420");
 
-        var portrait = CrabPresentation.Messages(accepted, "<:portrait:1234>", live, "")
-            .First();
-
-        portrait.ShouldContain("<:portrait:1234>");
-        portrait.Split("🦀").Length.ShouldBe(Math.Min(count, 67));
         CrabPresentation.Best(accepted).ShouldBeEmpty();
+    }
+
+    /// <summary>Missing artwork leaves a readable rank in each affected officer's place.</summary>
+    [Test]
+    public void MissingPortraitsKeepTheirPlaceInTheManifest()
+    {
+        Navy navy = Navy.Commission(1, _ => 0);
+
+        NavyResult.Expedition trip = navy.Resolve(new NavyCall(42, DateTimeOffset.UnixEpoch), [5000, 32, 2, 31])
+            .Value.ShouldBeOfType<NavyResult.Expedition>();
+
+        Voyage voyage = new Voyage(trip.Formation, trip.Commander, trip.Manifest, trip.Honours, default);
+        Accepted accepted = new Accepted(trip.Dispatch, voyage, default);
+
+        var message = CrabPresentation.Messages(accepted, Icon, new Dictionary<int, Crab>(), "")
+            .Single();
+
+        message.Split('\n')[1].ShouldBe($"{Icon("crab_of9")}[Commodore][Commodore]{Icon("crab_midshipman")}");
+        return;
+
+        static string Icon(string key) => key is "crab_of6" ? "" : CrabBoardTests.Icon(key);
     }
 
     /// <summary>A seniority tie-break explains both position sums.</summary>
@@ -95,6 +129,8 @@ public sealed class CrabTests
         NavyResult.Inspection inspection = navy.Resolve(call, [2]).Value.ShouldBeOfType<NavyResult.Inspection>();
         Accepted accepted = new Accepted(inspection.Dispatch, inspection.Officer, prior);
 
-        CrabPresentation.Best(accepted).ShouldContain("lower position sum wins on seniority (2 against 3)");
+        var best = CrabPresentation.Best(accepted);
+        best.ShouldStartWith("New personal best for <@42>!");
+        best.ShouldContain("lower position sum wins on seniority (2 against 3)");
     }
 }

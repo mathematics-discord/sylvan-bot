@@ -11,7 +11,7 @@ namespace SylvanBot.Features.Crabs;
 /// <param name="logger">Records delivery progress without submitted names.</param>
 public sealed class CrabDelivery(CrabRecords records, CrabControls controls, CrabIcons icons, ILogger logger)
 {
-    /// <summary>Sends the reveal, reunions, personal best, and honours in order with mentions suppressed.</summary>
+    /// <summary>Sends the reveal, reunions, personal best, and honours in order. Only the caller can be pinged.</summary>
     /// <param name="channel">Original gameplay channel.</param>
     /// <param name="callId">Credited interaction ID.</param>
     /// <param name="result">Confirmed dispatch and delivery facts.</param>
@@ -34,15 +34,19 @@ public sealed class CrabDelivery(CrabRecords records, CrabControls controls, Cra
             };
 
             var guild = lead.Crab.GuildId;
-            (MessageComponent? button, var notice) = await ControlAsync(channel.Id, callId, result, lead, ct);
+
+            // Keep existing manifests readable, but don't issue new ones for now.
+            (ActionRowBuilder? button, var notice) = result.Deployment is RankedCrab
+                ? await ControlAsync(channel.Id, callId, result, lead, ct)
+                : (null, "");
+
             IReadOnlyDictionary<int, Crab> current = await records.OfficersAsync(guild, [lead.Crab.ServiceNumber], ct);
-            var portrait = icons.Get(lead.Rank.PortraitKey);
 
             step = "draw";
 
-            foreach (var text in Messages(result, portrait, current, notice))
+            foreach (var text in Messages(result, icons.Snapshot(), current, notice))
             {
-                await SendAsync(channel, text, sent == 0 ? button : null, ct);
+                await SendAsync(channel, dispatch.SummonerId, text, ct, sent == 0 ? button : null);
                 sent++;
 
                 if (sent == 1 && button is not null && result.Deployment is RankedCrab)
@@ -56,7 +60,7 @@ public sealed class CrabDelivery(CrabRecords records, CrabControls controls, Cra
             step = "personal best";
 
             if (dispatch.Record == RecordChange.Improved)
-                await SendAsync(channel, Best(result), button: null, ct);
+                await SendAsync(channel, dispatch.SummonerId, Best(result), ct);
 
             step = "honours";
 
@@ -91,17 +95,34 @@ public sealed class CrabDelivery(CrabRecords records, CrabControls controls, Cra
             return;
 
         var text = $"{icons.Get(current.Rank.PortraitKey)} <@{named.NamedBy.Value}> has named {Identity(current)}.";
-        await SendAsync(channel, text, button: null, ct);
+        await SendAsync(channel, named.NamedBy.Value, text, ct);
     }
 
-    private static Task SendAsync(IMessageChannel channel, string text, MessageComponent? button, CancellationToken ct) =>
-        channel.SendMessageAsync(
-            text,
-            components: button,
-            allowedMentions: AllowedMentions.None,
-            options: new RequestOptions { CancelToken = ct, RetryMode = RetryMode.RetryRatelimit });
+    private static Task SendAsync(IMessageChannel channel, ulong callerId, string text, CancellationToken ct, ActionRowBuilder? button = null)
+    {
+        AllowedMentions mentions = new AllowedMentions { UserIds = [callerId] };
+        RequestOptions options = new RequestOptions { CancelToken = ct, RetryMode = RetryMode.RetryRatelimit };
 
-    private async Task<(MessageComponent? Button, string Notice)> ControlAsync(
+        if (text.Length <= DiscordConfig.MaxMessageSize)
+        {
+            MessageComponent? components = button is null ? null : new ComponentBuilder()
+                .AddRow(button)
+                .Build();
+
+            return channel.SendMessageAsync(text, components: components, allowedMentions: mentions, options: options);
+        }
+
+        // A full reveal of 67 rank portraits can exceed the ordinary message limit.
+        ComponentBuilderV2 message = new ComponentBuilderV2()
+            .WithTextDisplay(text);
+
+        if (button is not null)
+            message.WithActionRow(button);
+
+        return channel.SendMessageAsync(components: message.Build(), flags: MessageFlags.ComponentsV2, allowedMentions: mentions, options: options);
+    }
+
+    private async Task<(ActionRowBuilder? Button, string Notice)> ControlAsync(
         ulong channelId,
         ulong callId,
         Accepted result,
@@ -117,9 +138,7 @@ public sealed class CrabDelivery(CrabRecords records, CrabControls controls, Cra
                 CrabManifest manifest = CrabManifest.Freeze(channelId, callId, dispatch, voyage);
                 var token = await controls.ManifestAsync(manifest);
 
-                return (new ComponentBuilder()
-                    .WithButton("View expedition manifest", token)
-                    .Build(), "");
+                return (new ActionRowBuilder().WithButton("View expedition manifest", token), "");
             }
 
             Crab crab = lead.Crab;
@@ -138,9 +157,7 @@ public sealed class CrabDelivery(CrabRecords records, CrabControls controls, Cra
 
             var id = await controls.OfferAsync(offer);
 
-            return (new ComponentBuilder()
-                .WithButton("Give them a name", id)
-                .Build(), "");
+            return (new ActionRowBuilder().WithButton("Give them a name", id), "");
         }
         catch (Exception ex)
         {
@@ -174,7 +191,8 @@ public sealed class CrabDelivery(CrabRecords records, CrabControls controls, Cra
             if (names.Length > 0)
             {
                 var verb = names.Length == 1 ? "has" : "have";
-                await SendAsync(channel, $"{string.Join(", ", names)} {verb} returned to <@{dispatch.SummonerId}>.", button: null, ct);
+                var text = $"{string.Join(", ", names)} {verb} returned to <@{dispatch.SummonerId}>.";
+                await SendAsync(channel, dispatch.SummonerId, text, ct);
             }
         }
     }
@@ -197,7 +215,7 @@ public sealed class CrabDelivery(CrabRecords records, CrabControls controls, Cra
                 .Select(honour => HonourText(honour, voyage, user, live, icons.Get));
 
             foreach (var text in Lines(citations))
-                await SendAsync(channel, text, button: null, ct);
+                await SendAsync(channel, user, text, ct);
         }
     }
 }

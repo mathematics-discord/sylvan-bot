@@ -2,6 +2,10 @@
 
 Release notes are curated by hand with [Changie](https://changie.dev/).
 
+# v1.7.2 - 2026-12-20
+## General
+### Fixed
+- When you call or name a crab, Sylvan now pings you in each public reply that mentions you, including your `/crab2` result and any new personal best. Each crab appears in manifest order with the portrait for its rank at dispatch. The **View expedition manifest** button is temporarily hidden.
 # v1.7.1 - 2026-12-20
 ## Administration
 ### Changed
