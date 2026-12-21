@@ -2,6 +2,10 @@
 
 Release notes are curated by hand with [Changie](https://changie.dev/).
 
+# v1.8.3 - 2026-12-21
+## General
+### Fixed
+- Crabs now shows usernames without profile links to prevent unwanted Discord previews. Promotion and command notices still mention the person who named the officer.
 # v1.8.2 - 2026-12-21
 ## General
 ### Fixed
