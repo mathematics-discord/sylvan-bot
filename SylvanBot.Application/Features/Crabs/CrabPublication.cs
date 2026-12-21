@@ -59,10 +59,6 @@ public sealed partial record CrabPublication(
     /// <param name="part">Zero-based part of a multipart board.</param>
     public Post? Find(Slot slot, int part = 0) => Array.Find(Active, post => post.Identity.Slot == slot && post.Identity.Part == part);
 
-    /// <summary>Only the current complete paper in its configured destination accepts subscriber actions.</summary>
-    public bool Accepts(ulong? destination, Post verified) =>
-        verified.Identity.Channel == destination && verified.Identity.Proof.Controls && SubscriptionPost == verified;
-
     /// <summary>Only the first attempt at an as-yet undelivered part can notify its assigned recipients.</summary>
     /// <param name="issue">Issue to be created, never a replacement of the current paper.</param>
     /// <param name="part">Zero-based part in the reserved layout.</param>

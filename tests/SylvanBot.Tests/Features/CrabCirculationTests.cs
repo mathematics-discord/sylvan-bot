@@ -84,24 +84,6 @@ public sealed class CrabCirculationTests
         choices[20].Observe(Role + 2, true, false, false).Value.Pending(Role + 2).ShouldBeTrue();
     }
 
-    /// <summary>Stale papers and unverified layouts cannot authorise button choices after a channel move.</summary>
-    [Test]
-    public void OnlyTheCurrentVerifiedPostAcceptsButtons()
-    {
-        CrabPublication state = Read(null)
-            .Begin(new Attempt(Channel, Slot.Gazette, 3, 0, Issue, Plain))
-            .Confirm(Channel, 10, null, true);
-
-        Post old = state.Find(Slot.Gazette)!;
-        state.Accepts(Channel, old).ShouldBeFalse();
-        state = state.Updated(old, Plain with { Controls = true }, null);
-        Post current = state.Find(Slot.Gazette)!;
-        state.Accepts(Channel, current).ShouldBeTrue();
-        state.Accepts(Channel + 1, current).ShouldBeFalse();
-        state.Accepts(Channel, current with { Id = 11 }).ShouldBeFalse();
-        state.Accepts(Channel, old).ShouldBeFalse();
-    }
-
     /// <summary>One reservation binds the notification across moves, incomplete uploads, and uncertain sends.</summary>
     [TestCase(false)]
     [TestCase(true)]

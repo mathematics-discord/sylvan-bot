@@ -19,7 +19,7 @@ public sealed partial record CrabPublication
     /// <summary>Gets the number of posts in the last completed Navy List.</summary>
     public int NavyParts { get; init; } = 1;
 
-    /// <summary>Gets the sole post accepting subscription changes, on the last page of the current issue.</summary>
+    /// <summary>Gets the last page of the current issue, which carries the subscription buttons.</summary>
     [JsonIgnore]
     public Post? SubscriptionPost => Find(Slot.Gazette, (Printed?.Pages.Length ?? 1) - 1);
 

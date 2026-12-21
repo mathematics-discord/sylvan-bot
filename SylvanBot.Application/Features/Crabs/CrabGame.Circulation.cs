@@ -33,17 +33,18 @@ public sealed partial class CrabGame
         }
     }
 
-    /// <summary>Accepts a button choice only while its verified issue and destination are still current.</summary>
-    public async Task<bool> SubscribeAsync(ulong guild, CrabPublication.Post verified, ulong user, bool subscribe, CancellationToken ct)
+    /// <summary>Records a member’s choice for all Gazette editions in this guild.</summary>
+    public async Task<bool> SubscribeAsync(ulong guild, ulong user, bool subscribe, CancellationToken ct)
     {
         await _writer.WaitAsync(ct);
 
         try
         {
             await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
-            CrabSettings? settings = await db.CrabSettings.FindAsync([guild], ct);
+            var configured = await db.CrabSettings
+                .AnyAsync(settings => settings.GuildId == guild, ct);
 
-            if (settings is null || !CrabPublication.Read(settings.Publication).Accepts(settings.BoardChannelId, verified))
+            if (!configured)
                 return false;
 
             GazetteSubscriber? prior = await db.GazetteSubscribers.FindAsync([guild, user], ct);
