@@ -2,6 +2,10 @@
 
 Release notes are curated by hand with [Changie](https://changie.dev/).
 
+# v1.8.1 - 2026-12-21
+## General
+### Fixed
+- Crabs promotion and naming notices now link to the user's Discord profile without showing a profile preview.
 # v1.8.0 - 2026-12-21
 ## General
 ### Added
