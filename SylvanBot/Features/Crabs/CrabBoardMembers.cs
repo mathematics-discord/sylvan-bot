@@ -1,5 +1,7 @@
+using System.Globalization;
 using Discord.WebSocket;
 using SylvanBot.Application.Features.Crabs;
+using static System.FormattableString;
 
 namespace SylvanBot.Features.Crabs;
 
@@ -39,11 +41,11 @@ internal sealed class CrabBoardMembers(Func<ulong, string?> lookup)
 
     internal string Profile(ulong id)
     {
-        if (!_links.TryGetValue(id, out var link))
-        {
-            link = Profile(id, lookup(id));
-            _links.Add(id, link);
-        }
+        if (_links.TryGetValue(id, out var link))
+            return link;
+
+        link = Profile(id, lookup(id));
+        _links.Add(id, link);
 
         return link;
     }
@@ -55,8 +57,9 @@ internal sealed class CrabBoardMembers(Func<ulong, string?> lookup)
             && username.Length <= 32
             && username
                 .All(ch => char.IsAsciiLetterOrDigit(ch) || ch is '_' or '.');
-        var label = usable ? username : FormattableString.Invariant($"User {id}");
-        return FormattableString.Invariant($"[`{label}`](https://discord.com/users/{id})");
+
+        var label = usable ? username : $"User {id}";
+        return $"[`{label}`](<https://discord.com/users/{id}>)";
     }
 
     internal string Namer(ulong id) => id == Proclamation.Sylvan ? "Astrea" : Profile(id);
