@@ -8,9 +8,8 @@ namespace SylvanBot.Features.Crabs;
 // Every entry has the same index after a restart or redaction. Only its displayed identity can change.
 internal sealed class GazettePress
 {
-    // Longest configured lace including a trailing space and a 32-character username with a 20-digit snowflake.
+    // Longest configured lace including a trailing space.
     private const int InsigniaWidth = 46;
-    private const int ProfileWidth = 84;
     private const int UserLimit = 100;
 
     private readonly GazetteIssue _issue;
@@ -228,7 +227,9 @@ internal sealed class GazettePress
 
     // A later cache hit, account rename, or restoration of artwork must fit the original page breaks.
     private static int Reserve(Crab? officer, CrabBoardMembers members) =>
-        officer is not null && officer.NamedBy.TryGet(out var id) && id != Proclamation.Sylvan ? ProfileWidth - members.Profile(id).Length : 0;
+        officer is not null && officer.NamedBy.TryGet(out var id) && id != Proclamation.Sylvan
+            ? CrabBoardMembers.MaxLabelWidth - members.Profile(id).Length
+            : 0;
 
     private enum Priority { Promotion, Accession, Watch }
 

@@ -122,7 +122,7 @@ internal sealed record CrabResult(string Text, bool Grand)
             runs[i] = run with { Grouped = true };
         }
 
-        // A full Navy needs at most eleven rank totals. Preserve all sixteen possible linked reunions first.
+        // A full Navy needs at most eleven rank totals. Preserve all sixteen possible reunions first.
         if (required > available)
         {
             var totals = text.ToString().TrimEnd();

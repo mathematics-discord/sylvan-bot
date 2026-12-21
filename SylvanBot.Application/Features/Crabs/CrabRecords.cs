@@ -265,7 +265,7 @@ public sealed partial class CrabRecords(IDbContextFactory<BotDbContext> contexts
     /// <param name="Rows">Terms in descending appointment order.</param>
     public sealed record History(long LatestAppointment, Term[] Rows)
     {
-        /// <summary>Terms per private page, allowing room for linked credits and full durations.</summary>
+        /// <summary>Terms per private page, allowing room for naming credits and full durations.</summary>
         public const int PageSize = 10;
     }
 

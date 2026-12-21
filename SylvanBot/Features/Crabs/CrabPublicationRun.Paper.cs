@@ -71,7 +71,7 @@ internal sealed partial class CrabPublicationRun
             if (announce)
                 return impression;
 
-            // A verified first impression may keep its original mentions. Any edit or replacement uses links.
+            // A verified first impression may keep its original mentions. Edits and replacements use usernames.
             original = impression.Proof;
         }
 

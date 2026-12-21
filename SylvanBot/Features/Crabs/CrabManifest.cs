@@ -23,7 +23,7 @@ public sealed record CrabManifest(
     int Commander,
     CrabManifest.Row[] Rows)
 {
-    /// <summary>Officers per private page, including room for insignia and linked naming credits.</summary>
+    /// <summary>Officers per private page, including room for insignia and naming credits.</summary>
     public const int PageSize = 16;
 
     /// <summary>Scoring rules at dispatch. Earlier Valkey payloads use the original Navy and omit the score details.</summary>

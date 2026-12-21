@@ -100,7 +100,7 @@ public sealed class CrabTests
 
         Dictionary<int, Crab> live = new Dictionary<int, Crab> { [2319] = officers[2318] };
         CrabResult draw = CrabResult.Render(AcceptedVoyage(trip), key => $"<:{key}:1234567890123456789>", live, "", new CrabBoardMembers(_ => "__bbm__"));
-        draw.Text.ShouldContain("**Commodore** *Michelangelo* (Nº2319) · [`__bbm__`](https://discord.com/users/99)");
+        draw.Text.ShouldContain("**Commodore** *Michelangelo* (Nº2319) · `__bbm__`");
         draw.Text.ShouldNotContain("<@99>");
         draw.Text.ShouldContain("213 CP");
         draw.Text.ShouldContain("**Midshipman** × 41 · 41 CP");
@@ -195,21 +195,21 @@ public sealed class CrabTests
         lower.Contains("Appointments to the remaining places are invited.", StringComparison.Ordinal).ShouldBe(count <= 25);
         upper.Split("27.605%").Length.ShouldBe(Math.Min(count, 25) + 1);
         lower.Split("27.605%").Length.ShouldBe(Math.Clamp(count - 25, 0, 25) + 1);
-        (upper + lower).ShouldNotContain("users/51)");
+        (upper + lower).ShouldNotContain("`User 51`");
 
         if (count > 25)
         {
-            upper.ShouldContain("25. [`Twin`](https://discord.com/users/25)");
-            lower.ShouldContain("26. [`Twin`](https://discord.com/users/26)");
+            upper.ShouldContain("25. `Twin`");
+            lower.ShouldContain("26. `Twin`");
         }
     }
 
     /// <summary>Username punctuation stays readable on the Register and both naming credits.</summary>
     [Test]
-    public void ProfileLinksKeepUsernamePunctuation()
+    public void InlineCodeKeepsUsernamePunctuation()
     {
         const ulong user = 992807158406189066;
-        const string link = "[`__bbm__`](https://discord.com/users/992807158406189066)";
+        const string label = "`__bbm__`";
         CrabBoards.Standing player = new CrabBoards.Standing { UserId = user, Count = 56 };
         Crab named = new Crab(1, 2, 2, 9)
         {
@@ -217,15 +217,15 @@ public sealed class CrabTests
         };
 
         CrabBoardText boards = Boards([player], [new RankedCrab(named, 2, CrabRank.ForGrade(9))], _ => "__bbm__");
-        boards.Register(false).ShouldContain(link);
-        boards.NavyList(Icon).ShouldContain(link);
-        boards.Office(Icon).ShouldContain(link);
+        boards.Register(false).ShouldContain(label);
+        boards.NavyList(Icon).ShouldContain(label);
+        boards.Office(Icon).ShouldContain(label);
 
         boards.NavyList(Icon).ShouldContain("*Snow* (Nº0002)");
         boards.NavyList(Icon).ShouldNotContain("1970");
     }
 
-    /// <summary>Untrusted labels never create extra links or mentions.</summary>
+    /// <summary>Untrusted labels never create links or mentions.</summary>
     [Test]
     public void MemberLabelsRespectTheFinalEscapedBudget()
     {
@@ -233,23 +233,23 @@ public sealed class CrabTests
         var board = Boards([player], [], _ => "[Link](https://bad.dev)\n<@1>\\@here").Register(false);
         board.ShouldNotContain("<@");
         board.ShouldNotContain("@here");
-        board.Split("https://").Length.ShouldBe(2);
+        board.ShouldNotContain("https://");
         board.Split('\n').Length.ShouldBe(2);
-        Boards([player], [], _ => null).Register(false).ShouldContain("[`User 12`](https://discord.com/users/12)");
-        Boards([player], [], _ => "Renamed").Register(false).ShouldContain("[`Renamed`](https://discord.com/users/12)");
+        Boards([player], [], _ => null).Register(false).ShouldContain("`User 12`");
+        Boards([player], [], _ => "Renamed").Register(false).ShouldContain("`Renamed`");
     }
 
-    /// <summary>An unusable username still leaves an unambiguous profile link.</summary>
+    /// <summary>An unusable username falls back to the account ID.</summary>
     [Test]
     public void AnUnusableNameLeavesAReadableAccountLabel()
     {
         CrabBoards.Standing player = new CrabBoards.Standing { UserId = 1, Count = 1, Cp = 1 };
-        Boards([player], [], _ => "\u200B\u200D\uFE0F").Register(false).ShouldContain("[`User 1`](https://discord.com/users/1)");
+        Boards([player], [], _ => "\u200B\u200D\uFE0F").Register(false).ShouldContain("`User 1`");
 
         var cluster = "A" + new string('\u0301', 31);
         CrabBoardMembers members = new CrabBoardMembers(_ => cluster);
-        members.Profile(1).ShouldBe("[`User 1`](https://discord.com/users/1)");
-        members.Profile(10001).ShouldBe("[`User 10001`](https://discord.com/users/10001)");
+        members.Profile(1).ShouldBe("`User 1`");
+        members.Profile(10001).ShouldBe("`User 10001`");
     }
 
     /// <summary>The Watch stays by service number after removal and the Navy List shows only the current credit.</summary>
@@ -263,8 +263,8 @@ public sealed class CrabTests
 
         RankedCrab admiral = new RankedCrab(named, 2, CrabRank.ForGrade(9));
         CrabBoardText initial = Boards([], [admiral], _ => "Sylvan");
-        initial.NavyList(Icon).ShouldContain("2. *No Confidence* (Nº0012) · 5 · [`Sylvan`](https://discord.com/users/19)");
-        initial.Office(Icon).ShouldContain("**Admiral** *No Confidence* (Nº0012) · [`Sylvan`]");
+        initial.NavyList(Icon).ShouldContain("2. *No Confidence* (Nº0012) · 5 · `Sylvan`");
+        initial.Office(Icon).ShouldContain("**Admiral** *No Confidence* (Nº0012) · `Sylvan`");
 
         RankedCrab cleared = admiral with { Crab = named with { Name = default, NamedBy = default, NamedAtUtc = default } };
         CrabBoardText redacted = Boards([], [cleared], _ => "Sylvan");
@@ -272,10 +272,10 @@ public sealed class CrabTests
         redacted.NavyList(Icon).ShouldEndWith("2. Nº0012 · 5");
 
         RankedCrab renamed = admiral with { Crab = named with { NamedBy = 20UL } };
-        Boards([], [renamed], _ => "New").NavyList(Icon).ShouldContain("[`New`](https://discord.com/users/20)");
+        Boards([], [renamed], _ => "New").NavyList(Icon).ShouldContain("`New`");
     }
 
-    /// <summary>Compact rendering keeps all credits and never cuts a grapheme, link, or number.</summary>
+    /// <summary>Compact rendering keeps every credit intact.</summary>
     [Test]
     public void FiftyLongNamesKeepEveryCredit()
     {
@@ -300,8 +300,8 @@ public sealed class CrabTests
         foreach (var page in pages)
             page.Length.ShouldBeLessThanOrEqualTo(4000);
 
-        foreach (RankedCrab officer in officers)
-            text.ShouldContain(CrabBoardMembers.Profile(officer.Crab.NamedBy.Value, username));
+        text.Split($"`{username}`").Length.ShouldBe(51);
+        text.ShouldNotContain("https://");
     }
 
     private static CrabBoardText Boards(CrabBoards.Standing[] players, RankedCrab[] officers, Func<ulong, string?> name)

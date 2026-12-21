@@ -1,14 +1,14 @@
-using System.Globalization;
 using Discord.WebSocket;
 using SylvanBot.Application.Features.Crabs;
-using static System.FormattableString;
 
 namespace SylvanBot.Features.Crabs;
 
-// One cache per rendering pass. Only the account username belongs in a Discord profile link.
+// Use the same account username throughout a rendering pass.
 internal sealed class CrabBoardMembers(Func<ulong, string?> lookup)
 {
-    private readonly Dictionary<ulong, string> _links = [];
+    private const int MaxUsernameLength = 32;
+    internal const int MaxLabelWidth = MaxUsernameLength + 2; // Includes both backticks.
+    private readonly Dictionary<ulong, string> _labels = [];
 
     internal CrabBoardMembers(CrabBoards boards, Func<ulong, string?> lookup) : this(lookup)
     {
@@ -41,25 +41,24 @@ internal sealed class CrabBoardMembers(Func<ulong, string?> lookup)
 
     internal string Profile(ulong id)
     {
-        if (_links.TryGetValue(id, out var link))
-            return link;
+        if (_labels.TryGetValue(id, out var label))
+            return label;
 
-        link = Profile(id, lookup(id));
-        _links.Add(id, link);
+        label = Profile(id, lookup(id));
+        _labels.Add(id, label);
 
-        return link;
+        return label;
     }
 
     internal static string Profile(ulong id, string? username)
     {
-        // No markdown escaping inside the code span. An invalid or unavailable label still links to the right account.
         var usable = !string.IsNullOrWhiteSpace(username)
-            && username.Length <= 32
+            && username.Length <= MaxUsernameLength
             && username
                 .All(ch => char.IsAsciiLetterOrDigit(ch) || ch is '_' or '.');
 
         var label = usable ? username : $"User {id}";
-        return $"[`{label}`](<https://discord.com/users/{id}>)";
+        return $"`{label}`";
     }
 
     internal string Namer(ulong id) => id == Proclamation.Sylvan ? "Astrea" : Profile(id);
