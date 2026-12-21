@@ -21,7 +21,7 @@ public sealed class CrabNameModal : IModal
         $"Automatic action: message matches pattern {ruleId}\nCrab naming interaction {interactionId}";
 
     internal static Modal Build(int number, string token) => new ModalBuilder()
-        .WithTitle($"Commission a name · Nº {number:D4}")
+        .WithTitle($"Commission a name · {CrabPresentation.Number(number)}")
         .WithCustomId($"cr3:submit:{token}")
         .AddTextDisplay(Warning)
         .AddLabel(

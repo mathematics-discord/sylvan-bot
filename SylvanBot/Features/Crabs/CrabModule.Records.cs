@@ -5,6 +5,7 @@ namespace SylvanBot.Features.Crabs;
 public sealed partial class CrabModule
 {
     private const string Empty = "This server has no commissioned Navy yet.";
+    private CrabBoardMembers Members => CrabBoardMembers.FromSocket(Context.Client, Context.Guild.Id);
     private CancellationToken Stopping => lifetime.ApplicationStopping;
 
     /// <summary>Shows one officer’s current service and command totals privately.</summary>
@@ -14,7 +15,7 @@ public sealed partial class CrabModule
     {
         await DeferAsync(ephemeral: true);
         DotNext.Optional<CrabRecords.Service> service = await records.InspectAsync(Context.Guild.Id, number, Stopping);
-        await ReplyAsync(service.HasValue ? CrabPages.Inspect(service.Value, icons.Get) : Empty);
+        await ReplyAsync(service.HasValue ? CrabPages.Inspect(service.Value, icons.Get, Members) : Empty);
     }
 
     /// <summary>Privately lists the officers currently named by a member.</summary>
@@ -30,7 +31,8 @@ public sealed partial class CrabModule
             .Select(row => $"{icons.Get(row.Rank.SleeveKey)} {CrabPresentation.Identity(row)}");
 
         var text = named.Length == 0 ? "No current names." : string.Join(separator: '\n', names);
-        await ReplyAsync($"### Named by <@{userId}>\n{text}");
+        CrabBoardMembers members = new CrabBoardMembers(_ => (user ?? Context.User).Username);
+        await ReplyAsync($"### Named by {members.Namer(userId)}\n{text}");
     }
 
     /// <summary>Privately reports the guild’s aggregate service and changes of command.</summary>
@@ -75,7 +77,7 @@ public sealed partial class CrabModule
             history.LatestAppointment,
             Manifest: null);
 
-        var text = CrabPages.History(history, page: 0, now, icons.Get);
+        var text = CrabPages.History(history, page: 0, now, icons.Get, Members);
         await OpenAsync(view, text);
     }
 
@@ -137,7 +139,7 @@ public sealed partial class CrabModule
             else
             {
                 CrabRecords.History history = await records.HistoryAsync(Context.Guild.Id, view.Count, page, Stopping);
-                text = CrabPages.History(history, page, clock.GetUtcNow(), icons.Get);
+                text = CrabPages.History(history, page, clock.GetUtcNow(), icons.Get, Members);
             }
 
             await ShowAsync(CrabPages.Build(text, page, view, token));
@@ -151,18 +153,24 @@ public sealed partial class CrabModule
 
     private async Task<string> ManifestTextAsync(CrabManifest manifest, int page)
     {
-        var numbers = manifest.Rows
-            .Skip(page * 20)
-            .Take(20)
+        int[] numbers = manifest.Rows
+            .Skip(page * CrabManifest.PageSize)
+            .Take(CrabManifest.PageSize)
             .Select(row => row.Number)
             .ToArray();
 
         IReadOnlyDictionary<int, Crab> live = await records.OfficersAsync(Context.Guild.Id, numbers, Stopping);
-        return CrabPages.Manifest(manifest, page, live, icons.Get);
+        return CrabPages.Manifest(manifest, page, live, icons.Get, Members);
     }
 
     private async Task OpenAsync(CrabControls.View view, string text)
     {
+        if (view.Pages <= 1)
+        {
+            await ReplyAsync(text);
+            return;
+        }
+
         string? token = null;
 
         try

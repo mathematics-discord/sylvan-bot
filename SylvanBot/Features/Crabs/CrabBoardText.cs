@@ -1,6 +1,6 @@
 using System.Text;
 using SylvanBot.Application.Features.Crabs;
-using static SylvanBot.Features.Crabs.CrabBoardMembers;
+using static SylvanBot.Features.Crabs.CrabPresentation;
 
 namespace SylvanBot.Features.Crabs;
 
@@ -14,11 +14,11 @@ internal sealed class CrabBoardText(CrabBoards boards, CrabBoardMembers members)
     internal const string ListTitle = "The Navy List";
 
     internal CrabBoardText(CrabBoards boards, DiscordSocketClient client, ulong guild)
-        : this(boards, CrabBoardMembers.FromSocket(boards, client, guild)) { }
+        : this(boards, CrabBoardMembers.FromSocket(client, guild, boards)) { }
 
     internal bool Loading => members.Loading;
 
-    internal string Register(bool lower) => members.Fit(layout =>
+    internal string Register(bool lower)
     {
         var title = lower ? LowerTitle : UpperTitle;
         StringBuilder text = new StringBuilder($"## {title}");
@@ -31,35 +31,34 @@ internal sealed class CrabBoardText(CrabBoards boards, CrabBoardMembers members)
                 : "\nThe Admiralty awaits the return of the first expedition.");
 
         for (var i = start; i < end; i++)
-            text.Append(Standing(i + 1, boards.Players[i], layout));
+            text.Append(Standing(i + 1, boards.Players[i]));
 
         if (lower)
-            text.Append("\n-# Count ties favour higher Distinction (%), then higher CP, lower position sum, earlier achievement, and lower user ID."
+            text.Append("\n-# Ties follow the personal best rules, then lower user ID."
                 + " Known values beat missing ones (—).");
 
         return text.ToString();
-    });
+    }
 
-    private static string Standing(int number, CrabBoards.Standing player, Layout layout)
+    private string Standing(int number, CrabBoards.Standing player)
     {
         var place = number switch { 1 => "🥇", 2 => "🥈", 3 => "🥉", _ => $"{number}." };
         var noun = player.Count == 1 ? "crab" : "crabs";
         var power = player.Cp == 0 ? "—" : $"{player.Cp} CP";
         var distinction = player.Distinction is { } score ? CrabPresentation.Percent(score) : "—";
-        var count = layout.Compact ? $"{player.Count} {noun}" : $"**{player.Count} {noun}**";
-        return $"\n{place} {layout.Member(player.UserId)} · {count} · {power} · {distinction}";
+        var count = $"**{player.Count} {noun}**";
+        return $"\n{place} {members.Profile(player.UserId)} · {count} · {power} · {distinction}";
     }
 
-    internal string Office(Func<string, string> icon) => members.Fit(layout =>
+    internal string Office(Func<string, string> icon)
     {
         CrabBoards.Office office = boards.Command;
         Crab holder = office.Holder;
 
-        var attribution = holder.NamedBy.TryGet(out var namer)
-            ? $" · Named by {layout.Member(namer)} <t:{holder.NamedAtUtc.Value.ToUnixTimeSeconds()}:f>"
-            : "";
-
-        var predecessor = office.Predecessor.TryGet(out var previous) ? $"Succeeded Nº {previous:D4}" : "Inaugural appointment";
+        Crab? previous = office.PreviousIdentity.ValueOrDefault;
+        var predecessor = office.Predecessor.TryGet(out var number)
+            ? $"Succeeded {Officer(number, previous)}{Credit(previous, members)}"
+            : "Inaugural appointment";
         var since = office.Appointed.ToUnixTimeSeconds();
 
         var closing = (office.Sequence % 3) switch
@@ -69,54 +68,62 @@ internal sealed class CrabBoardText(CrabBoards boards, CrabBoardMembers members)
             _ => "The flag will remain at the masthead until further notice. Further notice is kept at the foot of the mast.",
         };
 
-        var portrait = icon(CrabRank.ForGrade(10).PortraitKey);
+        CrabRank rank = CrabRank.ForGrade(10);
+        var portrait = icon(rank.PortraitKey);
 
-        return $"## {OfficeTitle}\n{portrait} **{layout.Officer(holder)}**{attribution}\n"
+        return $"## {OfficeTitle}\n{portrait} {Identity(rank, holder.ServiceNumber, holder)}{Credit(holder, members)}\n"
             + $"Appointed <t:{since}:f> (<t:{since}:R>) · Term Nº {office.Time.Terms} · {predecessor}\n\n"
             + $"Lifetime expeditions · {holder.Expeditions}\nCommands · {holder.Commands}\n"
             + $"Grand Ships · {holder.GrandShipCommands}\nGrand Squadrons · {holder.GrandSquadronCommands}\n"
             + $"Grand Task Groups · {holder.GrandTaskGroupCommands}\nGrand Flotillas · {holder.GrandFlotillaCommands}\n"
             + $"Grand Fleets · {holder.GrandFleetCommands}\nGrand Armadas · {holder.GrandArmadaCommands}\n"
             + $"Total time in office · {Duration(office.Time.Total)}\nLongest tenure · {Duration(office.Time.Longest)}\n\n"
-            + $"### Officer of the Watch\n{Watch(office, layout)}\n\n*{closing}*";
-    });
+            + $"### Officer of the Watch\n{Watch(office, icon)}\n\n*{closing}*";
+    }
 
-    private static string Watch(CrabBoards.Office office, Layout layout)
+    private string Watch(CrabBoards.Office office, Func<string, string> icon)
     {
         if (!office.Watch.TryGet(out CrabBoards.Watch? watch))
             return "The watch is vacant.";
 
         RankedCrab member = watch.Officer;
-        var credit = member.Crab.NamedBy.TryGet(out var user) ? $" · Named by {layout.Member(user)}" : "";
-        return $"{member.Rank.Title} {layout.Officer(member.Crab)}{credit} · Appointed <t:{watch.Appointed.ToUnixTimeSeconds()}:f>";
+        return $"{icon(member.Rank.SleeveKey)} {Identity(member)}{Credit(member.Crab, members)} · Appointed <t:{watch.Appointed.ToUnixTimeSeconds()}:f>";
     }
 
-    internal string NavyList(Func<string, string> icon) => members.Fit(layout =>
+    internal string[] NavyPages(Func<string, string> icon)
+    {
+        var full = NavyList(icon);
+        if (full.Length <= Limit)
+            return [full];
+
+        // Seventeen full-width rows and all eleven possible lace headings fit, even with 20-digit snowflakes.
+        return boards.Seniority
+            .Chunk(17)
+            .Select(page => NavyList(icon, page))
+            .ToArray();
+    }
+
+    internal string NavyList(Func<string, string> icon, RankedCrab[]? page = null)
     {
         StringBuilder text = new StringBuilder($"## {ListTitle}\n-# Position · Officer · Effective seniority · Named by");
         var grade = -1;
-
-        foreach (RankedCrab officer in boards.Seniority)
+        foreach (RankedCrab officer in page ?? boards.Seniority)
         {
             CrabRank rank = officer.Rank;
-
             if (grade != rank.Grade)
             {
                 grade = rank.Grade;
-                var badge = layout.Compact ? "" : icon(rank.SleeveKey);
-                var title = $"{badge} {rank.Title}".TrimStart();
-                text.Append(layout.Compact ? $"\n{title}" : $"\n### {title}");
+                var title = $"{icon(rank.SleeveKey)} **{rank.Title}**".TrimStart();
+                text.Append($"\n### {title}");
             }
 
             Crab crab = officer.Crab;
-            text.Append(System.Globalization.CultureInfo.InvariantCulture, $"\n{officer.Position}. {layout.Officer(crab)} · {crab.Seniority}");
-
-            if (crab.NamedBy.TryGet(out var user))
-                text.Append(layout.Compact ? $" · {layout.Member(user)}" : $" · named by {layout.Member(user)}");
+            text.Append(System.Globalization.CultureInfo.InvariantCulture,
+                $"\n{officer.Position}. {Officer(crab.ServiceNumber, crab)} · {crab.Seniority}{Credit(crab, members)}");
         }
 
         return text.ToString();
-    });
+    }
 
     private static string Duration(TimeSpan span) =>
         span < TimeSpan.FromMinutes(1) && span > TimeSpan.Zero ? "under a minute" : $"{(long)span.TotalDays}d {span.Hours}h {span.Minutes}m";

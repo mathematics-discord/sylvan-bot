@@ -1,0 +1,4 @@
+component: General
+kind: Changed
+body: Crabs now credits the people who named officers with linked Discord usernames. Promotion and command notices mention the namer. The Gazette mentions each namer once for promotions, taking command, or keeping the watch. Service numbers, ranks, and private manifests are easier to read.
+time: 2026-12-21T03:12:54.1272719Z

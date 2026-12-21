@@ -56,7 +56,8 @@ public sealed class GazetteModule(CrabGame game, CrabRecords records, IHostAppli
         if (!saved.TryGet(out CrabSettings? settings))
             return false;
 
-        CrabPublication.Post? post = CrabPublication.Read(settings.Publication).Find(CrabPublication.Slot.Gazette);
+        CrabPublication state = CrabPublication.Read(settings.Publication);
+        CrabPublication.Post? post = state.SubscriptionPost;
 
         if (post is null || post.Id != click.Message.Id || click.Channel.Id != post.Identity.Channel)
             return false;

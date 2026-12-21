@@ -59,13 +59,15 @@ public sealed record CrabBoards(CrabBoards.Standing[] Players, RankedCrab[] Seni
     /// <param name="Predecessor">Previous holder’s service number, absent on inauguration.</param>
     /// <param name="Time">Lifetime service including the open term.</param>
     /// <param name="Watch">The latest appointment, even after a name removal.</param>
+    /// <param name="PreviousIdentity">Previous holder only while the name recorded on relief still applies.</param>
     public sealed record Office(
         Crab Holder,
         long Sequence,
         DateTimeOffset Appointed,
         Optional<int> Predecessor,
         CrabRecords.ServiceTime Time,
-        Optional<Watch> Watch = default);
+        Optional<Watch> Watch = default,
+        Optional<Crab> PreviousIdentity = default);
 
     /// <summary>The live watch with the current rank and revision-safe naming credit.</summary>
     public sealed record Watch(RankedCrab Officer, DateTimeOffset Appointed);

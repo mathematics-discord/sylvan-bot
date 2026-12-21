@@ -8,8 +8,7 @@ public sealed partial class CrabPublisher
     private volatile bool _orderReady;
 
     private bool ReadyToProclaim(ulong guild) =>
-        guild == Proclamation.Guild && OrderSignal.Production
-        && _orderReady && client.CurrentUser.Id == Proclamation.Sylvan
+        guild == Proclamation.Guild && ProductionReady
         && client.GetGuild(Proclamation.Guild) is { IsConnected: true };
 
     private async Task ProclaimAsync(CrabSettings settings, ILogger log, CancellationToken ct)
@@ -87,7 +86,7 @@ public sealed partial class CrabPublisher
         ulong id;
         if (order.State == Proclamation.Stage.Released)
         {
-            var latest = await channel.GetMessagesAsync(limit: 1, options: request)
+            IEnumerable<IMessage> latest = await channel.GetMessagesAsync(limit: 1, options: request)
                 .FlattenAsync();
             Proclamation attempt = order.Begin(latest.FirstOrDefault()?.Id ?? 0, Random.Shared.Next(1, int.MaxValue));
             MessageComponent components = OrderMessage.Build(attempt.Marker);
@@ -123,10 +122,10 @@ public sealed partial class CrabPublisher
         ulong found = 0;
         do
         {
-            var messages = before == 0
+            IAsyncEnumerable<IReadOnlyCollection<IMessage>> messages = before == 0
                 ? channel.GetMessagesAsync(100, options: request)
                 : channel.GetMessagesAsync(before, Direction.Before, 100, options: request);
-            var page = (await messages.FlattenAsync())
+            IMessage[] page = (await messages.FlattenAsync())
                 .ToArray();
 
             if (page.Length == 0)

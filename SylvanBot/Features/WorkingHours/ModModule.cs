@@ -35,7 +35,8 @@ public sealed class ModModule(WorkingHoursSchedules schedules, CrabGame crabs, I
 
         await ModifyOriginalResponseAsync(message =>
         {
-            message.Content = removed ? $"Removed the name of Nº {number:D4}." : $"Nº {number:D4} has no name to remove.";
+            var officer = Crabs.CrabPresentation.Number(number);
+            message.Content = removed ? $"Removed the name of {officer}." : $"{officer} has no name to remove.";
             message.AllowedMentions = AllowedMentions.None;
         });
     }

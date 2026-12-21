@@ -4,10 +4,11 @@ using SylvanBot.Application.Features.Crabs;
 
 namespace SylvanBot.Features.Crabs;
 
+// The daily renderer remains available for redacting confirmed legacy copies during cutover.
 internal sealed record GazetteText(string Text, string? Supplement)
 {
     internal const string Title = "THE ADMIRALTY GAZETTE";
-    private const string Printer = "Printed by order of the Admiralty. Errors and omissions are the responsibility of the previous administration.";
+    internal const string Printer = "Printed by order of the Admiralty. Errors and omissions are the responsibility of the previous administration.";
     private const string Notice = "The complete register of proceedings is attached as a supplement.";
     private const string Quiet = "All appointments remain in force. The Admiralty is investigating.";
 
@@ -20,11 +21,13 @@ internal sealed record GazetteText(string Text, string? Supplement)
         GazetteDay[] days,
         IReadOnlyDictionary<int, Crab> live,
         Func<string, string> icon,
-        ulong? roleId = null)
+        ulong? roleId = null,
+        CrabBoardMembers? members = null)
     {
         if (days.Length != (issue.Through.DayNumber - issue.From.DayNumber) + 1)
             throw new InvalidDataException("Incomplete Gazette coverage.");
 
+        members ??= new CrabBoardMembers(_ => null);
         List<Section> sections = [];
 
         for (var i = 0; i < days.Length; i++)
@@ -37,7 +40,7 @@ internal sealed record GazetteText(string Text, string? Supplement)
             if (days.Length > 1)
                 sections.Add(new Section(Rank: 0, $"PROCEEDINGS OF {Date(day.Date)} UTC", "", "", Number: 0));
 
-            sections.AddRange(Proceedings(issue, day, live));
+            sections.AddRange(Proceedings(issue, day, live, members));
         }
 
         var masthead = Masthead(issue);
@@ -53,7 +56,7 @@ internal sealed record GazetteText(string Text, string? Supplement)
 
         var supplement = Print($"{Title}\n{masthead}", sections, _ => "", plain: true);
         GazetteDay[] unchangedDays = Array.FindAll(days, day => string.Equals(day.Editorial, GazetteDay.NoNetChange, StringComparison.Ordinal));
-        var latest = Watch(days[^1], live);
+        var latest = Watch(days[^1], live, members);
         var summary = Summary(header, sections, icon, unchangedDays, latest);
         return new GazetteText(summary, supplement);
     }
@@ -61,16 +64,22 @@ internal sealed record GazetteText(string Text, string? Supplement)
     internal static string Masthead(GazetteIssue issue, bool legacy = false)
     {
         var published = issue.Published.ToString("dddd, d MMMM yyyy", CultureInfo.InvariantCulture);
+        if (issue.StartUtc is { } start && issue.EndUtc is { } end)
+            return $"**Nº {issue.Number:D4} · {issue.Edition}** · {published}\n**Price Threepence and a Ha'penny**\n"
+                + $"-# Proceedings in UTC · [{Instant(start)}, {Instant(end)})";
+
         var dates = issue.From == issue.Through ? Date(issue.From) : $"{Date(issue.From)} – {Date(issue.Through)}";
         var number = legacy ? "No." : "Nº";
         return $"{published} · {number} {issue.Number:D4} · Price One Penny\nPublished by Authority • Proceedings of {dates}, UTC";
     }
 
+    private static string Instant(DateTimeOffset time) => time.UtcDateTime.ToString("d MMM yyyy HH:mm:ss.FFFFFF", CultureInfo.InvariantCulture);
+
     private static string Date(DateOnly day) => day.ToString("d MMMM yyyy", CultureInfo.InvariantCulture);
 
     private static string Badge(string icon) => icon.Length == 0 ? "" : icon + " ";
 
-    private static string Watch(GazetteDay day, IReadOnlyDictionary<int, Crab> live)
+    private static string Watch(GazetteDay day, IReadOnlyDictionary<int, Crab> live, CrabBoardMembers members)
     {
         if (day.Version < 3)
             return "";
@@ -79,28 +88,28 @@ internal sealed record GazetteText(string Text, string? Supplement)
             return "The watch is vacant.";
 
         var time = watch.AppointedAtUtc.UtcDateTime.ToString("d MMM yyyy HH:mm", CultureInfo.InvariantCulture);
-        return $"Officer of the Watch · {Identity(watch.Officer, live)} · appointed {time} UTC";
+        return $"Officer of the Watch · {Identity(watch.Officer, live, members)} · appointed {time} UTC";
     }
 
-    private static IEnumerable<Section> Proceedings(GazetteIssue issue, GazetteDay day, IReadOnlyDictionary<int, Crab> live)
+    private static IEnumerable<Section> Proceedings(GazetteIssue issue, GazetteDay day, IReadOnlyDictionary<int, Crab> live, CrabBoardMembers members)
     {
         if (day.Changes.Length > 0)
-            yield return CommandChanges(issue, day, live);
+            yield return CommandChanges(issue, day, live, members);
         else if (day.Version != 1 || day.Grades.Length == 0)
         {
             var remark = day.Version == 1 ? Quiet : day.EditorialFor(issue.Published);
             yield return new Section(Rank: 0, "", remark, remark, Number: 0);
         }
 
-        var watch = Watch(day, live);
+        var watch = Watch(day, live, members);
 
         if (watch.Length > 0)
             yield return new Section(Rank: 0, "", watch, watch, Number: 0);
 
         foreach (GazetteDay.Grade grade in day.Grades)
         {
-            var names = grade.Officers
-                .Select(officer => Identity(officer, live))
+            string[] names = grade.Officers
+                .Select(officer => Identity(officer, live, members))
                 .ToArray();
 
             var title = CrabRank.ForGrade(grade.Rank).Title.ToUpperInvariant();
@@ -109,7 +118,7 @@ internal sealed record GazetteText(string Text, string? Supplement)
         }
     }
 
-    private static Section CommandChanges(GazetteIssue issue, GazetteDay day, IReadOnlyDictionary<int, Crab> live)
+    private static Section CommandChanges(GazetteIssue issue, GazetteDay day, IReadOnlyDictionary<int, Crab> live, CrabBoardMembers members)
     {
         var count = day.Changes.Length;
 
@@ -117,7 +126,7 @@ internal sealed record GazetteText(string Text, string? Supplement)
             .Select(change =>
             {
                 var verb = change.Restoration ? "returned to office, succeeding" : "succeeded";
-                return $"{change.Start.UtcDateTime:HH:mm} — {Identity(change.Incoming, live)} {verb} {Identity(change.Outgoing, live)}.";
+                return $"{change.Start.UtcDateTime:HH:mm} — {Identity(change.Incoming, live, members)} {verb} {Identity(change.Outgoing, live, members)}.";
             });
 
         var remark = day.Version == 1 ? GazetteCopy.LegacySuccession(issue, count) : day.EditorialFor(issue.Published);
@@ -130,8 +139,11 @@ internal sealed record GazetteText(string Text, string? Supplement)
         return new Section(Rank: 10, "CHANGES OF SUPREME COMMAND", body, summary, count);
     }
 
-    private static string Identity(GazetteDay.Officer officer, IReadOnlyDictionary<int, Crab> live) =>
-        officer.CurrentName(live).TryGet(out var name) ? $"{name} (Nº {officer.Number:D4})" : $"Nº {officer.Number:D4}";
+    private static string Identity(GazetteDay.Officer officer, IReadOnlyDictionary<int, Crab> live, CrabBoardMembers members)
+    {
+        Crab? crab = CrabPresentation.Resolve(officer.Number, officer.Revision, live);
+        return CrabPresentation.Officer(officer.Number, crab) + CrabPresentation.Credit(crab, members);
+    }
 
     private static string Count(int rank, int count)
     {

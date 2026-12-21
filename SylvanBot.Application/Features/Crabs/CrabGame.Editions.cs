@@ -5,97 +5,38 @@ namespace SylvanBot.Application.Features.Crabs;
 
 public sealed partial class CrabGame
 {
-    /// <summary>Freezes the oldest outstanding UTC day and advances coverage in the same save.</summary>
-    /// <remarks>Calls sample their effective time under the same permit, so no later call can enter a closed day.</remarks>
-    /// <param name="guildId">The guild that owns the Navy.</param>
-    /// <param name="ct">Cancels the operation during shutdown.</param>
-    /// <returns>True if one day closed. Call again to catch up after releasing the writer.</returns>
-    public async Task<bool> CloseDayAsync(ulong guildId, CancellationToken ct)
+    /// <summary>Reserves an issue and its exact reporting interval under the same writer as Navy credit.</summary>
+    /// <param name="observed">Current leaderboard destination and publication checkpoint.</param>
+    /// <param name="ct">Cancels preparation before delivery.</param>
+    /// <returns>The committed checkpoint. An existing reservation always takes precedence over a later deadline.</returns>
+    public async Task<CrabPublication> PrepareIssueAsync(CrabSettings observed, CancellationToken ct)
     {
         await _writer.WaitAsync(ct);
 
         try
         {
             await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
-            CrabSettings? settings = await db.CrabSettings.FindAsync([guildId], ct);
-
-            if (settings?.CommissionedAtUtc is not { } first)
-                return false;
-
-            DateOnly day = settings.ClosedThrough?.AddDays(1) ?? GazetteIssue.Day(first);
-
-            if (day >= GazetteIssue.Day(NowUtc()))
-                return false;
-
-            DateTimeOffset start = GazetteIssue.Midnight(day);
-            DateTimeOffset end = start.AddDays(1);
-            GazetteDay.Change[] changes = await SuccessionsAsync(db, guildId, start, end, ct);
-
-            CrabPromotion[] promotions = await db.CrabPromotions
-                .AsNoTracking()
-                .Where(row => row.GuildId == guildId && row.OccurredAtUtc >= start && row.OccurredAtUtc < end)
-                .ToArrayAsync(ct);
-
-            var numbers = promotions
-                .Select(row => row.ServiceNumber)
-                .Distinct()
-                .ToArray();
-
-            Dictionary<int, Crab> officers = await db.Crabs
-                .AsNoTracking()
-                .Where(crab => crab.GuildId == guildId && numbers.Contains(crab.ServiceNumber))
-                .ToDictionaryAsync(crab => crab.ServiceNumber, ct);
-
-            (Optional<CrabWatch> watch, settings.Watches) = CrabWatch.Close(settings.Watches, day);
-            GazetteDay proceedings = GazetteDay.Close(day, changes, promotions, officers, watch);
-            db.CrabEditions.Add(new CrabEdition { GuildId = guildId, Day = day, Proceedings = proceedings.Write() });
-            settings.ClosedThrough = day;
-            await db.SaveChangesAsync(ct);
-            return true;
-        }
-        finally
-        {
-            _writer.Release();
-        }
-    }
-
-    /// <summary>Freezes copy for previously unreserved version-one days before sending a new issue.</summary>
-    /// <param name="guildId">The guild that owns the Navy.</param>
-    /// <param name="issue">The newly due issue, rechecked under the writer.</param>
-    /// <param name="days">Ordered closed days for this issue, updated in place.</param>
-    /// <param name="ct">Cancels the operation during shutdown.</param>
-    public async Task FreezeEditorialsAsync(ulong guildId, GazetteIssue issue, GazetteDay[] days, CancellationToken ct)
-    {
-        await _writer.WaitAsync(ct);
-
-        try
-        {
-            await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
-
             CrabSettings settings = await db.CrabSettings
-                .SingleAsync(row => row.GuildId == guildId, ct);
+                .SingleAsync(row => row.GuildId == observed.GuildId, ct);
 
             CrabPublication state = CrabPublication.Read(settings.Publication);
+            if (settings.BoardChannelId != observed.BoardChannelId || !SamePublication(observed.Publication, state))
+                throw new InvalidOperationException("The publication checkpoint changed before press time.");
 
-            if (state.Reserved is not null || state.Next(settings, NowUtc()).ValueOrDefault != issue)
-                throw new InvalidOperationException("The due issue changed before editorial selection.");
+            if (state.Prepared is not null || !state.Next(settings, NowUtc()).TryGet(out GazetteIssue? issue))
+                return state;
 
-            foreach (GazetteDay day in days)
-            {
-                if (day.Version != 1)
-                    continue;
+            (Navy navy, _) = await LoadNavyAsync(db, settings.GuildId, ct);
+            GazetteClose closing = ClosingFacts(settings, navy, issue);
+            GazettePaper paper = await ProceedingsAsync(db, settings, state.Printed, issue, navy, closing, ct);
 
-                GazetteDay updated = day.WithEditorial();
-                CrabEdition edition = new CrabEdition { GuildId = guildId, Day = day.Date, Proceedings = updated.Write() };
-
-                db.Attach(edition)
-                    .Property(row => row.Proceedings)
-                    .IsModified = true;
-
-                days[day.Date.DayNumber - issue.From.DayNumber] = updated;
-            }
-
-            await db.SaveChangesAsync(ct);
+            CrabPublication next = state with { Prepared = paper };
+            settings.GazetteClose = closing.Write();
+            settings.Publication = next.Write();
+            await SaveCheckpointAsync(db, settings, state, next, ct);
+            observed.Publication = settings.Publication;
+            observed.GazetteClose = settings.GazetteClose;
+            return next;
         }
         finally
         {
@@ -103,25 +44,134 @@ public sealed partial class CrabGame
         }
     }
 
-    private static Task<GazetteDay.Change[]> SuccessionsAsync(
+    private static GazetteClose ClosingFacts(CrabSettings settings, Navy navy, GazetteIssue issue)
+    {
+        DateTimeOffset end = issue.EndUtc!.Value;
+        if (issue.Number == 1)
+        {
+            if (settings.GazetteClose is not null)
+                throw new InvalidDataException("The original Gazette checkpoint is missing.");
+
+            return GazetteClose.Capture(end, navy, settings.Watches);
+        }
+
+        GazetteClose saved = GazetteClose.Read(settings.GazetteClose ?? throw new InvalidDataException("Missing closing snapshot."));
+        if (saved.EndUtc > end)
+            throw new InvalidDataException("The requested watch has already passed.");
+
+        // No mutation has crossed this deadline if the previous close is still on file.
+        return saved.EndUtc == end ? saved : GazetteClose.Capture(end, navy, settings.Watches);
+    }
+
+    private static async Task<GazettePaper> ProceedingsAsync(
+        BotDbContext db,
+        CrabSettings settings,
+        GazettePaper? previous,
+        GazetteIssue issue,
+        Navy navy,
+        GazetteClose closing,
+        CancellationToken ct)
+    {
+        DateTimeOffset start = issue.StartUtc!.Value;
+        DateTimeOffset end = closing.EndUtc;
+        var guild = settings.GuildId;
+        var first = issue.Number == 1;
+        if (!first && previous?.Issue.EndUtc != start)
+            throw new InvalidDataException("The preceding Gazette is missing.");
+
+        (var opening, GazetteDay.Change[] changes) = await SuccessionsAsync(db, guild, start, end, first, ct);
+        GazetteDay[] legacy = first ? await LegacyDaysAsync(db, settings, end, ct) : [];
+
+        CrabPromotion[] promotions = await db.CrabPromotions
+            .AsNoTracking()
+            .Where(row => row.GuildId == guild && row.OccurredAtUtc >= start && row.OccurredAtUtc < end)
+            .ToArrayAsync(ct);
+
+        Dictionary<int, Crab> officers = navy.Personnel
+            .ToArray()
+            .ToDictionary(crab => crab.ServiceNumber);
+        GazetteDay proceedings = GazetteDay.Close(start, end, changes, promotions, officers, closing.Watch, legacy);
+        GazetteClose.Figures period = closing.Totals.Since(previous?.Totals);
+        return new GazettePaper(issue, proceedings, first ? opening : null, closing.WatchGrade, closing.Totals, period, []);
+    }
+
+    private static async Task<GazetteDay[]> LegacyDaysAsync(BotDbContext db, CrabSettings settings, DateTimeOffset end, CancellationToken ct)
+    {
+        // Whole commissioning days can supply promotion maxima. A gap might be the result of an earlier publication.
+        CrabEdition[] rows = await db.CrabEditions
+            .AsNoTracking()
+            .Where(row => row.GuildId == settings.GuildId)
+            .OrderBy(row => row.Day)
+            .ToArrayAsync(ct);
+
+        DateOnly first = GazetteIssue.Day(settings.CommissionedAtUtc!.Value);
+        var expected = settings.ClosedThrough is { } through ? through.DayNumber - first.DayNumber + 1 : 0;
+        if (rows.Length != expected)
+            throw new InvalidDataException("Legacy Gazette coverage is missing or pruned. Check earlier publication before founding Nº 0001.");
+
+        GazetteDay[] days = new GazetteDay[rows.Length];
+        for (var i = 0; i < days.Length; i++)
+        {
+            GazetteDay day = GazetteDay.Read(rows[i].Proceedings);
+            if (day.Date != first.AddDays(i) || rows[i].Day != day.Date || GazetteIssue.Midnight(day.Date.AddDays(1)) > end)
+                throw new InvalidDataException("Legacy proceedings do not cover complete, consecutive reporting days.");
+
+            days[i] = day;
+        }
+
+        return days;
+    }
+
+    private static async Task<(int Opening, GazetteDay.Change[] Changes)> SuccessionsAsync(
         BotDbContext db,
         ulong guildId,
         DateTimeOffset start,
         DateTimeOffset end,
-        CancellationToken ct) =>
-        db.CrabTenures
-            .Where(term => term.GuildId == guildId && term.Sequence > 1 && term.StartedAtUtc >= start && term.StartedAtUtc < end)
-            .Join(
-                db.CrabTenures,
-                term => new { term.GuildId, Sequence = term.Sequence - 1 },
-                previous => new { previous.GuildId, previous.Sequence },
-                (term, previous) => new GazetteDay.Change(
-                    term.Sequence,
-                    term.StartedAtUtc,
-                    new GazetteDay.Officer(term.Holder, term.IncomingRevision),
-                    new GazetteDay.Officer(previous.Holder, term.OutgoingRevision),
-                    db.CrabTenures
-                        .Any(earlier => earlier.GuildId == guildId && earlier.Holder == term.Holder && earlier.Sequence < term.Sequence),
-                    previous.StartedAtUtc))
+        bool first,
+        CancellationToken ct)
+    {
+        // Include the outgoing term even if relief coincided exactly with the lower bound.
+        var terms = await db.CrabTenures
+            .AsNoTracking()
+            .Where(term => term.GuildId == guildId)
+            .Where(term => term.StartedAtUtc < end)
+            .Where(term => term.EndedAtUtc == null || term.EndedAtUtc >= start)
+            .OrderBy(term => term.Sequence)
+            .Select(term => new
+            {
+                Term = term,
+                Restoration = db.CrabTenures
+                    .Where(earlier => earlier.GuildId == guildId)
+                    .Where(earlier => earlier.Holder == term.Holder)
+                    .Any(earlier => earlier.Sequence < term.Sequence),
+            })
             .ToArrayAsync(ct);
+
+        if (terms.Length == 0 || terms[^1].Term.EndedAtUtc < end)
+            throw new InvalidDataException("Missing command history at the close of the Gazette.");
+
+        CrabTenure opening = terms[0].Term;
+        var missingOpening = first ? opening.Sequence != 1 || opening.StartedAtUtc != start : opening.StartedAtUtc >= start;
+        if (missingOpening)
+            throw new InvalidDataException("Missing opening command history for the Gazette.");
+
+        GazetteDay.Change[] changes = new GazetteDay.Change[terms.Length - 1];
+        for (var i = 1; i < terms.Length; i++)
+        {
+            CrabTenure previous = terms[i - 1].Term;
+            CrabTenure next = terms[i].Term;
+            if (next.Sequence != previous.Sequence + 1 || previous.EndedAtUtc != next.StartedAtUtc)
+                throw new InvalidDataException("Discontinuous command history for the Gazette.");
+
+            changes[i - 1] = new GazetteDay.Change(
+                next.Sequence,
+                next.StartedAtUtc,
+                new GazetteDay.Officer(next.Holder, next.IncomingRevision),
+                new GazetteDay.Officer(previous.Holder, next.OutgoingRevision),
+                terms[i].Restoration,
+                previous.StartedAtUtc);
+        }
+
+        return (opening.Holder, changes);
+    }
 }

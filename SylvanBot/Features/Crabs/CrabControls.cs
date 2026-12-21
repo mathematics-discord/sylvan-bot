@@ -171,8 +171,10 @@ public sealed class CrabControls(IServiceProvider services, IHostEnvironment env
         /// <summary>Valkey key suffix that separates history and manifest pages.</summary>
         public string Kind => Manifest is null ? "history" : "manifest-page";
 
-        /// <summary>Number of twenty-row pages in the original view.</summary>
-        public int Pages => checked((int)((Count + 19) / 20));
+        /// <summary>Number of pages for the original count and this record type.</summary>
+        public int Pages => PageCount(Count, Manifest is null ? CrabRecords.History.PageSize : CrabManifest.PageSize);
+
+        internal static int PageCount(long count, int size) => checked((int)((count + size - 1) / size));
 
         /// <summary>Resolves a navigation action without allowing movement past either end.</summary>
         /// <param name="page">Current zero-based page.</param>

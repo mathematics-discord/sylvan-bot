@@ -10,10 +10,10 @@ namespace SylvanBot.Features.Crabs;
 
 /// <summary>Sole Discord writer for the ordered boards and Gazette, including catch-up and repair.</summary>
 /// <param name="client">Reads gateway state and accesses Discord posts.</param>
-/// <param name="game">Closes days and saves durable publication progress.</param>
+/// <param name="game">Reserves reporting intervals and saves durable publication progress.</param>
 /// <param name="records">Reads current boards and retained proceedings.</param>
 /// <param name="icons">Provides consistent artwork for each refresh.</param>
-/// <param name="clock">Schedules UTC close, noon publication, and retries.</param>
+/// <param name="clock">Schedules the 08:00 and 20:00 UTC presses and retries.</param>
 /// <param name="logger">Records delivery and recovery evidence.</param>
 public sealed partial class CrabPublisher(
     DiscordSocketClient client,
@@ -33,6 +33,8 @@ public sealed partial class CrabPublisher(
     private CancellationToken _stopping;
     private int _artwork;
     private int _ready;
+
+    private bool ProductionReady => _orderReady && OrderSignal.Production && client.CurrentUser.Id == Proclamation.Sylvan;
 
     /// <summary>Subscribes to readiness and deletion events that schedule board checks.</summary>
     /// <param name="ct">Gateway startup token. Subscription performs no network work.</param>
@@ -181,7 +183,7 @@ public sealed partial class CrabPublisher(
         }
     }
 
-    // The quarter-hour boundary always includes midnight and noon, even on an idle server.
+    // The quarter-hour boundary always includes 08:00 and 20:00 UTC, even on an idle server.
     internal static DateTimeOffset NextSweep(DateTimeOffset now) =>
         DateTimeOffset.FromUnixTimeSeconds(((now.ToUnixTimeSeconds() / 900) + 1) * 900);
 
@@ -207,8 +209,6 @@ public sealed partial class CrabPublisher(
 
             await ProclaimAsync(settings, log, ct);
 
-            settings = await CloseAsync(settings, log, ct);
-
             destination = settings.BoardChannelId;
             Watch(settings);
 
@@ -216,6 +216,12 @@ public sealed partial class CrabPublisher(
             {
                 _retries.Remove(guild);
                 return;
+            }
+
+            if (scoresOnly)
+            {
+                CrabPublication state = CrabPublication.Read(settings.Publication);
+                scoresOnly = state.Sending is null && !state.Next(settings, clock.GetUtcNow()).HasValue;
             }
 
             var circulationReady = await CirculationAsync(server, settings, scoresOnly, log, ct);
@@ -229,6 +235,7 @@ public sealed partial class CrabPublisher(
             CrabPublicationRun run = new CrabPublicationRun(client, game, records, icons, clock, log, settings, ct)
             {
                 WarmingUp = clock.GetUtcNow() < _warmingUntil,
+                PressReady = ProductionReady,
             };
 
             try
@@ -259,22 +266,6 @@ public sealed partial class CrabPublisher(
         }
     }
 
-    private async Task<CrabSettings> CloseAsync(CrabSettings settings, ILogger log, CancellationToken ct)
-    {
-        DateOnly nextDay = settings.ClosedThrough?.AddDays(1) ?? GazetteIssue.Day(settings.CommissionedAtUtc!.Value);
-
-        if (nextDay >= GazetteIssue.Day(clock.GetUtcNow()))
-            return settings;
-
-        while (await game.CloseDayAsync(settings.GuildId, ct))
-        {
-            settings = (await records.SettingsAsync(settings.GuildId, ct)).Value;
-            log.Information("Closed crab proceedings for {Day}", settings.ClosedThrough);
-        }
-
-        return settings;
-    }
-
     private void Watch(CrabSettings settings)
     {
         if (settings.GazetteRoleId is { } role)
@@ -282,12 +273,17 @@ public sealed partial class CrabPublisher(
 
         CrabPublication state = CrabPublication.Read(settings.Publication);
 
+        HashSet<ulong> watched = state.Active
+            .Concat(state.InPrint)
+            .Select(post => post.Id)
+            .ToHashSet();
+
         foreach (var (id, guild) in _watched)
-            if (guild == settings.GuildId && !Array.Exists(state.Active, post => post.Id == id))
+            if (guild == settings.GuildId && !watched.Contains(id))
                 _watched.TryRemove(id, out _);
 
-        foreach (CrabPublication.Post post in state.Active)
-            _watched[post.Id] = settings.GuildId;
+        foreach (var id in watched)
+            _watched[id] = settings.GuildId;
     }
 
     private bool BoardConfigured(CrabSettings settings, ILogger log)
@@ -313,6 +309,12 @@ public sealed partial class CrabPublisher(
         if (ex is CrabPublicationRun.Blocked blocked)
         {
             Fault(guild, blocked.Channel, blocked.Message, log);
+            return;
+        }
+
+        if (ex is InvalidDataException)
+        {
+            Fault(guild, channel, ex.Message, log);
             return;
         }
 

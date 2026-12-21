@@ -72,7 +72,7 @@ public sealed partial class CrabGame
     private static Crab[] Activate(BotDbContext db, ulong guild, Crab[] roster, TermSnapshot[] terms)
     {
         var incumbent = terms[^1].Holder;
-        var holders = terms
+        IEnumerable<int> holders = terms
             .Select(term => term.Holder)
             .Distinct();
 
@@ -122,7 +122,7 @@ public sealed partial class CrabGame
             .Select(row => row.UserId)
             .ToArrayAsync(ct);
 
-        var players = await db.CrabPlayers
+        Dictionary<ulong, CrabPlayer> players = await db.CrabPlayers
             .AsNoTracking()
             .Where(player => player.GuildId == guild)
             .ToDictionaryAsync(player => player.UserId, ct);
@@ -150,9 +150,9 @@ public sealed partial class CrabGame
         if (settings.ActVersion != 0 || settings.Proclamation is not null)
             throw new InvalidDataException("Unexpected Crabs establishment version or proclamation.");
 
-        var before = await RegisterAsync(db, guild, ct);
+        PlayerSnapshot[] before = await RegisterAsync(db, guild, ct);
         Crab[] roster = await PersonnelAsync(db, guild, ct);
-        var terms = await TermsAsync(db, guild, ct);
+        TermSnapshot[] terms = await TermsAsync(db, guild, ct);
 
         roster = Establish(db, settings, roster, terms, production);
 
@@ -168,9 +168,9 @@ public sealed partial class CrabGame
 
         // Read through the provider before COMMIT. This checks every place (including 51+) with the
         // exact public comparator, as well as the preserved fields, against fresh database values.
-        var after = await RegisterAsync(db, guild, ct);
+        PlayerSnapshot[] after = await RegisterAsync(db, guild, ct);
         Crab[] saved = await PersonnelAsync(db, guild, ct);
-        var history = await TermsAsync(db, guild, ct);
+        TermSnapshot[] history = await TermsAsync(db, guild, ct);
         if (!before.SequenceEqual(after) || !roster.SequenceEqual(saved) || !terms.SequenceEqual(history))
             throw new InvalidDataException("The Crabs conversion changed historical records.");
 

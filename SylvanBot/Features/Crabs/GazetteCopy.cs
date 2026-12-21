@@ -54,6 +54,8 @@ internal static class GazetteCopy
         ],
     ];
 
+    internal static string Citation(GazetteIssue issue, int grade) => Citations[grade][(issue.Copy + grade) % 3];
+
     internal static string Appointments(GazetteIssue issue, int grade, string[] officers)
     {
         var title = CrabRank.ForGrade(grade).Title;
@@ -66,7 +68,7 @@ internal static class GazetteCopy
         };
 
         var verb = officers.Length == 1 ? "is" : "are";
-        var citation = Citations[grade][(issue.Copy + grade) % 3];
+        var citation = Citation(issue, grade);
         return $"{names} {verb} promoted to the rank of {title}. {citation}";
     }
 

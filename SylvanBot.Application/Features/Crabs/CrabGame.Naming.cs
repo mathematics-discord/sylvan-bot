@@ -55,9 +55,10 @@ public sealed partial class CrabGame
             if (verdict is not Crab named)
                 return verdict;
 
+            GazetteClose.BeforeChange(settings, navy, now);
             Navy updated = navy.AssignName(named, _draws.Next);
             TrackPersonnel(db, commissioning: false, updated, updated.ChangesSince(navy));
-            settings.Watches = CrabWatch.Appoint(settings.Watches, named);
+            settings.Watches = CrabWatch.Appoint(named);
 
             writeStarted = true;
             await db.SaveChangesAsync(ct);

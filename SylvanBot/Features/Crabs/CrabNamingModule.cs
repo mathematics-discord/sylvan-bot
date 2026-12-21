@@ -129,7 +129,7 @@ public sealed class CrabNamingModule(
             return;
         }
 
-        await ReplyAsync($"Name recorded for Nº {named.ServiceNumber:D4}.");
+        await ReplyAsync($"Name recorded for {CrabPresentation.Number(named.ServiceNumber)}.");
     }
 
     private async Task RejectAsync(CrabOffer offer, CrabNaming.Refusal refusal)
@@ -242,8 +242,9 @@ public sealed class CrabNamingModule(
 
             var status = rule.Action == AutomodAction.Ban ? "ban" : "timeout";
 
+            var account = CrabBoardMembers.Profile(offer.SummonerId, Context.User.Username);
             var notice = $"**Crab naming AutoMod requires review** · {rule.Action} · {outcome}\n"
-                + $"Guild {offer.GuildId} · user {offer.SummonerId} · rule {rule.Id} · interaction {id} · call {offer.CallId}\n"
+                + $"Guild {offer.GuildId} · user {account} · rule {rule.Id} · interaction {id} · call {offer.CallId}\n"
                 + $"Verify the member’s current {status} status and check the Discord audit log for this interaction before intervening.";
 
             await text.SendMessageAsync(notice, allowedMentions: AllowedMentions.None, options: request);

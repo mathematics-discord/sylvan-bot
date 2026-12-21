@@ -74,7 +74,7 @@ public sealed class CrabTests
             draw.Text.ShouldContain("Grand Armada");
             draw.Text.ShouldContain("50%");
             draw.Text.ShouldContain($"{Icon("crab_midshipman")} × 3000");
-            draw.Text.ShouldContain("Midshipman × 3000 · 3000 CP");
+            draw.Text.ShouldContain("**Midshipman** × 3000 · 3000 CP");
         }
 
         if (count == 2)
@@ -99,11 +99,11 @@ public sealed class CrabTests
             .Value.ShouldBeOfType<NavyResult.Expedition>();
 
         Dictionary<int, Crab> live = new Dictionary<int, Crab> { [2319] = officers[2318] };
-        CrabResult draw = CrabResult.Render(AcceptedVoyage(trip), key => $"<:{key}:1234567890123456789>", live, "");
-        draw.Text.ShouldContain("Commodore Michelangelo (Nº 2319)");
-        draw.Text.ShouldContain("Named by <@99>");
+        CrabResult draw = CrabResult.Render(AcceptedVoyage(trip), key => $"<:{key}:1234567890123456789>", live, "", new CrabBoardMembers(_ => "__bbm__"));
+        draw.Text.ShouldContain("**Commodore** *Michelangelo* (Nº2319) · [`__bbm__`](https://discord.com/users/99)");
+        draw.Text.ShouldNotContain("<@99>");
         draw.Text.ShouldContain("213 CP");
-        draw.Text.ShouldContain("Midshipman × 41 · 41 CP");
+        draw.Text.ShouldContain("**Midshipman** × 41 · 41 CP");
         draw.Text.Split("<:crab_").Length.ShouldBe(68);
         draw.Text.Length.ShouldBeLessThanOrEqualTo(4000);
         draw.Grand.ShouldBeFalse();
@@ -134,7 +134,7 @@ public sealed class CrabTests
         CrabResult result = CrabResult.Render(AcceptedVoyage(trip), _ => "", new Dictionary<int, Crab>(), "");
         result.Text.ShouldContain("🦀🦀🦀🦀");
         result.Text.ShouldNotContain("First");
-        result.Text.ShouldContain("Admiral Nº 0002 has returned.");
+        result.Text.ShouldContain("**Admiral** Nº0002 has returned.");
     }
 
     private static string Icon(string key) => $"<:{key}:18446744073709551615>";
@@ -142,9 +142,9 @@ public sealed class CrabTests
     private static Accepted AcceptedVoyage(NavyResult.Expedition trip) => new Accepted(
         trip.Dispatch, new Voyage(trip.Formation, trip.Commander, trip.Manifest, trip.Honours, default), default);
 
-    /// <summary>A seniority tie-break explains both position sums.</summary>
+    /// <summary>A seniority tie-break still wins without exposing position sums.</summary>
     [Test]
-    public void SeniorityWinExplainsBothSums()
+    public void SeniorityWinHidesTheCalculation()
     {
         Navy navy = Navy.Commission(1, _ => 0);
         DateTimeOffset now = DateTimeOffset.UnixEpoch;
@@ -155,7 +155,8 @@ public sealed class CrabTests
 
         var best = CrabPresentation.Best(accepted);
         best.ShouldContain("New personal best!");
-        best.ShouldContain("lower position sum wins on seniority (2 against 3)");
+        best.ShouldContain("Your crew wins on seniority.");
+        best.ShouldNotContain("position sum");
     }
 
     /// <summary>A count tie honours the percentile, even when the previous expedition had greater power.</summary>
@@ -198,8 +199,8 @@ public sealed class CrabTests
 
         if (count > 25)
         {
-            upper.ShouldContain("25. [Twin ‹0025›](https://discord.com/users/25)");
-            lower.ShouldContain("26. [Twin ‹0026›](https://discord.com/users/26)");
+            upper.ShouldContain("25. [`Twin`](https://discord.com/users/25)");
+            lower.ShouldContain("26. [`Twin`](https://discord.com/users/26)");
         }
     }
 
@@ -207,24 +208,24 @@ public sealed class CrabTests
     [Test]
     public void ProfileLinksKeepUsernamePunctuation()
     {
-        const ulong user = 1234567890123456789;
-        const string link = @"[snow\_blud.42](https://discord.com/users/1234567890123456789)";
+        const ulong user = 992807158406189066;
+        const string link = "[`__bbm__`](https://discord.com/users/992807158406189066)";
         CrabBoards.Standing player = new CrabBoards.Standing { UserId = user, Count = 56 };
         Crab named = new Crab(1, 2, 2, 9)
         {
             Active = true, Name = "Snow", NamedBy = user, NamedAtUtc = DateTimeOffset.UnixEpoch,
         };
 
-        CrabBoardText boards = Boards([player], [new RankedCrab(named, 2, CrabRank.ForGrade(9))], _ => "snow_blud.42");
+        CrabBoardText boards = Boards([player], [new RankedCrab(named, 2, CrabRank.ForGrade(9))], _ => "__bbm__");
         boards.Register(false).ShouldContain(link);
         boards.NavyList(Icon).ShouldContain(link);
         boards.Office(Icon).ShouldContain(link);
 
-        CrabBoardMembers.Layout plain = new CrabBoardMembers.Layout(new Dictionary<ulong, string> { [user] = "www.crab.dev" }, 32);
-        plain.Member(user).ShouldBe(@"www\.crab\.dev");
+        boards.NavyList(Icon).ShouldContain("*Snow* (Nº0002)");
+        boards.NavyList(Icon).ShouldNotContain("1970");
     }
 
-    /// <summary>Untrusted labels never create extra links or mentions. The visible name is usable without a link.</summary>
+    /// <summary>Untrusted labels never create extra links or mentions.</summary>
     [Test]
     public void MemberLabelsRespectTheFinalEscapedBudget()
     {
@@ -232,33 +233,23 @@ public sealed class CrabTests
         var board = Boards([player], [], _ => "[Link](https://bad.dev)\n<@1>\\@here").Register(false);
         board.ShouldNotContain("<@");
         board.ShouldNotContain("@here");
-        board.ShouldContain(@"\[Link\]");
         board.Split("https://").Length.ShouldBe(2);
         board.Split('\n').Length.ShouldBe(2);
-        Boards([player], [], _ => null).Register(false).ShouldContain("[User 12](https://discord.com/users/12)");
-        Boards([player], [], _ => "Renamed").Register(false).ShouldContain("[Renamed](https://discord.com/users/12)");
-
-        const ulong id = 1047638135653285929;
-        CrabBoardMembers.Layout layout = new CrabBoardMembers.Layout(new Dictionary<ulong, string> { [id] = "Sylvan" }, 12);
-        layout.LinkBudget = 48;
-        layout.Member(id).ShouldBe("Sylvan");
-        layout.LinkBudget = 49;
-        layout.Member(id).ShouldBe("[Sylvan](https://discord.com/users/1047638135653285929)");
-        layout.LinkBudget.ShouldBe(0);
+        Boards([player], [], _ => null).Register(false).ShouldContain("[`User 12`](https://discord.com/users/12)");
+        Boards([player], [], _ => "Renamed").Register(false).ShouldContain("[`Renamed`](https://discord.com/users/12)");
     }
 
-    /// <summary>A single oversized grapheme or an invisible username still leaves each member identifiable.</summary>
+    /// <summary>An unusable username still leaves an unambiguous profile link.</summary>
     [Test]
     public void AnUnusableNameLeavesAReadableAccountLabel()
     {
         CrabBoards.Standing player = new CrabBoards.Standing { UserId = 1, Count = 1, Cp = 1 };
-        Boards([player], [], _ => "\u200B\u200D\uFE0F").Register(false).ShouldContain("[User 1]");
+        Boards([player], [], _ => "\u200B\u200D\uFE0F").Register(false).ShouldContain("[`User 1`](https://discord.com/users/1)");
 
         var cluster = "A" + new string('\u0301', 31);
-        Dictionary<ulong, string> names = new Dictionary<ulong, string> { [1] = cluster, [10001] = cluster };
-        CrabBoardMembers.Layout layout = new CrabBoardMembers.Layout(names, 12);
-        layout.Member(1).ShouldBe("User0001 ‹0001›");
-        layout.Member(10001).ShouldBe("User0001 ‹0001·2›");
+        CrabBoardMembers members = new CrabBoardMembers(_ => cluster);
+        members.Profile(1).ShouldBe("[`User 1`](https://discord.com/users/1)");
+        members.Profile(10001).ShouldBe("[`User 10001`](https://discord.com/users/10001)");
     }
 
     /// <summary>The Watch stays by service number after removal and the Navy List shows only the current credit.</summary>
@@ -272,16 +263,16 @@ public sealed class CrabTests
 
         RankedCrab admiral = new RankedCrab(named, 2, CrabRank.ForGrade(9));
         CrabBoardText initial = Boards([], [admiral], _ => "Sylvan");
-        initial.NavyList(Icon).ShouldContain("2. No Confidence (Nº 0012) · 5 · named by [Sylvan](https://discord.com/users/19)");
-        initial.Office(Icon).ShouldContain("Officer of the Watch\nAdmiral No Confidence (Nº 0012) · Named by [Sylvan]");
+        initial.NavyList(Icon).ShouldContain("2. *No Confidence* (Nº0012) · 5 · [`Sylvan`](https://discord.com/users/19)");
+        initial.Office(Icon).ShouldContain("**Admiral** *No Confidence* (Nº0012) · [`Sylvan`]");
 
         RankedCrab cleared = admiral with { Crab = named with { Name = default, NamedBy = default, NamedAtUtc = default } };
         CrabBoardText redacted = Boards([], [cleared], _ => "Sylvan");
-        redacted.Office(Icon).ShouldContain("Officer of the Watch\nAdmiral Nº 0012 · Appointed");
-        redacted.NavyList(Icon).ShouldEndWith("2. Nº 0012 · 5");
+        redacted.Office(Icon).ShouldContain("**Admiral** Nº0012 · Appointed");
+        redacted.NavyList(Icon).ShouldEndWith("2. Nº0012 · 5");
 
         RankedCrab renamed = admiral with { Crab = named with { NamedBy = 20UL } };
-        Boards([], [renamed], _ => "New").NavyList(Icon).ShouldContain("[New](https://discord.com/users/20)");
+        Boards([], [renamed], _ => "New").NavyList(Icon).ShouldContain("[`New`](https://discord.com/users/20)");
     }
 
     /// <summary>Compact rendering keeps all credits and never cuts a grapheme, link, or number.</summary>
@@ -298,14 +289,19 @@ public sealed class CrabTests
                 }, i, ranks.ForPosition(i)))
             .ToArray();
 
-        var text = Boards([], officers, _ => string.Concat(Enumerable.Repeat("🧑‍🚀", 6))).NavyList(Icon);
-        text.Length.ShouldBeLessThanOrEqualTo(4000);
-        text.Split("‹").Length.ShouldBe(51);
-        text.Split("N\u00BA ").Length.ShouldBe(51);
+        var username = new string('_', 32);
+        string[] pages = Boards([], officers, _ => username).NavyPages(Icon);
+        pages.Length.ShouldBe(3);
+        var text = string.Join("\n", pages);
+        text.Split("Nº").Length.ShouldBe(51);
         text.Split(long.MaxValue.ToString()).Length.ShouldBe(51);
-        text.Replace("🧑‍🚀", "", StringComparison.Ordinal).ShouldNotContain("🧑");
         text.ShouldNotContain("<@");
-        text.ShouldNotContain("\u2116");
+
+        foreach (var page in pages)
+            page.Length.ShouldBeLessThanOrEqualTo(4000);
+
+        foreach (RankedCrab officer in officers)
+            text.ShouldContain(CrabBoardMembers.Profile(officer.Crab.NamedBy.Value, username));
     }
 
     private static CrabBoardText Boards(CrabBoards.Standing[] players, RankedCrab[] officers, Func<ulong, string?> name)
@@ -339,7 +335,7 @@ public sealed class CrabTests
         days[0] = days[0] with { Version = 2, Watch = null };
         GazetteText gazette = GazetteText.Render(issue, days, live, Icon, 99);
         gazette.Text.Split("<@&99>").Length.ShouldBe(2);
-        gazette.Text.ShouldContain("Officer of the Watch · Nº 0040");
+        gazette.Text.ShouldContain("Officer of the Watch · Nº0040");
         gazette.Text.Length.ShouldBeLessThanOrEqualTo(4000);
         gazette.Supplement.ShouldNotBeNull();
         gazette.Supplement.Split("Officer of the Watch").Length.ShouldBe(40);

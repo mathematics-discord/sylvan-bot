@@ -114,6 +114,7 @@ public sealed partial class CrabGame
             ? await CommissionAsync(db, settings, call.NowUtc, ct)
             : await LoadNavyAsync(db, settings.GuildId, ct);
 
+        GazetteClose.BeforeChange(settings, beforeDraw, call.NowUtc);
         NavyResult draw = beforeDraw.DrawEligibleCrew(call, _draws.NextDouble, _draws.Next, ct);
 
         if (draw is Inspection inspection)

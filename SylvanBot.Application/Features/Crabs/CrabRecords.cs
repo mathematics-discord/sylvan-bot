@@ -113,7 +113,7 @@ public sealed partial class CrabRecords(IDbContextFactory<BotDbContext> contexts
     /// <param name="latest">Highest appointment to include, or zero to establish the first page’s cutoff.</param>
     /// <param name="page">Zero-based page, newest appointments first.</param>
     /// <param name="ct">Cancels the operation during shutdown.</param>
-    /// <returns>The fixed cutoff and up to twenty terms. Subsequent pages can reflect a new name or end time.</returns>
+    /// <returns>The fixed cutoff and up to ten terms. Subsequent pages can reflect a new name or end time.</returns>
     public async Task<History> HistoryAsync(ulong guildId, long latest, int page, CancellationToken ct)
     {
         await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
@@ -128,8 +128,8 @@ public sealed partial class CrabRecords(IDbContextFactory<BotDbContext> contexts
         Term[] rows = await db.CrabTenures
             .Where(term => term.GuildId == guildId && term.Sequence <= latest)
             .OrderByDescending(term => term.Sequence)
-            .Skip(checked(page * 20))
-            .Take(20)
+            .Skip(checked(page * History.PageSize))
+            .Take(History.PageSize)
             .Join(
                 db.Crabs
                     .AsNoTracking(),
@@ -263,7 +263,11 @@ public sealed partial class CrabRecords(IDbContextFactory<BotDbContext> contexts
     /// <summary>A page of appointments bounded by the first history request.</summary>
     /// <param name="LatestAppointment">Last included sequence, zero for an empty Navy.</param>
     /// <param name="Rows">Terms in descending appointment order.</param>
-    public sealed record History(long LatestAppointment, Term[] Rows);
+    public sealed record History(long LatestAppointment, Term[] Rows)
+    {
+        /// <summary>Terms per private page, allowing room for linked credits and full durations.</summary>
+        public const int PageSize = 10;
+    }
 
     /// <summary>Guild service totals across the Navy’s lifetime.</summary>
     /// <param name="Population">Commissioned officers.</param>

@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 
 namespace SylvanBot.Application.Features.Crabs;
 
-/// <summary>Immutable proceedings for one UTC reporting day, independent of when the issue appears.</summary>
+/// <summary>Frozen proceedings for one issue or a legacy reporting day, independent of when the issue appears.</summary>
 /// <param name="Version">Format version. Version one retains legacy copy until first reservation.</param>
 /// <param name="Date">UTC date of the reported events.</param>
 /// <param name="Changes">Handovers in order, excluding inauguration.</param>
@@ -19,7 +19,7 @@ public sealed record GazetteDay(
     CrabWatch? Watch = null)
 {
     /// <summary>Mandatory verdict when command returns to the opening holder after at least two changes.</summary>
-    public const string NoNetChange = "The Admiralty reports no net change in the senior leadership of the Service.";
+    public const string NoNetChange = "There has been no net change in senior leadership.";
 
     private const string ImmediateReturn = "The outgoing Admiral has been advised to disregard the first of yesterday’s letters.";
 
@@ -37,25 +37,56 @@ public sealed record GazetteDay(
         IReadOnlyDictionary<int, Crab> officers,
         Optional<CrabWatch> watch = default)
     {
+        DateTimeOffset start = GazetteIssue.Midnight(date);
+        return Close(start, start.AddDays(1), changes, promotions, officers, watch.ValueOrDefault, []) with { Version = 3 };
+    }
+
+    /// <summary>Freezes one whole interval, including catch-up and any daily maxima retained before cutover.</summary>
+    /// <param name="start">Inclusive lower bound.</param>
+    /// <param name="end">Exclusive upper bound.</param>
+    /// <param name="changes">Accessions with their true outgoing term starts.</param>
+    /// <param name="promotions">Timestamped promotions, including returns to an earlier grade.</param>
+    /// <param name="officers">Personnel for revision-safe ordering only.</param>
+    /// <param name="watch">Appointment immediately before the upper bound.</param>
+    /// <param name="legacy">Whole legacy days inside this interval, in chronological order.</param>
+    /// <returns>One editorial and one list of the highest earned grades across the period.</returns>
+    public static GazetteDay Close(
+        DateTimeOffset start,
+        DateTimeOffset end,
+        IEnumerable<Change> changes,
+        IEnumerable<CrabPromotion> promotions,
+        IReadOnlyDictionary<int, Crab> officers,
+        CrabWatch? watch,
+        GazetteDay[] legacy)
+    {
         Change[] accessions = changes
-            .Where(change => change.Sequence > 1 && GazetteIssue.Day(change.Start) == date)
+            .Where(change => change.Sequence > 1 && change.Start >= start && change.Start < end)
             .OrderBy(change => change.Sequence)
             .ToArray();
 
-        Grade[] grades = promotions
-            .Where(row => row.ToGrade is >= 1 and < 10 && GazetteIssue.Day(row.OccurredAtUtc) == date)
-            .GroupBy(row => row.ServiceNumber)
-            .Select(group => group
-                .OrderByDescending(row => row.ToGrade)
-                .ThenBy(row => row.OccurredAtUtc)
-                .ThenBy(row => row.InteractionId)
-                .First())
-            .GroupBy(row => row.ToGrade)
+        IEnumerable<(DateOnly Day, int Grade, Officer Officer)> earned = promotions
+            .Where(row => row.ToGrade is >= 1 and < 10 && row.OccurredAtUtc >= start && row.OccurredAtUtc < end)
+            .OrderBy(row => row.OccurredAtUtc)
+            .ThenBy(row => row.InteractionId)
+            .Select(row => (Day: GazetteIssue.Day(row.OccurredAtUtc), Grade: row.ToGrade, Officer: new Officer(row.ServiceNumber, row.NameRevision)));
+
+        // Daily maxima need no invented timestamps. A recorded day's winner also resolves a tie if some raw events were pruned.
+        IEnumerable<(DateOnly Day, int Grade, Officer Officer)> retained = legacy
+            .SelectMany(day => day.Grades
+                .SelectMany(grade => grade.Officers
+                    .Select(officer => (Day: day.Date, Grade: grade.Rank, Officer: officer))));
+
+        Grade[] grades = retained
+            .Concat(earned)
+            .OrderBy(row => row.Day)
+            .GroupBy(row => row.Officer.Number)
+            .Select(group => group.MaxBy(row => row.Grade))
+            .GroupBy(row => row.Grade)
             .OrderByDescending(group => group.Key)
-            .Select(group => new Grade(group.Key, Order(group, officers)))
+            .Select(group => new Grade(group.Key, Order(group.Select(row => row.Officer), officers)))
             .ToArray();
 
-        return new GazetteDay(Version: 3, date, accessions, grades, ChooseEditorial(accessions), watch.ValueOrDefault);
+        return new GazetteDay(Version: 4, GazetteIssue.Day(start), accessions, grades, ChooseEditorial(accessions), watch);
     }
 
     /// <summary>Restores a legacy or editorial-bearing day without reselecting its copy.</summary>
@@ -63,7 +94,7 @@ public sealed record GazetteDay(
     /// <returns>The closed day with its original order and revisions.</returns>
     public static GazetteDay Read(string json) =>
         JsonSerializer.Deserialize<GazetteDay>(json) is { } day
-        && (day.Version == 1 || day is { Version: 2 or 3, Editorial: not null })
+        && (day.Version == 1 || day is { Version: 2 or 3 or 4, Editorial: not null })
             ? day
             : throw new InvalidDataException("Unknown Gazette format.");
 
@@ -136,7 +167,7 @@ public sealed record GazetteDay(
             return "Enquiries into the identity of the commanding officer are proceeding satisfactorily.";
 
         if (HasImmediateReturn(changes))
-            return ImmediateReturn;
+            return "The outgoing Admiral has been advised to disregard the first letter.";
 
         return changes.Length == 1
             ? "The customary assurances of continuity have been issued."
@@ -173,9 +204,8 @@ public sealed record GazetteDay(
         return false;
     }
 
-    private static Officer[] Order(IEnumerable<CrabPromotion> promotions, IReadOnlyDictionary<int, Crab> officers) =>
+    private static Officer[] Order(IEnumerable<Officer> promotions, IReadOnlyDictionary<int, Crab> officers) =>
         promotions
-            .Select(row => new Officer(row.ServiceNumber, row.NameRevision))
             .Select(officer => (Officer: officer, Name: officer.CurrentName(officers)))
             .OrderByDescending(row => row.Name.HasValue)
             .ThenBy(row => row.Name.ValueOrDefault, StringComparer.OrdinalIgnoreCase)

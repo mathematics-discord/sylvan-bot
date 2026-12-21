@@ -43,7 +43,7 @@ public sealed partial class CrabRecords
         return settings?.CommissionedAtUtc is null ? default : new Optional<CrabSettings>(settings);
     }
 
-    /// <summary>Takes a consistent snapshot for the four permanent boards.</summary>
+    /// <summary>Takes a consistent snapshot for the permanent boards.</summary>
     /// <param name="guildId">The guild that owns the Navy.</param>
     /// <param name="ct">Cancels the operation during shutdown.</param>
     /// <returns>Ranked players, officers, and current office data.</returns>
@@ -85,13 +85,18 @@ public sealed partial class CrabRecords
         if (CrabWatch.Current(watches).TryGet(out CrabWatch? appointment))
             watch = new CrabBoards.Watch(navy.ByServiceNumber(appointment.Officer.Number), appointment.AppointedAtUtc);
 
+        Optional<Crab> previous = default;
+        if (predecessor is { } number && navy.Find(number).NameRevision == open.OutgoingRevision)
+            previous = navy.Find(number);
+
         CrabBoards.Office office = new CrabBoards.Office(
             list[0].Crab,
             open.Sequence,
             open.StartedAtUtc,
             predecessor.HasValue ? new Optional<int>(predecessor.Value) : default,
             time,
-            watch);
+            watch,
+            previous);
 
         return new CrabBoards(bests, list, office);
     }

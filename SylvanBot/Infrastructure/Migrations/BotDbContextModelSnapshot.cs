@@ -16,7 +16,7 @@ partial class BotDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261220161848_NavalEstablishment";
+    public override string LastMigrationId => "20261221025509_GazetteClosingSnapshot";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -490,6 +490,9 @@ partial class BotDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<long?>("GameplayChannelId")
                     .HasColumnType("bigint");
+
+                b.Property<string>("GazetteClose")
+                    .HasColumnType("jsonb");
 
                 b.Property<Guid?>("GazetteRoleCreation")
                     .HasColumnType("uuid");

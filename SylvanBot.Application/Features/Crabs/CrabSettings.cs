@@ -27,7 +27,7 @@ public sealed class CrabSettings
     /// <summary>Start of the inaugural term, absent until the roster is created.</summary>
     public DateTimeOffset? CommissionedAtUtc { get; set; }
 
-    /// <summary>Last UTC date durably closed, which may extend beyond published coverage.</summary>
+    /// <summary>Last date closed by the former daily job. This is not a publication receipt.</summary>
     public DateOnly? ClosedThrough { get; set; }
 
     /// <summary>Publication checkpoint JSON, absent before the first reservation.</summary>
@@ -37,9 +37,13 @@ public sealed class CrabSettings
     /// <summary>Last completed establishment conversion, independent of the schema version.</summary>
     public int ActVersion { get; set; }
 
-    /// <summary>Appointments needed by the current Office and unclosed days.</summary>
+    /// <summary>Latest watch appointment, including older arrays written by the daily job.</summary>
     [Column(TypeName = "jsonb")]
     public string? Watches { get; set; }
+
+    /// <summary>Last press cutoff or elapsed deadline captured before a new period’s first change.</summary>
+    [Column(TypeName = "jsonb")]
+    public string? GazetteClose { get; set; }
 
     /// <summary>Bound subscription role, independent of the announcements role.</summary>
     public ulong? GazetteRoleId { get; set; }

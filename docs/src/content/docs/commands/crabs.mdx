@@ -39,7 +39,17 @@ The result shows the ranks at departure, their combined crab power (CP),
 and any reunions with officers you’ve named. A multiplier beside a portrait
 shows how many officers it represents. For 24 hours, anyone who can see
 the result can select **View expedition manifest** to read the full crew
-list privately, 20 officers at a time.
+list privately, 16 officers at a time. The manifest keeps the ranks and
+CP at departure, even if someone has since earned a promotion.
+
+A named officer’s entry includes a credit for the person who chose the
+name. Follow the linked Discord username to open their profile. If Sylvan
+can’t find the username, the link shows the account ID. Names given by
+Sylvan are credited to Astrea.
+
+When an officer you named reaches a new career high from **Lieutenant
+Commander** through **Admiral**, the promotion notice mentions you. A
+separate notice mentions you when your officer takes supreme command.
 
 ## Active service and the Naval Reserve
 
@@ -70,17 +80,14 @@ comparison. At equal CP, the lower sum of the officers’ positions wins.
 Distinction is the percentage your crew beats, counting a tie as half a
 win. Calling the entire Navy scores 50% because every sample ties.
 
-Equal Distinction goes to higher CP, then the lower position sum, then
-the earlier call. Inspections skip Distinction. Older records keep their
+Equal Distinction goes to higher CP, then the same seniority tie-break,
+then the earlier call. Inspections skip Distinction. Older records keep their
 places, and known values beat missing ones at each step.
 
 ## The boards and Gazette
 
-The leaderboard channel has four permanent posts, followed by the latest
-issue of **The Admiralty Gazette** once the first issue is due. The boards
-use Discord usernames for players and naming credits, with profile links
-where space permits. If a username is unavailable, the board shows the
-user ID.
+The leaderboard channel holds three boards followed by the latest issue
+of **The Admiralty Gazette**.
 
 - **The Expedition Register** lists the best call from each of the top 50
   players in two posts, places 1–25 and 26–50. The same tie rules apply
@@ -89,26 +96,44 @@ user ID.
   their predecessor, their service across all terms, and the Officer of
   the Watch.
 - **The Navy List** shows the top 50 active officers by effective seniority,
-  with credit for each name.
+  with credit for each name. Long lists continue in further posts.
 
-At **12:00 UTC**, the Gazette reports the previous UTC day, including
-quiet days. It records each change of supreme command, the highest other
-promotion each named officer earned, and the officer on watch at day’s
-end. Promotions take effect during play. For a busy issue, open the
-attached text supplement for the full register and each day’s editorial.
-After an interruption, one issue can cover several days in date order.
+### Morning and Evening Editions
 
-Select **Subscribe to the Gazette** on the current issue to receive the
-🦀 role. Each new issue mentions the role once. Select **Unsubscribe** to
-remove it. Sylvan confirms your choice privately. You can subscribe
-before playing, and your subscription survives a channel move or
-replacement of the role. Discord’s notification settings still apply.
+The **Morning Edition** appears at **08:00 UTC** and covers proceedings
+since 20:00 the previous evening. The **Evening Edition** appears at
+**20:00 UTC** and covers proceedings since 08:00 that morning. A change
+at exactly 08:00 goes in the evening paper. A change at exactly 20:00
+goes in the next morning’s paper.
+
+The **First Issue** covers the Navy’s commissioning up to the instant
+printing begins. The next edition starts at that instant. After an
+interruption, one issue covers all outstanding proceedings through the
+latest deadline. The masthead gives the exact period, even on quiet days.
+
+Each issue records every change of supreme command, the highest ordinary
+promotion earned by each named officer, and the Officer of the Watch at
+the close. Promotions are grouped by the rank earned. A busy issue runs
+to several posts, with a text copy attached to the last one. The previous
+issue stays available until its successor is complete.
+
+Select **Subscribe to the Gazette** on the last post of the current issue
+to receive the 🦀 role. One subscription covers both editions. Select
+**Unsubscribe** to remove it. Sylvan confirms your choice privately.
+You can subscribe before playing. Subscriptions survive channel moves
+and replacement of the role.
+
+Each new issue mentions the role once. If an officer you named is in the
+promotion list, takes supreme command, or holds the closing watch, the
+issue also mentions you directly once, even if you don’t subscribe.
+Corrections to a posted copy and replacements are silent. Discord’s
+notification settings still apply.
 
 ## Private records
 
 | Command | What you see |
 | --- | --- |
-| `/crab2 inspect service_number:32` | Officer Nº 0032’s rank or reserve status, naming credit, first sighting, service, seniority adjustment, and time in supreme command. Choose 1 to 5,000. |
+| `/crab2 inspect service_number:32` | Officer Nº0032’s rank or reserve status, naming credit, first sighting, service, seniority adjustment, and time in supreme command. Choose 1 to 5,000. |
 | `/crab2 named` | The officers you currently name. Select a member in `user` to see theirs. |
 | `/crab2 history` | Each term of supreme command, newest first, using current names. Page controls last 15 minutes. |
 | `/crab2 statistics` | Active and reserve totals, naming progress, inspections, expeditions, Grand commands, and changes of command. |
@@ -119,12 +144,11 @@ replacement of the role. Discord’s notification settings still apply.
 `/mod crab2 service_number:32`. This clears the name and attribution, frees
 the member’s slot, and invalidates earlier offers. A future inspection can
 offer the officer a new name. The watch continues by service number.
-Sylvan confirms removal privately, then
-updates the boards, the current Gazette, and any supplement. If Sylvan
-loses **Attach Files**, a supplement can still show the old name until
-Sylvan can replace it. A later name cannot
-replace the old one in a Gazette entry. Earlier gameplay messages stay as
-posted. `/crab2 history` shows each holder’s current name.
+Sylvan confirms removal privately, then updates the boards, the current
+Gazette, and any supplement. If Sylvan loses **Attach Files**, a
+supplement can still show the old name until Sylvan can replace it. A
+later name cannot replace the old one in a Gazette entry. Earlier gameplay
+messages stay as posted. `/crab2 history` shows each holder’s current name.
 
 ## Choose the channels
 
@@ -164,8 +188,13 @@ message data.
 
 Sylvan checks older messages in batches and resumes automatically when
 it can verify a unique receipt. If Discord definitively rejected the send,
-Sylvan can retry and include days that have since become due. An empty
-history cannot distinguish a crash before sending from a deleted post.
+Sylvan retries the same issue with its original dates. An empty history
+cannot distinguish a crash before sending from a deleted post.
 If a complete search finds no surviving copy of a Gazette, Sylvan can
 restore it silently. Multiple matches or an incomplete search need
 investigation. Leave an uncertain attempt in place.
+
+If Sylvan reports a possible earlier daily issue or missing proceedings,
+check the original channel and retained records before resuming
+publication. A closed day alone does not show that an issue appeared.
+Keep the existing copy and its delivery records intact.

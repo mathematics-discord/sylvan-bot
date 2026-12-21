@@ -5,14 +5,26 @@ using static SylvanBot.Application.Features.Crabs.CrabPublication;
 
 namespace SylvanBot.Features.Crabs;
 
-internal sealed class CrabBoardMessage(string text, GazetteIssue? issue = null, string? supplement = null)
+internal sealed class CrabBoardMessage(
+    string text,
+    GazetteIssue? issue = null,
+    string? supplement = null,
+    int part = 0,
+    bool controls = false,
+    ulong[]? users = null)
 {
     private const string Subscribe = "Subscribe to the Gazette";
     private const string Unsubscribe = "Unsubscribe";
     private readonly byte[]? _file = supplement is null ? null : Encoding.UTF8.GetBytes(supplement);
 
     internal GazetteIssue? Issue => issue;
-    internal Proof Proof => new Proof(Hash(text), _file?.Length ?? 0, _file is null ? null : Convert.ToHexString(SHA256.HashData(_file)), issue is not null);
+    internal int Part => part;
+    internal Proof? Original { get; init; }
+    internal Proof Proof { get; } = new Proof(
+        Hash(text),
+        supplement is null ? 0 : Encoding.UTF8.GetByteCount(supplement),
+        supplement is null ? null : Hash(supplement),
+        controls);
 
     internal static bool Owned(IMessage message, ulong guild, ulong channel, ulong bot) =>
         message is IUserMessage
@@ -85,7 +97,7 @@ internal sealed class CrabBoardMessage(string text, GazetteIssue? issue = null, 
         if (_file is not null)
             card.WithFile(new FileComponentBuilder(new UnfurledMediaItemProperties($"attachment://{GazetteText.FileName(issue!)}")));
 
-        if (issue is not null)
+        if (controls)
         {
             ActionRowBuilder buttons = new ActionRowBuilder()
                 .WithButton(Subscribe, GazetteModule.SubscribeId)
@@ -98,9 +110,11 @@ internal sealed class CrabBoardMessage(string text, GazetteIssue? issue = null, 
 
     internal async Task<IUserMessage> SendAsync(ITextChannel channel, MessageComponent components, RequestOptions options, ulong? notifyRole)
     {
-        AllowedMentions mentions = notifyRole is { } id ? new AllowedMentions { RoleIds = [id] } : AllowedMentions.None;
-
-        MessageFlags flags = notifyRole.HasValue ? MessageFlags.ComponentsV2 : MessageFlags.ComponentsV2 | MessageFlags.SuppressNotification;
+        var notify = notifyRole.HasValue || users is { Length: > 0 };
+        AllowedMentions mentions = notify
+            ? new AllowedMentions { UserIds = users is null ? [] : [.. users], RoleIds = notifyRole is { } id ? [id] : [] }
+            : AllowedMentions.None;
+        MessageFlags flags = notify ? MessageFlags.ComponentsV2 : MessageFlags.ComponentsV2 | MessageFlags.SuppressNotification;
 
         if (_file is null)
             return await channel.SendMessageAsync(

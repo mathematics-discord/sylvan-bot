@@ -26,7 +26,7 @@ internal sealed partial class CrabPublicationRun
 
     private async Task<bool> RemoveAsync(ulong channelId, ulong id, Attempt? identity, HashSet<ulong> deferred)
     {
-        if (deferred.Contains(id) || Array.Exists(_state.Active, post => post.Id == id))
+        if (deferred.Contains(id) || Array.Exists(_state.Active, post => post.Id == id) || Array.Exists(_state.InPrint, post => post.Id == id))
             return false;
 
         using ActivityLog log = BeginLog("cleanup", identity);

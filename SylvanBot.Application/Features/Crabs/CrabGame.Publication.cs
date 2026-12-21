@@ -12,7 +12,7 @@ public sealed partial class CrabGame
     /// <summary>Extent of the next board refresh. Broader requests take precedence when events coalesce.</summary>
     public enum RefreshScope
     {
-        /// <summary>Call credit may change the four live boards but cannot change a closed day.</summary>
+        /// <summary>Call credit may change live boards but cannot alter a reserved issue.</summary>
         Scores,
 
         /// <summary>Verify every post, including the current Gazette and its supplement.</summary>
@@ -117,7 +117,7 @@ public sealed partial class CrabGame
         if (previous.Sending is not null || next.Sending?.NotifyRole is not { } role)
             return;
 
-        if (settings.GazetteRoleId != role || next.Sending.Issue is not { } issue || !previous.FirstPublication(issue))
+        if (settings.GazetteRoleId != role || next.Sending.Issue is not { } issue || !previous.FirstPublication(issue, next.Sending.Part))
             throw new InvalidOperationException("Only an unissued Gazette can notify the current role.");
 
         var pending = await db.GazetteSubscribers
@@ -141,8 +141,12 @@ public sealed partial class CrabGame
                 throw new InvalidOperationException("The destination or due issue changed before reservation.");
         }
 
-        if (next.Current != previous.Current && (previous.Sending?.Issue != next.Current || previous.Sending?.Channel != observed.BoardChannelId))
-            throw new InvalidOperationException("The issue does not match the outstanding delivery.");
+        if (next.Current != previous.Current)
+        {
+            CrabPublication completed = previous.FinishIssue(observed.BoardChannelId!.Value);
+            if (!string.Equals(completed.Write(), next.Write(), StringComparison.Ordinal))
+                throw new InvalidOperationException("The issue does not match the completed delivery.");
+        }
     }
 
     // PostgreSQL jsonb normalises whitespace and property order.
@@ -151,17 +155,13 @@ public sealed partial class CrabGame
 
     private static async Task PublishAsync(BotDbContext db, ulong guildId, GazetteIssue issue, CancellationToken ct)
     {
-        DateTimeOffset from = GazetteIssue.Midnight(issue.From);
-        DateTimeOffset end = GazetteIssue.Midnight(issue.Through.AddDays(1));
+        DateTimeOffset from = issue.StartUtc!.Value;
+        DateTimeOffset end = issue.EndUtc!.Value;
         await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(ct);
         await db.SaveChangesAsync(ct);
 
         await db.CrabPromotions
             .Where(row => row.GuildId == guildId && row.OccurredAtUtc >= from && row.OccurredAtUtc < end)
-            .ExecuteDeleteAsync(ct);
-
-        await db.CrabEditions
-            .Where(row => row.GuildId == guildId && row.Day < issue.From)
             .ExecuteDeleteAsync(ct);
 
         await transaction.CommitAsync(ct);

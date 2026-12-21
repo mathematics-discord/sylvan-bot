@@ -32,7 +32,7 @@ public static class Distinction
         if (draws == 0)
             return 100_000;
 
-        var pool = new Force[population];
+        Force[] pool = new Force[population];
         Force total = default;
 
         for (var i = 0; i < population; i++)

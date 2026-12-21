@@ -1,0 +1,4 @@
+component: Internal
+kind: Changed
+body: The Gazette saves the closing watch and service totals, reconciles interrupted sends, and retires the previous issue only after verifying every part of its successor.
+time: 2026-12-21T03:12:55.4887482Z

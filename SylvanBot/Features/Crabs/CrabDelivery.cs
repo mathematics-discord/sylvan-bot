@@ -1,3 +1,4 @@
+using Discord.WebSocket;
 using SylvanBot.Application.Features.Crabs;
 using static SylvanBot.Application.Features.Crabs.CrabSummon;
 using static SylvanBot.Features.Crabs.CrabPresentation;
@@ -5,13 +6,14 @@ using static SylvanBot.Features.Crabs.CrabPresentation;
 namespace SylvanBot.Features.Crabs;
 
 /// <summary>Delivers confirmed draws in public message order without repeating credit.</summary>
+/// <param name="client">Provides cached Discord usernames for silent credits.</param>
 /// <param name="records">Reads current name revisions.</param>
 /// <param name="controls">Issues short-lived naming and manifest controls.</param>
 /// <param name="icons">Resolves application emoji, with an empty string for missing artwork.</param>
 /// <param name="logger">Records delivery progress without submitted names.</param>
-public sealed class CrabDelivery(CrabRecords records, CrabControls controls, CrabIcons icons, ILogger logger)
+public sealed class CrabDelivery(DiscordSocketClient client, CrabRecords records, CrabControls controls, CrabIcons icons, ILogger logger)
 {
-    /// <summary>Pings only the caller in the single result. Any subsequent honours are silent.</summary>
+    /// <summary>Pings the caller in the result and the named officer’s human namer in each subsequent honour.</summary>
     /// <param name="channel">Original gameplay channel.</param>
     /// <param name="callId">Credited interaction ID.</param>
     /// <param name="result">Confirmed dispatch and delivery facts.</param>
@@ -39,7 +41,7 @@ public sealed class CrabDelivery(CrabRecords records, CrabControls controls, Cra
 
             (ActionRowBuilder? button, var notice) = await ControlAsync(channel.Id, callId, result, lead);
 
-            var numbers = dispatch.Reunions
+            int[] numbers = dispatch.Reunions
                 .Select(member => member.Crab.ServiceNumber)
                 .Append(lead.Crab.ServiceNumber)
                 .Distinct()
@@ -48,7 +50,8 @@ public sealed class CrabDelivery(CrabRecords records, CrabControls controls, Cra
             IReadOnlyDictionary<int, Crab> current = await records.OfficersAsync(guild, numbers, ct);
 
             step = "draw";
-            CrabResult draw = CrabResult.Render(result, icons.Snapshot(), current, notice);
+            CrabBoardMembers members = CrabBoardMembers.FromSocket(client, guild);
+            CrabResult draw = CrabResult.Render(result, icons.Snapshot(), current, notice, members);
 
             await channel.SendMessageAsync(
                 components: draw.Build(button),
@@ -66,7 +69,7 @@ public sealed class CrabDelivery(CrabRecords records, CrabControls controls, Cra
             step = "honours";
 
             if (result.Deployment is Voyage voyage)
-                await HonoursAsync(channel, guild, voyage, dispatch.SummonerId, ct);
+                await HonoursAsync(channel, guild, voyage, dispatch.SummonerId, members, ct);
 
             log.Information("Crab delivery {Outcome} after {DrawBatches} batches", "delivered", sent);
             return true;
@@ -95,7 +98,9 @@ public sealed class CrabDelivery(CrabRecords records, CrabControls controls, Cra
         if (!officer.TryGet(out RankedCrab? current) || current.Crab.NameRevision != named.NameRevision || !current.Crab.Name.HasValue)
             return;
 
-        var text = $"{icons.Get(current.Rank.PortraitKey)} <@{named.NamedBy.Value}> has named {Identity(current)}. The officer has taken the watch.";
+        var namer = CrabBoardMembers.FromSocket(client, named.GuildId)
+            .Namer(named.NamedBy.Value);
+        var text = $"{icons.Get(current.Rank.PortraitKey)} {namer} has named {Identity(current)}. The officer has taken the watch.";
         await channel.SendMessageAsync(text, allowedMentions: AllowedMentions.None, flags: MessageFlags.SuppressNotification, options: Options(ct));
     }
 
@@ -152,11 +157,11 @@ public sealed class CrabDelivery(CrabRecords records, CrabControls controls, Cra
         }
     }
 
-    private async Task HonoursAsync(IMessageChannel channel, ulong guild, Voyage voyage, ulong user, CancellationToken ct)
+    private async Task HonoursAsync(IMessageChannel channel, ulong guild, Voyage voyage, ulong user, CrabBoardMembers members, CancellationToken ct)
     {
         foreach (Honour[] batch in voyage.Honours.Chunk(3))
         {
-            var numbers = batch
+            int[] numbers = batch
                 .SelectMany(honour => honour switch
                 {
                     Honour.Succession succession => new[] { succession.Outgoing.Crab.ServiceNumber, succession.Incoming.Crab.ServiceNumber },
@@ -166,11 +171,15 @@ public sealed class CrabDelivery(CrabRecords records, CrabControls controls, Cra
 
             IReadOnlyDictionary<int, Crab> live = await records.OfficersAsync(guild, numbers, ct);
 
-            IEnumerable<string> citations = batch
-                .Select(honour => HonourText(honour, voyage, user, live, icons.Get));
-
-            foreach (var text in Lines(citations))
-                await channel.SendMessageAsync(text, allowedMentions: AllowedMentions.None, flags: MessageFlags.SuppressNotification, options: Options(ct));
+            foreach (Notice notice in Honours(batch, voyage, user, live, icons.Get, members))
+            {
+                var silent = notice.Users.Length == 0;
+                await channel.SendMessageAsync(
+                    notice.Text,
+                    allowedMentions: silent ? AllowedMentions.None : new AllowedMentions { UserIds = [.. notice.Users] },
+                    flags: silent ? MessageFlags.SuppressNotification : MessageFlags.None,
+                    options: Options(ct));
+            }
         }
     }
 }

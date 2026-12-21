@@ -22,16 +22,22 @@ internal sealed record CrabResult(string Text, bool Grand)
         return new ComponentBuilderV2(card).Build();
     }
 
-    internal static CrabResult Render(Accepted call, Func<string, string> icon, IReadOnlyDictionary<int, Crab> live, string notice)
+    internal static CrabResult Render(
+        Accepted call,
+        Func<string, string> icon,
+        IReadOnlyDictionary<int, Crab> live,
+        string notice,
+        CrabBoardMembers? members = null)
     {
+        members ??= new CrabBoardMembers(_ => null);
         Dispatch dispatch = call.Dispatch;
         CrabScore score = dispatch.Score;
         var caller = $"<@{dispatch.SummonerId}>";
-        var closing = Reunion(dispatch.Reunions, live) + Best(call) + notice;
+        var closing = Reunion(dispatch.Reunions, live, members) + Best(call) + notice;
 
         if (call.Deployment is RankedCrab inspection)
         {
-            var line = $"## Service Inspection · {caller} · 1 crab\n{Portrait(inspection.Rank, icon)} {Officer(inspection, live)}";
+            var line = $"## Service Inspection · {caller} · 1 crab\n{Portrait(inspection.Rank, icon)} {Identity(inspection, live, members)}";
             return new CrabResult($"{line}\n{score.Cp} CP{closing}", Grand: false);
         }
 
@@ -40,7 +46,7 @@ internal sealed record CrabResult(string Text, bool Grand)
         var flag = voyage.IsGrand ? "🚩 " : "";
         var heading = $"## {flag}{title} · {caller} · {score.Count} crabs\n"
             + $"**{score.Cp} CP** · Distinction **{Percent(score.Distinction.Value)}**\n"
-            + $"In command · {Officer(voyage.Commander, live)}";
+            + $"In command · {Identity(voyage.Commander, live, members)}";
 
         if (score.Count > 67)
             heading += "\nThe chance of calling more than 67 crabs is 1 in 420.";
@@ -64,19 +70,10 @@ internal sealed record CrabResult(string Text, bool Grand)
         return new CrabResult(heading + crew + closing, voyage.IsGrand);
     }
 
-    private static string Officer(RankedCrab member, IReadOnlyDictionary<int, Crab> live)
+    private static string Reunion(RankedCrab[] officers, IReadOnlyDictionary<int, Crab> live, CrabBoardMembers members)
     {
-        Crab officer = member.Crab;
-        var identity = Identity(member, live);
-        return Current(officer, live) && officer.NamedBy.TryGet(out var user)
-            ? $"{identity}\nNamed by <@{user}> <t:{officer.NamedAtUtc.Value.ToUnixTimeSeconds()}:d>"
-            : identity;
-    }
-
-    private static string Reunion(RankedCrab[] officers, IReadOnlyDictionary<int, Crab> live)
-    {
-        var names = officers
-            .Select(member => Identity(member, live))
+        string[] names = officers
+            .Select(member => Identity(member, live, members))
             .ToArray();
 
         return names.Length switch
@@ -106,7 +103,7 @@ internal sealed record CrabResult(string Text, bool Grand)
         StringBuilder text = new StringBuilder("\n");
 
         foreach (Run run in runs)
-            text.Append(System.Globalization.CultureInfo.InvariantCulture, $"\n{run.Rank.Title} × {run.Count} · {run.Subtotal} CP");
+            text.Append(System.Globalization.CultureInfo.InvariantCulture, $"\n**{run.Rank.Title}** × {run.Count} · {run.Subtotal} CP");
 
         text.Append("\n\n");
 
@@ -125,15 +122,16 @@ internal sealed record CrabResult(string Text, bool Grand)
             runs[i] = run with { Grouped = true };
         }
 
-        // At most eleven lines, even when all 5,000 officers sail. Every reunion still fits in full.
+        // A full Navy needs at most eleven rank totals. Preserve all sixteen possible linked reunions first.
         if (required > available)
         {
+            var totals = text.ToString().TrimEnd();
             text.Clear();
 
             foreach (Run run in runs)
-                text.Append(System.Globalization.CultureInfo.InvariantCulture, $"\n{run.Compact} {run.Rank.Title} · {run.Subtotal} CP");
+                text.Append(System.Globalization.CultureInfo.InvariantCulture, $"\n{run.Compact}**{run.Rank.Title}** · {run.Subtotal} CP");
 
-            return text.ToString();
+            return text.Length <= available ? text.ToString() : totals;
         }
 
         foreach (Run run in runs)

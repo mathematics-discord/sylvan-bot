@@ -8,7 +8,7 @@ namespace SylvanBot.Application.Features.Crabs;
 public sealed record CrabWatch(GazetteDay.Officer Officer, DateTimeOffset AppointedAtUtc)
 {
     /// <summary>Reads the latest committed appointment, even if the name has since been cleared.</summary>
-    /// <param name="watches">Guild's closing anchor and outstanding daily appointments.</param>
+    /// <param name="watches">Current appointment or legacy list in commit order.</param>
     /// <returns>The live Officer of the Watch or a vacancy.</returns>
     public static Optional<CrabWatch> Current(string? watches)
     {
@@ -16,39 +16,14 @@ public sealed record CrabWatch(GazetteDay.Officer Officer, DateTimeOffset Appoin
         return pending.Count == 0 ? default : new Optional<CrabWatch>(pending[^1]);
     }
 
-    /// <summary>Records the final appointment for this UTC day in commit order.</summary>
-    /// <param name="watches">Guild's closing anchor and outstanding daily appointments.</param>
-    /// <param name="named">Officer just named, with confirmed revision and attribution time.</param>
-    /// <returns>Updated settings document to save alongside the name.</returns>
-    public static string Appoint(string? watches, Crab named)
+    /// <summary>Replaces the live watch after the preceding period has been captured.</summary>
+    /// <param name="named">Officer just named, with the confirmed revision and appointment time.</param>
+    /// <returns>A single appointment in the existing JSON array format.</returns>
+    public static string Appoint(Crab named)
     {
-        List<CrabWatch> pending = Read(watches);
         CrabWatch latest = new CrabWatch(new GazetteDay.Officer(named.ServiceNumber, named.NameRevision), named.NamedAtUtc.Value);
-
-        if (pending.Count > 0 && Day(pending[^1]) == Day(latest))
-            pending[^1] = latest;
-        else
-            pending.Add(latest);
-
-        return JsonSerializer.Serialize(pending);
+        return JsonSerializer.Serialize(new[] { latest });
     }
-
-    /// <summary>Freezes a day's holder and keeps one closing anchor to carry across quiet days.</summary>
-    /// <param name="watches">Guild's closing anchor and outstanding daily appointments.</param>
-    /// <param name="day">Oldest unclosed day.</param>
-    /// <returns>The holder at close and the appointments still needed by later days.</returns>
-    public static (Optional<CrabWatch> Holder, string? Remaining) Close(string? watches, DateOnly day)
-    {
-        List<CrabWatch> pending = Read(watches);
-        var anchor = pending.FindLastIndex(watch => Day(watch) <= day);
-
-        if (anchor < 0)
-            return (default, watches);
-
-        return (pending[anchor], anchor == 0 ? watches : JsonSerializer.Serialize(pending[anchor..]));
-    }
-
-    private static DateOnly Day(CrabWatch watch) => GazetteIssue.Day(watch.AppointedAtUtc);
 
     private static List<CrabWatch> Read(string? watches) =>
         watches is null ? [] : JsonSerializer.Deserialize<List<CrabWatch>>(watches) ?? throw new InvalidDataException("Invalid Watch appointments.");

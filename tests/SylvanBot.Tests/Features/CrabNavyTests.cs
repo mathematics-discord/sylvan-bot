@@ -1,7 +1,7 @@
 using SylvanBot.Application.Features.Crabs;
 using static SylvanBot.Application.Features.Crabs.NavyResult;
 
-namespace SylvanBot.Tests.Features.Crabs;
+namespace SylvanBot.Tests.Features;
 
 /// <summary>Acceptance cases for Order 02 using only permanent personnel and deterministic draws.</summary>
 public sealed class CrabNavyTests
@@ -13,7 +13,14 @@ public sealed class CrabNavyTests
     [Test]
     public void GradeBoundariesPartitionEveryActiveStrength()
     {
-        Dictionary<int, int> totals = new Dictionary<int, int> { [200] = 3491, [500] = 5214, [1000] = 7278, [2000] = 11147, [5000] = 20184 };
+        Dictionary<int, int> totals = new Dictionary<int, int>
+        {
+            [200] = 3491,
+            [500] = 5214,
+            [1000] = 7278,
+            [2000] = 11147,
+            [5000] = 20184
+        };
 
         for (var strength = 200; strength <= 5000; strength++)
         {
@@ -63,9 +70,8 @@ public sealed class CrabNavyTests
         navy.Find(88).Active.ShouldBeFalse();
 
         Crab[] roster = navy.Personnel.ToArray();
-        roster
-            .Count(c => c.Active && !c.Name.HasValue)
-            .ShouldBe(168);
+
+        roster.Count(c => c is { Active: true, Name.HasValue: false }).ShouldBe(168);
 
         for (var i = 0; i < roster.Length; i++)
             roster[i].ShouldBe(officers[i] with { Active = roster[i].Active });
@@ -162,12 +168,15 @@ public sealed class CrabNavyTests
         result.Navy.Incumbent.ShouldBe(navy.Incumbent);
         result.Changes.Length.ShouldBe(count);
         result.Changes.ShouldAllBe(c => c.Final.Expeditions == 1 && c.Final.CareerHigh >= 0);
+
         result.Changes
             .Select(c => c.Original.ServiceNumber)
             .ShouldBeUnique();
+
         result.Changes
             .Sum(c => c.Final.Commands)
             .ShouldBe(1);
+
         result.Honours.ShouldBeEmpty();
     }
 
@@ -186,15 +195,14 @@ public sealed class CrabNavyTests
     public void DistinctionMatchesOrderTwo(int version, int strength, int count, int first, int stride, int cp, int sum, int expected)
     {
         NavyRanks ranks = new NavyRanks(strength);
-        int[] crew = Enumerable.Range(0, count)
+
+        var crew = Enumerable.Range(0, count)
             .Select(i => first + (i * stride))
             .ToArray();
-        crew
-            .Sum(position => ranks.ForPosition(position).Cp)
-            .ShouldBe(cp);
-        crew
-            .Sum()
-            .ShouldBe(sum);
+
+        crew.Sum(position => ranks.ForPosition(position).Cp).ShouldBe(cp);
+        crew.Sum().ShouldBe(sum);
+
         Distinction.Calculate(version, strength, count, cp, sum).ShouldBe(expected);
     }
 
@@ -217,16 +225,27 @@ public sealed class CrabNavyTests
     [Test]
     public void RegisterUsesOneTotalOrderBeforeTakingFifty()
     {
-        var lower = Enumerable.Range(1, 49)
+        IEnumerable<ulong> lower = Enumerable.Range(1, 49)
             .Select(i => (ulong)i);
+
         ulong[] users = [ulong.MaxValue, 1UL << 63, .. lower];
-        var players = users
-            .Select(id => new CrabBoards.Standing { UserId = id, Count = 2, Cp = 3, Distinction = 1, Sum = 200, Achieved = Now })
+
+        IQueryable<CrabBoards.Standing> players = users
+            .Select(id => new CrabBoards.Standing
+            {
+                UserId = id,
+                Count = 2,
+                Cp = 3,
+                Distinction = 1,
+                Sum = 200,
+                Achieved = Now
+            })
             .AsQueryable();
 
         var ordered = CrabBoards.Register(players)
             .Select(row => row.UserId)
             .ToArray();
+
         ordered.Length.ShouldBe(50);
         ordered[24].ShouldBe(25UL);
         ordered[25].ShouldBe(26UL);
@@ -293,29 +312,21 @@ public sealed class CrabNavyTests
         own.Offered.ShouldBeFalse();
     }
 
-    /// <summary>Late closure ignores tomorrow and carries the closing anchor across quiet days.</summary>
+    /// <summary>The latest appointment remains by service number if the name is removed or reassigned.</summary>
     [Test]
-    public void WatchClosesByDayAndRedactsReassignedNames()
+    public void WatchKeepsItsOfficerAndRedactsReassignedNames()
     {
-        DateOnly day = GazetteIssue.Day(Now);
         Crab first = Name(Commission().Find(2), Now);
         Crab second = Name(Commission().Find(3), Now.AddDays(1));
-        string appointments = CrabWatch.Appoint(null, first);
-        appointments = CrabWatch.Appoint(appointments, second);
-        appointments = CrabWatch.Appoint(appointments, second with { ServiceNumber = 4 });
-        CrabWatch.Current(appointments).Value.Officer.Number.ShouldBe(4);
-        var today = CrabWatch.Close(appointments, day);
-        today.Holder.Value.Officer.Number.ShouldBe(2);
-        GazetteDay issue = GazetteDay.Close(day, [], [], new Dictionary<int, Crab>(), today.Holder);
-        GazetteDay.Read(issue.Write()).Watch.ShouldBe(today.Holder.Value);
-        Crab renamed = first with { Name = "Later", NameRevision = 3 };
-        today.Holder.Value.Officer.CurrentName(new Dictionary<int, Crab> { [2] = renamed }).HasValue.ShouldBeFalse();
-        var tomorrow = CrabWatch.Close(today.Remaining, day.AddDays(1));
-        var quiet = CrabWatch.Close(tomorrow.Remaining, day.AddDays(2));
-        quiet.Holder.Value.Officer.Number.ShouldBe(4);
-        quiet.Holder.ShouldBe(tomorrow.Holder);
-        GazetteDay legacy = issue with { Version = 2, Watch = null };
-        GazetteDay.Read(legacy.Write()).Watch.ShouldBeNull();
+        var appointments = CrabWatch.Appoint(first);
+        CrabWatch.Current(appointments).Value.Officer.Number.ShouldBe(2);
+
+        appointments = CrabWatch.Appoint(second);
+        CrabWatch current = CrabWatch.Current(appointments).Value;
+        current.Officer.Number.ShouldBe(3);
+        current.AppointedAtUtc.ShouldBe(Now.AddDays(1));
+        Crab renamed = second with { Name = "Later", NameRevision = 3 };
+        current.Officer.CurrentName(new Dictionary<int, Crab> { [3] = renamed }).HasValue.ShouldBeFalse();
     }
 
     private static Navy Commission() => Navy.Commission(1, _ => 0);

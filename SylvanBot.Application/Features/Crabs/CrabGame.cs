@@ -6,7 +6,7 @@ namespace SylvanBot.Application.Features.Crabs;
 
 /// <summary>Serialises game writes and publication checkpoints on a single shared semaphore.</summary>
 /// <param name="contexts">Creates a fresh context for each operation and independent commit check.</param>
-/// <param name="clock">Dates calls, name changes, and closed days.</param>
+/// <param name="clock">Dates calls, name changes, and Gazette reservations.</param>
 /// <param name="draws">Source of crew and precedence draws, defaulting to the shared generator.</param>
 public sealed partial class CrabGame(IDbContextFactory<BotDbContext> contexts, TimeProvider clock, Random? draws = null)
 {

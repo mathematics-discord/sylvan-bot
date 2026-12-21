@@ -84,7 +84,7 @@ public sealed partial class CrabPublisher
 
     private void RetryCirculation(DateTimeOffset now)
     {
-        foreach (var (guild, retry) in _circulationRetries)
+        foreach ((var guild, DateTimeOffset retry) in _circulationRetries)
             if (now >= retry)
             {
                 _circulationRetries.Remove(guild);
@@ -165,7 +165,7 @@ public sealed partial class CrabPublisher
             await game.SaveGazetteRoleAsync(settings, Guid.NewGuid(), roleId: null, ct);
 
         var temporary = $"crab-gazette-{settings.GazetteRoleCreation:N}";
-        var candidates = guild.Roles
+        IEnumerable<(ulong Id, string Name)> candidates = guild.Roles
             .Select(role => (role.Id, role.Name));
 
         if (TemporaryRole(candidates, temporary).TryGet(out var id))
@@ -247,7 +247,7 @@ public sealed partial class CrabPublisher
             .Where(row => row.Pending(role))
             .ToDictionary(row => row.UserId);
 
-        foreach (var (key, change) in _memberChanges)
+        foreach (((ulong Guild, ulong User) key, var change) in _memberChanges)
         {
             if (key.Guild != guild.Id)
                 continue;
@@ -292,7 +292,7 @@ public sealed partial class CrabPublisher
         RequestOptions options,
         CancellationToken ct)
     {
-        var key = (guild.Id, row.UserId);
+        (ulong Id, ulong UserId) key = (guild.Id, row.UserId);
         var removal = _memberChanges.GetValueOrDefault(key);
         RestGuildUser? member = await FindMemberAsync(row, options);
         var holds = HasRole(member, role);
