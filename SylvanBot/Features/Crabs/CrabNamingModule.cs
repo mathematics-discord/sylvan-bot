@@ -57,8 +57,8 @@ public sealed class CrabNamingModule(
     }
 
     /// <summary>
-    /// Consumes an authenticated offer before screening. Failed or uncertain enforcement requests private staff review
-    /// without repeating the sanction.
+    ///     Consumes an authenticated offer before screening. Failed or uncertain enforcement requests private staff review
+    ///     without repeating the sanction.
     /// </summary>
     /// <param name="token">Original offer reference supplied by the modal.</param>
     /// <param name="modal">Form containing the untouched name.</param>
@@ -243,6 +243,7 @@ public sealed class CrabNamingModule(
             var status = rule.Action == AutomodAction.Ban ? "ban" : "timeout";
 
             var account = CrabBoardMembers.Profile(offer.SummonerId, Context.User.Username);
+
             var notice = $"**Crab naming AutoMod requires review** · {rule.Action} · {outcome}\n"
                 + $"Guild {offer.GuildId} · user {account} · rule {rule.Id} · interaction {id} · call {offer.CallId}\n"
                 + $"Verify the member’s current {status} status and check the Discord audit log for this interaction before intervening.";

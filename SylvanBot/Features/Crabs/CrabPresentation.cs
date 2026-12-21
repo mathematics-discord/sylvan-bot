@@ -65,25 +65,6 @@ internal static class CrabPresentation
         return $"\n\n🏆 **New personal best!** {Reason(score, previous)}";
     }
 
-    private static string Reason(CrabScore score, CrabScore previous)
-    {
-        if (score.Count > previous.Count)
-            return $"Your previous record was {previous.Count}.";
-
-        if (score.Distinction.TryGet(out var distinction) && score.Distinction != previous.Distinction)
-            return previous.Distinction.TryGet(out var old)
-                ? $"Higher Distinction wins ({Percent(distinction)} against {Percent(old)})."
-                : "A scored expedition beats a count-only record.";
-
-        if (score.Cp > previous.Cp)
-            return $"Higher power wins ({score.Cp} against {previous.Cp} CP).";
-
-        if (previous.PositionSum.TryGet(out var sum) && score.PositionSum.Value < sum)
-            return "Your crew wins on seniority.";
-
-        return "The earlier achievement wins.";
-    }
-
     internal static string HonourText(
         Honour honour,
         Voyage voyage,
@@ -94,6 +75,7 @@ internal static class CrabPresentation
         HashSet<ulong>? notify = null)
     {
         members ??= new CrabBoardMembers(_ => null);
+
         if (honour is Honour.Succession change)
         {
             Accession term = voyage.Accession.Value;
@@ -126,8 +108,6 @@ internal static class CrabPresentation
             + $"{citation}\n{crab.Expeditions} expeditions · {crab.Commands} commands · {crab.Inspections} inspections.";
     }
 
-    internal sealed record Notice(string Text, ulong[] Users);
-
     internal static IEnumerable<Notice> Honours(
         Honour[] batch,
         Voyage voyage,
@@ -147,6 +127,7 @@ internal static class CrabPresentation
             if (message.Length + citation.Length + 1 > 2000)
             {
                 yield return new Notice(message.ToString(), [.. users]);
+
                 message.Clear();
                 users.Clear();
             }
@@ -163,4 +144,25 @@ internal static class CrabPresentation
     }
 
     internal static string Duration(TimeSpan time) => $"{(long)time.TotalDays}d {time.Hours}h {time.Minutes}m {time.Seconds}s";
+
+    private static string Reason(CrabScore score, CrabScore previous)
+    {
+        if (score.Count > previous.Count)
+            return $"Your previous record was {previous.Count}.";
+
+        if (score.Distinction.TryGet(out var distinction) && score.Distinction != previous.Distinction)
+            return previous.Distinction.TryGet(out var old)
+                ? $"Higher Distinction wins ({Percent(distinction)} against {Percent(old)})."
+                : "A scored expedition beats a count-only record.";
+
+        if (score.Cp > previous.Cp)
+            return $"Higher power wins ({score.Cp} against {previous.Cp} CP).";
+
+        if (previous.PositionSum.TryGet(out var sum) && score.PositionSum.Value < sum)
+            return "Your crew wins on seniority.";
+
+        return "The earlier achievement wins.";
+    }
+
+    internal sealed record Notice(string Text, ulong[] Users);
 }

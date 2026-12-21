@@ -50,6 +50,7 @@ public sealed class CrabTests
             .ToArray();
 
         NavyResult result = navy.Resolve(new NavyCall(42, DateTimeOffset.UnixEpoch), crew);
+
         Accepted accepted = result switch
         {
             NavyResult.Inspection inspection => new Accepted(inspection.Dispatch, inspection.Officer, default),
@@ -90,16 +91,25 @@ public sealed class CrabTests
     {
         Navy navy = Navy.Commission(1, _ => 0)
             .Mobilise(Navy.Size, _ => 0);
+
         Crab[] officers = navy.Personnel.ToArray();
         officers[2318] = officers[2318] with { TiePosition = 21, Name = "Michelangelo", NamedBy = 99UL, NamedAtUtc = DateTimeOffset.UnixEpoch };
         officers[20] = officers[20] with { TiePosition = 2319 };
         navy = Navy.Reconstruct(1, officers, 1);
         int[] crew = [2319, 126, 127, 251, 252, .. Enumerable.Range(501, 9), .. Enumerable.Range(1001, 12), .. Enumerable.Range(2001, 41)];
+
         NavyResult.Expedition trip = navy.Resolve(new NavyCall(42, DateTimeOffset.UnixEpoch), crew)
             .Value.ShouldBeOfType<NavyResult.Expedition>();
 
         Dictionary<int, Crab> live = new Dictionary<int, Crab> { [2319] = officers[2318] };
-        CrabResult draw = CrabResult.Render(AcceptedVoyage(trip), key => $"<:{key}:1234567890123456789>", live, "", new CrabBoardMembers(_ => "__bbm__"));
+
+        CrabResult draw = CrabResult.Render(
+            AcceptedVoyage(trip),
+            key => $"<:{key}:1234567890123456789>",
+            live,
+            "",
+            new CrabBoardMembers(_ => "__bbm__"));
+
         draw.Text.ShouldContain("**Commodore** *Michelangelo* (Nº2319) · `__bbm__`");
         draw.Text.ShouldNotContain("<@99>");
         draw.Text.ShouldContain("213 CP");
@@ -113,9 +123,11 @@ public sealed class CrabTests
         manifest.ScoringVersion.ShouldBe(2);
         manifest.NavySize.ShouldBe(5000);
         manifest.Distinction.ShouldBe(trip.Dispatch.Score.Distinction.Value);
+
         // Michelangelo answers as Nº 2319 but contributes position 21 to the score.
         var positionSum = crew
             .Sum(number => number == 2319 ? 21 : number);
+
         manifest.PositionSum.ShouldBe(positionSum);
     }
 
@@ -136,11 +148,6 @@ public sealed class CrabTests
         result.Text.ShouldNotContain("First");
         result.Text.ShouldContain("**Admiral** Nº0002 has returned.");
     }
-
-    private static string Icon(string key) => $"<:{key}:18446744073709551615>";
-
-    private static Accepted AcceptedVoyage(NavyResult.Expedition trip) => new Accepted(
-        trip.Dispatch, new Voyage(trip.Formation, trip.Commander, trip.Manifest, trip.Honours, default), default);
 
     /// <summary>A seniority tie-break still wins without exposing position sums.</summary>
     [Test]
@@ -187,6 +194,7 @@ public sealed class CrabTests
 
         CrabBoards.Standing[] ordered = CrabBoards.Register(players)
             .ToArray();
+
         CrabBoardText boards = Boards(ordered, [], id => id is 25 or 26 ? "Twin" : $"Player {id}");
         var upper = boards.Register(lower: false);
         var lower = boards.Register(lower: true);
@@ -211,6 +219,7 @@ public sealed class CrabTests
         const ulong user = 992807158406189066;
         const string label = "`__bbm__`";
         CrabBoards.Standing player = new CrabBoards.Standing { UserId = user, Count = 56 };
+
         Crab named = new Crab(1, 2, 2, 9)
         {
             Active = true, Name = "Snow", NamedBy = user, NamedAtUtc = DateTimeOffset.UnixEpoch,
@@ -258,7 +267,12 @@ public sealed class CrabTests
     {
         Crab named = new Crab(1, 12, 2, 9)
         {
-            Active = true, Name = "No Confidence", NamedBy = 19UL, NamedAtUtc = DateTimeOffset.UnixEpoch, Expeditions = 4, Adjustment = 1,
+            Active = true,
+            Name = "No Confidence",
+            NamedBy = 19UL,
+            NamedAtUtc = DateTimeOffset.UnixEpoch,
+            Expeditions = 4,
+            Adjustment = 1,
         };
 
         RankedCrab admiral = new RankedCrab(named, 2, CrabRank.ForGrade(9));
@@ -280,17 +294,22 @@ public sealed class CrabTests
     public void FiftyLongNamesKeepEveryCredit()
     {
         NavyRanks ranks = new NavyRanks(200);
+
         RankedCrab[] officers = Enumerable.Range(1, 50)
             .Select(i => new RankedCrab(
                 new Crab(1, i, i, 10)
                 {
-                    Name = new string('A', 32), NamedBy = ulong.MaxValue - (ulong)i, NamedAtUtc = DateTimeOffset.UnixEpoch,
+                    Name = new string('A', 32),
+                    NamedBy = ulong.MaxValue - (ulong)i,
+                    NamedAtUtc = DateTimeOffset.UnixEpoch,
                     Expeditions = long.MaxValue,
-                }, i, ranks.ForPosition(i)))
+                },
+                i,
+                ranks.ForPosition(i)))
             .ToArray();
 
         var username = new string('_', 32);
-        string[] pages = Boards([], officers, _ => username).NavyPages(Icon);
+        var pages = Boards([], officers, _ => username).NavyPages(Icon);
         pages.Length.ShouldBe(3);
         var text = string.Join("\n", pages);
         text.Split("Nº").Length.ShouldBe(51);
@@ -304,31 +323,20 @@ public sealed class CrabTests
         text.ShouldNotContain("https://");
     }
 
-    private static CrabBoardText Boards(CrabBoards.Standing[] players, RankedCrab[] officers, Func<ulong, string?> name)
-    {
-        CrabBoards.Office office = new CrabBoards.Office(
-            new Crab(1, 1, 1, 10), 1, DateTimeOffset.UnixEpoch, default, new CrabRecords.ServiceTime(1, default, default));
-
-        if (officers.Length > 0)
-            office = office with { Watch = new CrabBoards.Watch(officers[0], DateTimeOffset.UnixEpoch) };
-
-        CrabBoards boards = new CrabBoards(players, officers, office);
-        return new CrabBoardText(boards, new CrabBoardMembers(boards, name));
-    }
-
     /// <summary>Old closed issues omit the Watch. A long catch-up shows the latest revision-safe holder and preserves every day.</summary>
     [Test]
     public void WatchSurvivesSummaryAndRedaction()
     {
         DateOnly first = new DateOnly(2026, 12, 20);
         GazetteIssue issue = new GazetteIssue(1, first.AddDays(40), first, first.AddDays(39), 1);
-        Dictionary<int, Crab> live = new Dictionary<int, Crab>
-        {
-            [40] = new Crab(1, 40, 40, 1) { Name = "Replacement", NameRevision = 3 },
-        };
+        Dictionary<int, Crab> live = new Dictionary<int, Crab> { [40] = new Crab(1, 40, 40, 1) { Name = "Replacement", NameRevision = 3 }, };
 
         GazetteDay[] days = Enumerable.Range(0, 40)
-            .Select(i => GazetteDay.Close(first.AddDays(i), [], [], live,
+            .Select(i => GazetteDay.Close(
+                first.AddDays(i),
+                [],
+                [],
+                live,
                 new CrabWatch(new GazetteDay.Officer(i + 1, 1), GazetteIssue.Midnight(first.AddDays(i)))))
             .ToArray();
 
@@ -343,5 +351,28 @@ public sealed class CrabTests
         gazette.Supplement.ShouldNotContain("watch is vacant");
         GazetteText.Masthead(issue).ShouldContain("N\u00BA 0001");
         GazetteText.Masthead(issue, legacy: true).ShouldContain("No. 0001");
+    }
+
+    private static string Icon(string key) => $"<:{key}:18446744073709551615>";
+
+    private static Accepted AcceptedVoyage(NavyResult.Expedition trip) => new Accepted(
+        trip.Dispatch,
+        new Voyage(trip.Formation, trip.Commander, trip.Manifest, trip.Honours, default),
+        default);
+
+    private static CrabBoardText Boards(CrabBoards.Standing[] players, RankedCrab[] officers, Func<ulong, string?> name)
+    {
+        CrabBoards.Office office = new CrabBoards.Office(
+            new Crab(1, 1, 1, 10),
+            1,
+            DateTimeOffset.UnixEpoch,
+            default,
+            new CrabRecords.ServiceTime(1, default, default));
+
+        if (officers.Length > 0)
+            office = office with { Watch = new CrabBoards.Watch(officers[0], DateTimeOffset.UnixEpoch) };
+
+        CrabBoards boards = new CrabBoards(players, officers, office);
+        return new CrabBoardText(boards, new CrabBoardMembers(boards, name));
     }
 }

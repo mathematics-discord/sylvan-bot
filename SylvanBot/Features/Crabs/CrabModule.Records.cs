@@ -153,7 +153,7 @@ public sealed partial class CrabModule
 
     private async Task<string> ManifestTextAsync(CrabManifest manifest, int page)
     {
-        int[] numbers = manifest.Rows
+        var numbers = manifest.Rows
             .Skip(page * CrabManifest.PageSize)
             .Take(CrabManifest.PageSize)
             .Select(row => row.Number)

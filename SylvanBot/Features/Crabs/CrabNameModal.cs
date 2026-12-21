@@ -13,7 +13,7 @@ public sealed class CrabNameModal : IModal
 
     /// <summary>Original untrimmed submission. Never include it in a failure log or moderation reason.</summary>
     [InputLabel("Name")]
-    [ModalTextInput("name", TextInputStyle.Short, minLength: 1, maxLength: 32)]
+    [ModalTextInput("name", minLength: 1, maxLength: 32)]
     public string Name { get; set; } = string.Empty;
 
     // The prefix is recognised by TicketAuditReader. Never pass the matcher’s excerpt to Discord.

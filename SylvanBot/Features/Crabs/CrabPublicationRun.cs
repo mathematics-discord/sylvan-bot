@@ -25,13 +25,13 @@ internal sealed partial class CrabPublicationRun(
     private CrabPublication _state = Read(settings.Publication);
     private ILogger? _operation;
 
-    private ulong Guild => settings.GuildId;
-
     internal bool Searching => _state.Search is { Finished: false };
     internal ILogger Diagnostics => _operation ?? logger;
     internal bool PressReady { get; init; }
     internal bool WarmingUp { get; init; }
     internal bool Deferred { get; private set; }
+
+    private ulong Guild => settings.GuildId;
 
     internal async Task PublishAsync(HashSet<ulong> deferredCleanup, bool scoresOnly, bool circulationReady)
     {
@@ -66,11 +66,31 @@ internal sealed partial class CrabPublicationRun(
             await PublishDueAsync(channel, navyId, deferredCleanup, circulationReady);
     }
 
+    private static bool StillOriginal(IUserMessage message, Post post, CrabBoardMessage desired) =>
+        desired.Original is { } original
+        && post.Identity.Proof == original
+        && Matches(message, original, desired.Issue)
+        && post.VerifiesFile(original, SupplementId(message));
+
+    private static bool Rejected(HttpStatusCode code) =>
+        code is HttpStatusCode.BadRequest
+            or HttpStatusCode.Unauthorized
+            or HttpStatusCode.Forbidden
+            or HttpStatusCode.NotFound
+            or HttpStatusCode.RequestEntityTooLarge
+            or HttpStatusCode.TooManyRequests;
+
+    private static Blocked Pending(Attempt attempt, string reason) =>
+        new Blocked(
+            attempt.Channel,
+            $"{attempt.Slot} attempt {attempt.Component} pending ({reason}). Check the original channel and leave matching posts intact.");
+
     private async Task PublishDueAsync(ITextChannel channel, ulong navyId, HashSet<ulong> deferredCleanup, bool circulationReady)
     {
         while (_state.Next(settings, clock.GetUtcNow()).HasValue)
         {
             var allSendsResolved = _state.Prepared is { Pages.Length: > 0 } ready && _state.FirstUnsent == ready.Pages.Length;
+
             if (!circulationReady && !allSendsResolved)
             {
                 Deferred = true;
@@ -78,6 +98,7 @@ internal sealed partial class CrabPublicationRun(
             }
 
             _state = await game.PrepareIssueAsync(settings, ct);
+
             if (_state.Prepared is not { } paper)
                 return;
 
@@ -86,8 +107,13 @@ internal sealed partial class CrabPublicationRun(
             await VerifyEarlierPartsAsync(channel);
             await SaveAsync(_state.FinishIssue(_destination));
 
-            logger.Information("Published Gazette Nº {Issue} for [{From}, {Through}) in {Parts} parts",
-                paper.Issue.Number, paper.Issue.StartUtc, paper.Issue.EndUtc, _state.Printed!.Pages.Length);
+            logger.Information(
+                "Published Gazette Nº {Issue} for [{From}, {Through}) in {Parts} parts",
+                paper.Issue.Number,
+                paper.Issue.StartUtc,
+                paper.Issue.EndUtc,
+                _state.Printed!.Pages.Length);
+
             await CleanAsync(deferredCleanup);
         }
     }
@@ -102,7 +128,7 @@ internal sealed partial class CrabPublicationRun(
         var upper = await MaintainAsync(channel, Slot.Register, new CrabBoardMessage(text.Register(lower: false)), prefix: 0, reuse, loading);
         var lower = await MaintainAsync(channel, Slot.LowerRegister, new CrabBoardMessage(text.Register(lower: true)), upper, reuse, loading);
         var prefix = await MaintainAsync(channel, Slot.Office, new CrabBoardMessage(text.Office(_icon)), lower, reuse);
-        string[] pages = text.NavyPages(_icon);
+        var pages = text.NavyPages(_icon);
 
         for (var i = 0; i < pages.Length; i++)
             prefix = await MaintainAsync(channel, Slot.Navy, new CrabBoardMessage(pages[i], part: i), prefix, reuse);
@@ -160,12 +186,6 @@ internal sealed partial class CrabPublicationRun(
 
         return true;
     }
-
-    private static bool StillOriginal(IUserMessage message, Post post, CrabBoardMessage desired) =>
-        desired.Original is { } original
-        && post.Identity.Proof == original
-        && Matches(message, original, desired.Issue)
-        && post.VerifiesFile(original, SupplementId(message));
 
     private async Task EditAsync(IUserMessage message, Post post, CrabBoardMessage desired, Proof proof)
     {
@@ -229,11 +249,12 @@ internal sealed partial class CrabPublicationRun(
     private int NewMarker()
     {
         int marker;
+
         do
             marker = Random.Shared.Next(minValue: 1, int.MaxValue);
         while (Array.Exists(_state.Active, post => post.Identity.Component == marker)
-            || Array.Exists(_state.InPrint, post => post.Identity.Component == marker)
-            || Array.Exists(_state.Retiring, post => post.Identity.Component == marker));
+               || Array.Exists(_state.InPrint, post => post.Identity.Component == marker)
+               || Array.Exists(_state.Retiring, post => post.Identity.Component == marker));
 
         return marker;
     }
@@ -246,14 +267,6 @@ internal sealed partial class CrabPublicationRun(
         CrabPublisher.CheckRole(client.GetGuild(Guild), role);
         return role.Id;
     }
-
-    private static bool Rejected(HttpStatusCode code) =>
-        code is HttpStatusCode.BadRequest
-            or HttpStatusCode.Unauthorized
-            or HttpStatusCode.Forbidden
-            or HttpStatusCode.NotFound
-            or HttpStatusCode.RequestEntityTooLarge
-            or HttpStatusCode.TooManyRequests;
 
     private void CheckUpload(Proof proof, string operation)
     {
@@ -343,13 +356,13 @@ internal sealed partial class CrabPublicationRun(
         var before = _state.Search?.Before ?? 0;
 
         IAsyncEnumerable<IReadOnlyCollection<IMessage>> pages = before == 0
-            ? channel.GetMessagesAsync(ReceiptSearch.PageSize, options: _request)
-            : channel.GetMessagesAsync(before, Direction.Before, ReceiptSearch.PageSize, options: _request);
+            ? channel.GetMessagesAsync(options: _request)
+            : channel.GetMessagesAsync(before, Direction.Before, options: _request);
 
         IMessage[] page = (await pages.FlattenAsync())
             .ToArray();
 
-        ulong[] ids = page
+        var ids = page
             .Select(message => message.Id)
             .ToArray();
 
@@ -362,19 +375,10 @@ internal sealed partial class CrabPublicationRun(
         await SaveAsync(_state.SearchPage(ids, matches));
     }
 
-    private static Blocked Pending(Attempt attempt, string reason) =>
-        new Blocked(
-            attempt.Channel,
-            $"{attempt.Slot} attempt {attempt.Component} pending ({reason}). Check the original channel and leave matching posts intact.");
-
-    internal sealed class Blocked(ulong channel, string reason) : Exception(reason)
-    {
-        internal ulong Channel => channel;
-    }
-
     private async Task ConfirmAsync(IMessage message, Attempt attempt)
     {
         var complete = Matches(message, attempt.Proof, attempt.Issue);
+
         // Keep the reservation for reconciliation. Retiring an unverified page would delete and resend it on every refresh.
         if (!complete && attempt.Slot == Slot.Gazette)
             throw Pending(attempt, "could not verify the published page");
@@ -446,6 +450,11 @@ internal sealed partial class CrabPublicationRun(
 
         Diagnostics.Information("Crab publication attempt");
         return new ActivityLog(Diagnostics);
+    }
+
+    internal sealed class Blocked(ulong channel, string reason) : Exception(reason)
+    {
+        internal ulong Channel => channel;
     }
 
     private sealed class ActivityLog(ILogger log) : IDisposable

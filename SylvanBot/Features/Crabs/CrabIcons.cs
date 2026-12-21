@@ -17,15 +17,9 @@ public sealed class CrabIcons(DiscordSocketClient client, ILogger logger)
     /// <returns>Discord markup or the empty string.</returns>
     public string Get(string key) => Volatile.Read(ref _icons).GetValueOrDefault(key, string.Empty);
 
-    internal Func<string, string> Snapshot()
-    {
-        ImmutableDictionary<string, string> icons = Volatile.Read(ref _icons);
-        return key => icons.GetValueOrDefault(key, string.Empty);
-    }
-
     /// <summary>
-    /// Replaces the artwork snapshot after a successful fetch and signals a board refresh. A failed fetch leaves
-    /// existing artwork intact.
+    ///     Replaces the artwork snapshot after a successful fetch and signals a board refresh. A failed fetch leaves
+    ///     existing artwork intact.
     /// </summary>
     public async Task RefreshAsync()
     {
@@ -55,5 +49,11 @@ public sealed class CrabIcons(DiscordSocketClient client, ILogger logger)
         {
             logger.Warning("Could not refresh crab application emoji ({FailureType})", ex.GetType().Name);
         }
+    }
+
+    internal Func<string, string> Snapshot()
+    {
+        ImmutableDictionary<string, string> icons = Volatile.Read(ref _icons);
+        return key => icons.GetValueOrDefault(key, string.Empty);
     }
 }

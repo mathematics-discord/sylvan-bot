@@ -66,6 +66,10 @@ public sealed partial class CrabPublisher(
         client.MessagesBulkDeleted -= BulkDeletedAsync;
     }
 
+    // The quarter-hour boundary always includes 08:00 and 20:00 UTC, even on an idle server.
+    internal static DateTimeOffset NextSweep(DateTimeOffset now) =>
+        DateTimeOffset.FromUnixTimeSeconds(((now.ToUnixTimeSeconds() / 900) + 1) * 900);
+
     /// <summary>Runs a single publication loop, including UTC sweeps when nobody is playing.</summary>
     /// <param name="stoppingToken">Stops discovery, retries, and outstanding publication work.</param>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -183,10 +187,6 @@ public sealed partial class CrabPublisher(
         }
     }
 
-    // The quarter-hour boundary always includes 08:00 and 20:00 UTC, even on an idle server.
-    internal static DateTimeOffset NextSweep(DateTimeOffset now) =>
-        DateTimeOffset.FromUnixTimeSeconds(((now.ToUnixTimeSeconds() / 900) + 1) * 900);
-
     private async Task RefreshAsync(ulong guild, bool scoresOnly, CancellationToken ct)
     {
         var started = Stopwatch.GetTimestamp();
@@ -234,8 +234,7 @@ public sealed partial class CrabPublisher(
 
             CrabPublicationRun run = new CrabPublicationRun(client, game, records, icons, clock, log, settings, ct)
             {
-                WarmingUp = clock.GetUtcNow() < _warmingUntil,
-                PressReady = ProductionReady,
+                WarmingUp = clock.GetUtcNow() < _warmingUntil, PressReady = ProductionReady,
             };
 
             try

@@ -174,8 +174,6 @@ public sealed class CrabControls(IServiceProvider services, IHostEnvironment env
         /// <summary>Number of pages for the original count and this record type.</summary>
         public int Pages => PageCount(Count, Manifest is null ? CrabRecords.History.PageSize : CrabManifest.PageSize);
 
-        internal static int PageCount(long count, int size) => checked((int)((count + size - 1) / size));
-
         /// <summary>Resolves a navigation action without allowing movement past either end.</summary>
         /// <param name="page">Current zero-based page.</param>
         /// <param name="action">First, previous, next, or last action from the component.</param>
@@ -203,5 +201,7 @@ public sealed class CrabControls(IServiceProvider services, IHostEnvironment env
             && Viewer == user
             && page >= 0
             && page < Pages;
+
+        internal static int PageCount(long count, int size) => checked((int)(((count + size) - 1) / size));
     }
 }

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using SylvanBot.Application.Features.Crabs;
 using static SylvanBot.Application.Features.Crabs.CrabSummon;
@@ -8,20 +9,6 @@ namespace SylvanBot.Features.Crabs;
 // Measure the whole result, including the longest possible reunion, before repeating any emoji.
 internal sealed record CrabResult(string Text, bool Grand)
 {
-    internal MessageComponent Build(ActionRowBuilder? control)
-    {
-        ContainerBuilder card = new ContainerBuilder()
-            .WithTextDisplay(Text);
-
-        if (Grand)
-            card.WithAccentColor(Color.Gold);
-
-        if (control is not null)
-            card.WithActionRow(control);
-
-        return new ComponentBuilderV2(card).Build();
-    }
-
     internal static CrabResult Render(
         Accepted call,
         Func<string, string> icon,
@@ -44,6 +31,7 @@ internal sealed record CrabResult(string Text, bool Grand)
         Voyage voyage = (Voyage)call.Deployment.Value;
         var title = FormationName(voyage.Formation, voyage.IsGrand);
         var flag = voyage.IsGrand ? "🚩 " : "";
+
         var heading = $"## {flag}{title} · {caller} · {score.Count} crabs\n"
             + $"**{score.Cp} CP** · Distinction **{Percent(score.Distinction.Value)}**\n"
             + $"In command · {Identity(voyage.Commander, live, members)}";
@@ -70,9 +58,23 @@ internal sealed record CrabResult(string Text, bool Grand)
         return new CrabResult(heading + crew + closing, voyage.IsGrand);
     }
 
+    internal MessageComponent Build(ActionRowBuilder? control)
+    {
+        ContainerBuilder card = new ContainerBuilder()
+            .WithTextDisplay(Text);
+
+        if (Grand)
+            card.WithAccentColor(Color.Gold);
+
+        if (control is not null)
+            card.WithActionRow(control);
+
+        return new ComponentBuilderV2(card).Build();
+    }
+
     private static string Reunion(RankedCrab[] officers, IReadOnlyDictionary<int, Crab> live, CrabBoardMembers members)
     {
-        string[] names = officers
+        var names = officers
             .Select(member => Identity(member, live, members))
             .ToArray();
 
@@ -103,12 +105,13 @@ internal sealed record CrabResult(string Text, bool Grand)
         StringBuilder text = new StringBuilder("\n");
 
         foreach (Run run in runs)
-            text.Append(System.Globalization.CultureInfo.InvariantCulture, $"\n**{run.Rank.Title}** × {run.Count} · {run.Subtotal} CP");
+            text.Append(CultureInfo.InvariantCulture, $"\n**{run.Rank.Title}** × {run.Count} · {run.Subtotal} CP");
 
         text.Append("\n\n");
 
         var portraits = runs
             .Sum(run => run.Length);
+
         var required = text.Length + portraits;
 
         for (var i = runs.Length - 1; i >= 0 && required > available; i--)
@@ -129,7 +132,7 @@ internal sealed record CrabResult(string Text, bool Grand)
             text.Clear();
 
             foreach (Run run in runs)
-                text.Append(System.Globalization.CultureInfo.InvariantCulture, $"\n{run.Compact}**{run.Rank.Title}** · {run.Subtotal} CP");
+                text.Append(CultureInfo.InvariantCulture, $"\n{run.Compact}**{run.Rank.Title}** · {run.Subtotal} CP");
 
             return text.Length <= available ? text.ToString() : totals;
         }

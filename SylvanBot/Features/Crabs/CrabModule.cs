@@ -28,8 +28,8 @@ public sealed partial class CrabModule(
     ILogger logger) : SlashCommandBase
 {
     /// <summary>
-    /// Acknowledges privately, requests one draw, and removes the acknowledgement only after delivery. Cleanup failure
-    /// never repeats the call.
+    ///     Acknowledges privately, requests one draw, and removes the acknowledgement only after delivery. Cleanup failure
+    ///     never repeats the call.
     /// </summary>
     [SlashCommand("call", "Call upon the crabs.")]
     public async Task CallAsync()
@@ -73,6 +73,23 @@ public sealed partial class CrabModule(
         }
     }
 
+    internal static (int Promotions, bool Succession, bool Restoration) Honours(Accepted result)
+    {
+        if (result.Deployment is not Voyage voyage)
+            return default;
+
+        var promotions = 0;
+        Honour.Succession? change = null;
+
+        foreach (Honour honour in voyage.Honours)
+            if (honour is Promotion)
+                promotions++;
+            else if (honour is Honour.Succession succession)
+                change = succession;
+
+        return (promotions, change is not null, change?.IsRestoration == true);
+    }
+
     private static string RefusalMessage(CrabSummon result) => result switch
     {
         WrongChannel wrong => $"Call upon the crabs in <#{wrong.ChannelId}>.",
@@ -107,22 +124,5 @@ public sealed partial class CrabModule(
                 promotions,
                 succession,
                 restoration);
-    }
-
-    internal static (int Promotions, bool Succession, bool Restoration) Honours(Accepted result)
-    {
-        if (result.Deployment is not Voyage voyage)
-            return default;
-
-        var promotions = 0;
-        Honour.Succession? change = null;
-
-        foreach (Honour honour in voyage.Honours)
-            if (honour is Promotion)
-                promotions++;
-            else if (honour is Honour.Succession succession)
-                change = succession;
-
-        return (promotions, change is not null, change?.IsRestoration == true);
     }
 }

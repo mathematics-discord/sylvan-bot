@@ -21,6 +21,7 @@ internal sealed class CrabBoardMessage(
     internal GazetteIssue? Issue => issue;
     internal int Part => part;
     internal Proof? Original { get; init; }
+
     internal Proof Proof { get; } = new Proof(
         Hash(text),
         supplement is null ? 0 : Encoding.UTF8.GetByteCount(supplement),
@@ -57,10 +58,6 @@ internal sealed class CrabBoardMessage(
         };
     }
 
-    private static bool HasMasthead(string text, GazetteIssue edition) =>
-        text.Contains("\n" + GazetteText.Masthead(edition) + "\n", StringComparison.Ordinal)
-        || text.Contains("\n" + GazetteText.Masthead(edition, legacy: true) + "\n", StringComparison.Ordinal);
-
     internal static bool SameText(IMessage message, Proof proof) =>
         message.Components.FirstOrDefault() is TextDisplayComponent display
         && string.Equals(proof.TextHash, Hash(display.Content), StringComparison.Ordinal);
@@ -78,17 +75,32 @@ internal sealed class CrabBoardMessage(
             : message.Attachments.Count == 0;
     }
 
-    private static bool CorrectLayout(IMessage message, Proof proof)
-    {
-        var expected = 1 + (proof.HasFile ? 1 : 0) + (proof.Controls ? 1 : 0);
-        return message.Components.Count == expected && (!proof.Controls || message.Components.Last() is ActionRowComponent row && ValidControls(row));
-    }
-
     internal static bool ValidControls(ActionRowComponent row) => row.Components.ToArray() is
     [
         ButtonComponent { Label: Subscribe, CustomId: GazetteModule.SubscribeId, IsDisabled: false, Style: ButtonStyle.Primary },
         ButtonComponent { Label: Unsubscribe, CustomId: GazetteModule.UnsubscribeId, IsDisabled: false, Style: ButtonStyle.Secondary },
     ];
+
+    // Components V2 can expose the file only in the component. The signed URL changes, but the attachment ID does not.
+    internal static ulong? SupplementId(IMessage message)
+    {
+        if (message.Components.ElementAtOrDefault(1) is not FileComponent file)
+            return null;
+
+        if (!Uri.TryCreate(file.File.Url, UriKind.Absolute, out Uri? uri)
+            || !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.Ordinal)
+            || !string.Equals(uri.Host, "cdn.discordapp.com", StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        if (uri.AbsolutePath.Split('/') is not ["", "attachments", var channel, var id, var name]
+            || !string.Equals(channel, message.Channel.Id.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)
+            || !string.Equals(name, file.Name, StringComparison.Ordinal)
+            || !ulong.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out var attachment)
+            || attachment == 0)
+            return null;
+
+        return attachment;
+    }
 
     internal MessageComponent Components(int component)
     {
@@ -103,6 +115,7 @@ internal sealed class CrabBoardMessage(
             ActionRowBuilder buttons = new ActionRowBuilder()
                 .WithButton(Subscribe, GazetteModule.SubscribeId)
                 .WithButton(Unsubscribe, GazetteModule.UnsubscribeId, ButtonStyle.Secondary);
+
             card.WithActionRow(buttons);
         }
 
@@ -112,9 +125,11 @@ internal sealed class CrabBoardMessage(
     internal async Task<IUserMessage> SendAsync(ITextChannel channel, MessageComponent components, RequestOptions options, ulong? notifyRole)
     {
         var notify = notifyRole.HasValue || users is { Length: > 0 };
+
         AllowedMentions mentions = notify
             ? new AllowedMentions { UserIds = users is null ? [] : [.. users], RoleIds = notifyRole is { } id ? [id] : [] }
             : AllowedMentions.None;
+
         MessageFlags flags = notify ? MessageFlags.ComponentsV2 : MessageFlags.ComponentsV2 | MessageFlags.SuppressNotification;
 
         if (_file is null)
@@ -153,32 +168,26 @@ internal sealed class CrabBoardMessage(
             options);
     }
 
-    private static string Hash(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
+    private static bool HasMasthead(string text, GazetteIssue edition) =>
+        text.Contains("\n" + GazetteText.Masthead(edition) + "\n", StringComparison.Ordinal)
+        || text.Contains("\n" + GazetteText.Masthead(edition, legacy: true) + "\n", StringComparison.Ordinal);
 
-    // Components V2 can expose the file only in the component. The signed URL changes, but the attachment ID does not.
-    internal static ulong? SupplementId(IMessage message)
+    private static bool CorrectLayout(IMessage message, Proof proof)
     {
-        if (message.Components.ElementAtOrDefault(1) is not FileComponent file)
-            return null;
+        var expected = 1 + (proof.HasFile ? 1 : 0) + (proof.Controls ? 1 : 0);
 
-        if (!Uri.TryCreate(file.File.Url, UriKind.Absolute, out Uri? uri)
-            || !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.Ordinal)
-            || !string.Equals(uri.Host, "cdn.discordapp.com", StringComparison.OrdinalIgnoreCase))
-            return null;
-
-        if (uri.AbsolutePath.Split('/') is not ["", "attachments", var channel, var id, var name]
-            || !string.Equals(channel, message.Channel.Id.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)
-            || !string.Equals(name, file.Name, StringComparison.Ordinal)
-            || !ulong.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out var attachment) || attachment == 0)
-            return null;
-
-        return attachment;
+        return message.Components.Count == expected
+            && (!proof.Controls || (message.Components.Last() is ActionRowComponent row && ValidControls(row)));
     }
+
+    private static string Hash(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
 
     private static bool HasSupplement(IMessage message, string name, int bytes)
     {
-        if (message.Components.ElementAt(1) is not FileComponent file || file.Size != (ulong)bytes
-            || !string.Equals(file.Name, name, StringComparison.Ordinal) || SupplementId(message) is not { } id)
+        if (message.Components.ElementAt(1) is not FileComponent file
+            || file.Size != (ulong)bytes
+            || !string.Equals(file.Name, name, StringComparison.Ordinal)
+            || SupplementId(message) is not { } id)
             return false;
 
         if (message.Attachments.Count != 1)

@@ -1,5 +1,4 @@
 using Discord.Net;
-using SylvanBot.Application.Features.Crabs;
 using static SylvanBot.Application.Features.Crabs.CrabPublication;
 
 namespace SylvanBot.Features.Crabs;

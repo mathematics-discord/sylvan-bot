@@ -7,8 +7,44 @@ public sealed partial class CrabPublisher
 {
     private volatile bool _orderReady;
 
+    private static async Task<ulong> FindOrderAsync(ITextChannel channel, Proclamation order, RequestOptions request)
+    {
+        ulong before = 0;
+        ulong found = 0;
+
+        do
+        {
+            IAsyncEnumerable<IReadOnlyCollection<IMessage>> messages = before == 0
+                ? channel.GetMessagesAsync(limit: 100, options: request)
+                : channel.GetMessagesAsync(before, Direction.Before, limit: 100, options: request);
+
+            IMessage[] page = (await messages.FlattenAsync())
+                .ToArray();
+
+            if (page.Length == 0)
+                break;
+
+            foreach (IMessage message in page)
+            {
+                if (!OrderMessage.Matches(message, order))
+                    continue;
+
+                if (found != 0)
+                    throw new InvalidDataException("Ambiguous Order 02 receipt.");
+
+                found = message.Id;
+            }
+
+            before = page
+                .Min(message => message.Id);
+        } while (before > order.After);
+
+        return found != 0 ? found : throw new InvalidDataException("No Order 02 receipt. Do not resend.");
+    }
+
     private bool ReadyToProclaim(ulong guild) =>
-        guild == Proclamation.Guild && ProductionReady
+        guild == Proclamation.Guild
+        && ProductionReady
         && client.GetGuild(Proclamation.Guild) is { IsConnected: true };
 
     private async Task ProclaimAsync(CrabSettings settings, ILogger log, CancellationToken ct)
@@ -19,9 +55,11 @@ public sealed partial class CrabPublisher
         try
         {
             Proclamation order = Proclamation.Read(settings.Proclamation);
+
             if (File.Exists(OrderSignal.Path))
             {
                 var signal = await File.ReadAllTextAsync(OrderSignal.Path, ct);
+
                 if (signal.StartsWith("verify ", StringComparison.Ordinal))
                 {
                     File.Delete(OrderSignal.Path);
@@ -64,6 +102,7 @@ public sealed partial class CrabPublisher
             return order;
 
         Proclamation released = order.Release(channel, gameplay);
+
         if (released != order)
             await game.SaveProclamationAsync(order, released, ct);
 
@@ -73,7 +112,9 @@ public sealed partial class CrabPublisher
     private async Task<ITextChannel> GameplayAsync(Proclamation order, RequestOptions request)
     {
         if (await client.Rest.GetChannelAsync(order.Channel, request) is not ITextChannel channel
-            || channel.GuildId != Proclamation.Guild || channel.Id != order.Channel || channel.GetChannelType() != ChannelType.Text)
+            || channel.GuildId != Proclamation.Guild
+            || channel.Id != order.Channel
+            || channel.GetChannelType() != ChannelType.Text)
             throw new InvalidOperationException("Wrong proclamation destination.");
 
         return channel;
@@ -84,16 +125,23 @@ public sealed partial class CrabPublisher
         RequestOptions request = new RequestOptions { CancelToken = ct, RetryMode = RetryMode.RetryRatelimit };
         ITextChannel channel = await GameplayAsync(order, request);
         ulong id;
+
         if (order.State == Proclamation.Stage.Released)
         {
             IEnumerable<IMessage> latest = await channel.GetMessagesAsync(limit: 1, options: request)
                 .FlattenAsync();
-            Proclamation attempt = order.Begin(latest.FirstOrDefault()?.Id ?? 0, Random.Shared.Next(1, int.MaxValue));
+
+            Proclamation attempt = order.Begin(latest.FirstOrDefault()?.Id ?? 0, Random.Shared.Next(minValue: 1, int.MaxValue));
             MessageComponent components = OrderMessage.Build(attempt.Marker);
             await game.SaveProclamationAsync(order, attempt, ct);
             order = attempt;
-            IUserMessage sent = await channel.SendMessageAsync(components: components, flags: MessageFlags.ComponentsV2 | MessageFlags.SuppressNotification,
-                allowedMentions: AllowedMentions.None, options: request);
+
+            IUserMessage sent = await channel.SendMessageAsync(
+                components: components,
+                flags: MessageFlags.ComponentsV2 | MessageFlags.SuppressNotification,
+                allowedMentions: AllowedMentions.None,
+                options: request);
+
             id = sent.Id;
         }
         else
@@ -106,47 +154,18 @@ public sealed partial class CrabPublisher
     {
         // Force a fresh REST read even after a successful send. Verification requests are read-only.
         IMessage? actual = await channel.GetMessageAsync(id, options: request);
+
         if (actual is null || actual.Id != id || !OrderMessage.Matches(actual, order))
             throw new InvalidDataException("Order 02 readback mismatch.");
 
         if (order.State == Proclamation.Stage.Attempting)
             await game.SaveProclamationAsync(order, order.Confirm(id), ct);
 
-        log.Information("Order 02 verified by full text readback for author {BotId} in {ChannelId}, marker {Marker}, message {MessageId}",
-            actual.Author.Id, channel.Id, order.Marker, id);
-    }
-
-    private static async Task<ulong> FindOrderAsync(ITextChannel channel, Proclamation order, RequestOptions request)
-    {
-        ulong before = 0;
-        ulong found = 0;
-        do
-        {
-            IAsyncEnumerable<IReadOnlyCollection<IMessage>> messages = before == 0
-                ? channel.GetMessagesAsync(100, options: request)
-                : channel.GetMessagesAsync(before, Direction.Before, 100, options: request);
-            IMessage[] page = (await messages.FlattenAsync())
-                .ToArray();
-
-            if (page.Length == 0)
-                break;
-
-            foreach (IMessage message in page)
-            {
-                if (!OrderMessage.Matches(message, order))
-                    continue;
-
-                if (found != 0)
-                    throw new InvalidDataException("Ambiguous Order 02 receipt.");
-
-                found = message.Id;
-            }
-
-            before = page
-                .Min(message => message.Id);
-        }
-        while (before > order.After);
-
-        return found != 0 ? found : throw new InvalidDataException("No Order 02 receipt. Do not resend.");
+        log.Information(
+            "Order 02 verified by full text readback for author {BotId} in {ChannelId}, marker {Marker}, message {MessageId}",
+            actual.Author.Id,
+            channel.Id,
+            order.Marker,
+            id);
     }
 }

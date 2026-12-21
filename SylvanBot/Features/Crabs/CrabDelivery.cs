@@ -1,4 +1,3 @@
-using Discord.WebSocket;
 using SylvanBot.Application.Features.Crabs;
 using static SylvanBot.Application.Features.Crabs.CrabSummon;
 using static SylvanBot.Features.Crabs.CrabPresentation;
@@ -24,6 +23,7 @@ public sealed class CrabDelivery(DiscordSocketClient client, CrabRecords records
         ILogger log = logger
             .ForContext("event_kind", "crab.delivery")
             .ForContext("CallId", callId);
+
         var step = "control";
         var sent = 0;
 
@@ -41,7 +41,7 @@ public sealed class CrabDelivery(DiscordSocketClient client, CrabRecords records
 
             (ActionRowBuilder? button, var notice) = await ControlAsync(channel.Id, callId, result, lead);
 
-            int[] numbers = dispatch.Reunions
+            var numbers = dispatch.Reunions
                 .Select(member => member.Crab.ServiceNumber)
                 .Append(lead.Crab.ServiceNumber)
                 .Distinct()
@@ -100,6 +100,7 @@ public sealed class CrabDelivery(DiscordSocketClient client, CrabRecords records
 
         var namer = CrabBoardMembers.FromSocket(client, named.GuildId)
             .Namer(named.NamedBy.Value);
+
         var text = $"{icons.Get(current.Rank.PortraitKey)} {namer} has named {Identity(current)}. The officer has taken the watch.";
         await channel.SendMessageAsync(text, allowedMentions: AllowedMentions.None, flags: MessageFlags.SuppressNotification, options: Options(ct));
     }
@@ -161,7 +162,7 @@ public sealed class CrabDelivery(DiscordSocketClient client, CrabRecords records
     {
         foreach (Honour[] batch in voyage.Honours.Chunk(3))
         {
-            int[] numbers = batch
+            var numbers = batch
                 .SelectMany(honour => honour switch
                 {
                     Honour.Succession succession => new[] { succession.Outgoing.Crab.ServiceNumber, succession.Incoming.Crab.ServiceNumber },
@@ -174,6 +175,7 @@ public sealed class CrabDelivery(DiscordSocketClient client, CrabRecords records
             foreach (Notice notice in Honours(batch, voyage, user, live, icons.Get, members))
             {
                 var silent = notice.Users.Length == 0;
+
                 await channel.SendMessageAsync(
                     notice.Text,
                     allowedMentions: silent ? AllowedMentions.None : new AllowedMentions { UserIds = [.. notice.Users] },

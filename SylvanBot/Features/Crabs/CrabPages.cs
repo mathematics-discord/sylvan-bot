@@ -13,9 +13,11 @@ internal static class CrabPages
     public static string Inspect(CrabRecords.Service service, Func<string, string> icon, CrabBoardMembers members)
     {
         Crab crab = service.Crab;
+
         var rank = service.Officer.TryGet(out RankedCrab? member)
             ? $"{icon(member.Rank.PortraitKey)} {Identity(member)} · position {member.Position} · {member.Rank.Cp} CP"
             : $"**Naval Reserve** · {Officer(crab.ServiceNumber, crab)}";
+
         var high = crab.CareerHigh < 0 ? "No appointment yet" : $"**{CrabRank.ForGrade(crab.CareerHigh).Title}**";
         var attribution = crab.NamedBy.HasValue ? $"Named by {members.Namer(crab.NamedBy.Value)} {Time(crab.NamedAtUtc.Value)}" : "Unnamed";
         var sighting = crab.FirstSeenUtc.HasValue ? Time(crab.FirstSeenUtc.Value) : "Not yet sighted";
@@ -46,6 +48,7 @@ internal static class CrabPages
         members ??= new CrabBoardMembers(_ => null);
         var formation = FormationName(manifest.Formation, manifest.Grand);
         var header = $"{formation} · {manifest.Cp} CP\n{Time(manifest.DispatchedUtc)}";
+
         if (manifest.Distinction is { } distinction)
             header += $" · {manifest.Rows.Length} of {manifest.NavySize} active · Distinction **{Percent(distinction)}**";
 
@@ -74,10 +77,18 @@ internal static class CrabPages
     /// <param name="icon">Resolves application emoji, with an empty string for missing artwork.</param>
     /// <param name="members">Cached usernames for the current credits.</param>
     /// <returns>Private history text with complete durations.</returns>
-    public static string History(CrabRecords.History history, int page, DateTimeOffset now, Func<string, string> icon, CrabBoardMembers? members = null)
+    public static string History(
+        CrabRecords.History history,
+        int page,
+        DateTimeOffset now,
+        Func<string, string> icon,
+        CrabBoardMembers? members = null)
     {
         members ??= new CrabBoardMembers(_ => null);
-        var header = "Supreme command · current names shown for past holders" + PageLabel(page, history.LatestAppointment, CrabRecords.History.PageSize);
+
+        var header = "Supreme command · current names shown for past holders"
+            + PageLabel(page, history.LatestAppointment, CrabRecords.History.PageSize);
+
         CrabRank rank = CrabRank.ForGrade(10);
 
         (string, string)[] lines = history.Rows

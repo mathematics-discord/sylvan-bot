@@ -30,7 +30,8 @@ public sealed class GazetteModule(CrabGame game, IHostApplicationLifetime lifeti
 
         try
         {
-            var validClick = click.User is SocketGuildUser member && member.Guild.Id == Context.Guild.Id
+            var validClick = click.User is SocketGuildUser member
+                && member.Guild.Id == Context.Guild.Id
                 && click.Message.Author.Id == Context.Client.CurrentUser.Id;
 
             if (validClick && await game.SubscribeAsync(Context.Guild.Id, click.User.Id, subscribe, lifetime.ApplicationStopping))

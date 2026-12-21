@@ -13,13 +13,53 @@ public sealed partial class CrabPublisher
 
     // Only a positive grant can add evidence directly. A removal always needs authoritative verification.
     private readonly ConcurrentDictionary<ulong, ulong> _roles = new ConcurrentDictionary<ulong, ulong>();
+
     private readonly ConcurrentDictionary<ulong, bool> _checkHolders = new ConcurrentDictionary<ulong, bool>();
+
     // Null means join or leave, zero means possible grant, and a role ID means removal of that generation.
     private readonly ConcurrentDictionary<(ulong Guild, ulong User), ulong?> _memberChanges =
         new ConcurrentDictionary<(ulong Guild, ulong User), ulong?>();
+
     private readonly ConcurrentDictionary<ulong, HashSet<ulong>> _subscribers = new ConcurrentDictionary<ulong, HashSet<ulong>>();
     private readonly Dictionary<ulong, DateTimeOffset> _circulationRetries = [];
     private readonly Dictionary<ulong, ulong> _lastRestored = [];
+
+    internal static DotNext.Optional<ulong> TemporaryRole(IEnumerable<(ulong Id, string Name)> candidates, string temporary) =>
+        candidates
+            .Where(role => string.Equals(role.Name, temporary, StringComparison.Ordinal))
+            .Select(role => new DotNext.Optional<ulong>(role.Id))
+            .SingleOrDefault();
+
+    internal static void CheckRole(SocketGuild guild, IRole role)
+    {
+        if (role.Guild.Id != guild.Id || role.Id == guild.Id || role.IsManaged || role.Permissions.RawValue != 0)
+            throw new UnauthorizedAccessException("The Gazette role carries additional authority.");
+
+        if (!string.Equals(role.Name, GazetteRole, StringComparison.Ordinal) && !role.Name.StartsWith("crab-gazette-", StringComparison.Ordinal))
+            throw new UnauthorizedAccessException("Unexpected Gazette role name.");
+
+        // Threads inherit overwrites from their parent channel. Discord.NET throws if asked for their own.
+        var hasOverwrite = guild.Channels
+            .Where(channel => channel is not SocketThreadChannel)
+            .SelectMany(channel => channel.PermissionOverwrites)
+            .Any(entry => entry.TargetType == PermissionTarget.Role && entry.TargetId == role.Id);
+
+        if (hasOverwrite)
+            throw new UnauthorizedAccessException("The Gazette role has a channel overwrite.");
+    }
+
+    private static bool HasRole(IGuildUser? member, ulong role) => member is not null && member.RoleIds.Contains(role);
+
+    private static async Task ApplyAsync(SocketGuild guild, RestGuildUser member, ulong role, bool subscribe, RequestOptions options)
+    {
+        if (subscribe)
+        {
+            CheckRole(guild, guild.GetRole(role) ?? throw new InvalidOperationException("Role not yet cached."));
+            await member.AddRoleAsync(role, options);
+        }
+        else
+            await member.RemoveRoleAsync(role, options);
+    }
 
     private Task RoleDeletedAsync(SocketRole role)
     {
@@ -50,7 +90,8 @@ public sealed partial class CrabPublisher
     {
         // Record the positive delta before a subsequent departure or deletion can erase it from the cache.
         // Revision zero may insert a manual grant, but cannot replace a button choice or a newer binding.
-        GazetteSubscriber grant = new GazetteSubscriber(guild, user, true, 0, null, false);
+        GazetteSubscriber grant = new GazetteSubscriber(guild, user, Subscribed: true, Revision: 0, AppliedRoleId: null, Absent: false);
+
         try
         {
             await game.ObserveSubscriberAsync(role, grant, present: true, holdsRole: true, externalRemoval: false, _stopping);
@@ -137,12 +178,14 @@ public sealed partial class CrabPublisher
         CheckRole(guild, role);
 
         if (!string.Equals(role.Name, GazetteRole, StringComparison.Ordinal) || role.IsHoisted || role.IsMentionable)
-            await role.ModifyAsync(properties =>
-            {
-                properties.Name = GazetteRole;
-                properties.Hoist = false;
-                properties.Mentionable = false;
-            }, options);
+            await role.ModifyAsync(
+                properties =>
+                {
+                    properties.Name = GazetteRole;
+                    properties.Hoist = false;
+                    properties.Mentionable = false;
+                },
+                options);
 
         return role.Id;
     }
@@ -165,6 +208,7 @@ public sealed partial class CrabPublisher
             await game.SaveGazetteRoleAsync(settings, Guid.NewGuid(), roleId: null, ct);
 
         var temporary = $"crab-gazette-{settings.GazetteRoleCreation:N}";
+
         IEnumerable<(ulong Id, string Name)> candidates = guild.Roles
             .Select(role => (role.Id, role.Name));
 
@@ -172,36 +216,17 @@ public sealed partial class CrabPublisher
             return guild.GetRole(id);
 
         return await guild.CreateRoleAsync(
-            temporary, GuildPermissions.None, isHoisted: false, isMentionable: false, options: options);
-    }
-
-    internal static DotNext.Optional<ulong> TemporaryRole(IEnumerable<(ulong Id, string Name)> candidates, string temporary) =>
-        candidates
-            .Where(role => string.Equals(role.Name, temporary, StringComparison.Ordinal))
-            .Select(role => new DotNext.Optional<ulong>(role.Id))
-            .SingleOrDefault();
-
-    internal static void CheckRole(SocketGuild guild, IRole role)
-    {
-        if (role.Guild.Id != guild.Id || role.Id == guild.Id || role.IsManaged || role.Permissions.RawValue != 0)
-            throw new UnauthorizedAccessException("The Gazette role carries additional authority.");
-
-        if (!string.Equals(role.Name, GazetteRole, StringComparison.Ordinal) && !role.Name.StartsWith("crab-gazette-", StringComparison.Ordinal))
-            throw new UnauthorizedAccessException("Unexpected Gazette role name.");
-
-        // Threads inherit overwrites from their parent channel. Discord.NET throws if asked for their own.
-        var hasOverwrite = guild.Channels
-            .Where(channel => channel is not SocketThreadChannel)
-            .SelectMany(channel => channel.PermissionOverwrites)
-            .Any(entry => entry.TargetType == PermissionTarget.Role && entry.TargetId == role.Id);
-
-        if (hasOverwrite)
-            throw new UnauthorizedAccessException("The Gazette role has a channel overwrite.");
+            temporary,
+            GuildPermissions.None,
+            isHoisted: false,
+            isMentionable: false,
+            options: options);
     }
 
     private async Task<bool> RestoreAsync(SocketGuild guild, ulong role, RequestOptions options, ILogger log, CancellationToken ct)
     {
         GazetteSubscriber[] rows = await records.SubscribersAsync(guild.Id, ct);
+
         Dictionary<ulong, GazetteSubscriber> known = rows
             .ToDictionary(row => row.UserId);
 
@@ -212,6 +237,7 @@ public sealed partial class CrabPublisher
 
         // Continue past failures in other batches. Successfully applied grants need no cursor on restart.
         var cursor = _lastRestored.GetValueOrDefault(guild.Id);
+
         IEnumerable<GazetteSubscriber> batch = changes.Values
             .OrderBy(row => row.UserId <= cursor)
             .ThenBy(row => row.UserId)
@@ -236,7 +262,7 @@ public sealed partial class CrabPublisher
             game.Refresh(guild.Id);
 
         if (failures > 0)
-            log.Warning("Gazette role {RoleId} restore pending for {Count} members", role, failures + Math.Max(changes.Count - BatchSize, 0));
+            log.Warning("Gazette role {RoleId} restore pending for {Count} members", role, failures + Math.Max(changes.Count - BatchSize, val2: 0));
 
         return failures == 0 && changes.Count <= BatchSize;
     }
@@ -254,8 +280,9 @@ public sealed partial class CrabPublisher
 
             GazetteSubscriber? choice = known.GetValueOrDefault(key.User);
 
-            if (choice is not null || change == 0 && HasRole(guild.GetUser(key.User), role))
-                changes[key.User] = choice ?? new GazetteSubscriber(guild.Id, key.User, true, 0, null, false);
+            if (choice is not null || (change == 0 && HasRole(guild.GetUser(key.User), role)))
+                changes[key.User] =
+                    choice ?? new GazetteSubscriber(guild.Id, key.User, Subscribed: true, Revision: 0, AppliedRoleId: null, Absent: false);
             else
                 _memberChanges.TryRemove(new KeyValuePair<(ulong, ulong), ulong?>(key, change));
         }
@@ -275,15 +302,13 @@ public sealed partial class CrabPublisher
 
             if (known.TryGetValue(member.Id, out GazetteSubscriber? row))
             {
-                if (row.Absent || row.Subscribed && !holds)
-                    _memberChanges.TryAdd((guild.Id, member.Id), 0);
+                if (row.Absent || (row.Subscribed && !holds))
+                    _memberChanges.TryAdd((guild.Id, member.Id), value: 0);
             }
             else if (holds)
-                _memberChanges.TryAdd((guild.Id, member.Id), 0);
+                _memberChanges.TryAdd((guild.Id, member.Id), value: 0);
         }
     }
-
-    private static bool HasRole(IGuildUser? member, ulong role) => member is not null && member.RoleIds.Contains(role);
 
     private async Task ReconcileMemberAsync(
         SocketGuild guild,
@@ -332,16 +357,5 @@ public sealed partial class CrabPublisher
         {
             return null;
         }
-    }
-
-    private static async Task ApplyAsync(SocketGuild guild, RestGuildUser member, ulong role, bool subscribe, RequestOptions options)
-    {
-        if (subscribe)
-        {
-            CheckRole(guild, guild.GetRole(role) ?? throw new InvalidOperationException("Role not yet cached."));
-            await member.AddRoleAsync(role, options);
-        }
-        else
-            await member.RemoveRoleAsync(role, options);
     }
 }

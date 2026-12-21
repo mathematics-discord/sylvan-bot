@@ -64,6 +64,7 @@ internal sealed record GazetteText(string Text, string? Supplement)
     internal static string Masthead(GazetteIssue issue, bool legacy = false)
     {
         var published = issue.Published.ToString("dddd, d MMMM yyyy", CultureInfo.InvariantCulture);
+
         if (issue.StartUtc is { } start && issue.EndUtc is { } end)
             return $"**Nº {issue.Number:D4} · {issue.Edition}** · {published}\n**Price Threepence and a Ha'penny**\n"
                 + $"-# Proceedings in UTC · [{Instant(start)}, {Instant(end)})";
@@ -108,7 +109,7 @@ internal sealed record GazetteText(string Text, string? Supplement)
 
         foreach (GazetteDay.Grade grade in day.Grades)
         {
-            string[] names = grade.Officers
+            var names = grade.Officers
                 .Select(officer => Identity(officer, live, members))
                 .ToArray();
 
@@ -126,7 +127,9 @@ internal sealed record GazetteText(string Text, string? Supplement)
             .Select(change =>
             {
                 var verb = change.Restoration ? "returned to office, succeeding" : "succeeded";
-                return $"{change.Start.UtcDateTime:HH:mm} — {Identity(change.Incoming, live, members)} {verb} {Identity(change.Outgoing, live, members)}.";
+
+                return $"{change.Start.UtcDateTime:HH:mm} — {Identity(change.Incoming, live, members)} {verb} {
+                    Identity(change.Outgoing, live, members)}.";
             });
 
         var remark = day.Version == 1 ? GazetteCopy.LegacySuccession(issue, count) : day.EditorialFor(issue.Published);

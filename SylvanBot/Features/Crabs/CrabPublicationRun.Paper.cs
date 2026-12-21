@@ -10,12 +10,14 @@ internal sealed partial class CrabPublicationRun
     private async Task VerifyEarlierPartsAsync(ITextChannel channel)
     {
         var last = _state.InPrint.Length - 1;
+
         foreach (Post post in _state.InPrint)
         {
             if (post.Identity.Part == last)
                 continue;
 
             IUserMessage? message = await ReadAsync(channel, post.Id, post.Identity);
+
             if (message is null || !Matches(message, post.Identity.Proof, post.Identity.Issue))
                 throw new InvalidDataException("An earlier part of the new Gazette changed or disappeared during printing.");
         }
@@ -49,9 +51,10 @@ internal sealed partial class CrabPublicationRun
 
     private async Task<GazettePress> PressAsync(GazettePaper paper)
     {
-        int[] numbers = paper.Proceedings.ServiceNumbers()
+        var numbers = paper.Proceedings.ServiceNumbers()
             .Distinct()
             .ToArray();
+
         IReadOnlyDictionary<int, Crab> live = await records.OfficersAsync(Guild, numbers, ct);
         return new GazettePress(paper, live, CrabBoardMembers.FromSocket(client, Guild), _icon);
     }
@@ -66,8 +69,9 @@ internal sealed partial class CrabPublicationRun
 
         if (announce || existing?.Identity.Announce == true)
         {
-            CrabPresentation.Notice notice = press.Render(paper.Pages, part, true, settings.GazetteRoleId);
+            CrabPresentation.Notice notice = press.Render(paper.Pages, part, announce: true, settings.GazetteRoleId);
             CrabBoardMessage impression = new CrabBoardMessage(notice.Text, paper.Issue, supplement, part, last, notice.Users);
+
             if (announce)
                 return impression;
 
@@ -75,7 +79,7 @@ internal sealed partial class CrabPublicationRun
             original = impression.Proof;
         }
 
-        CrabPresentation.Notice silent = press.Render(paper.Pages, part, false, null);
+        CrabPresentation.Notice silent = press.Render(paper.Pages, part, announce: false, role: null);
         return new CrabBoardMessage(silent.Text, paper.Issue, supplement, part, last) { Original = original };
     }
 
@@ -86,9 +90,11 @@ internal sealed partial class CrabPublicationRun
 
         ITextChannel channel = await ChannelAsync(attempt.Channel);
         IUserMessage? copy = await ReadAsync(channel, id, attempt);
+
         var reason = copy is not null && Matches(copy, attempt.Proof, attempt.Issue)
             ? $"verified daily copy {id} conflicts with founding Nº 0001"
             : $"uncertain daily copy {id} requires reconciliation before founding Nº 0001";
+
         return Pending(attempt, reason);
     }
 
@@ -98,7 +104,8 @@ internal sealed partial class CrabPublicationRun
         ITextChannel channel = await ChannelAsync(_destination);
         CrabBoards boards = await records.BoardsAsync(Guild, ct);
         CrabBoardText text = new CrabBoardText(boards, client, Guild);
-        string[] navy = text.NavyPages(_icon);
+        var navy = text.NavyPages(_icon);
+
         foreach (Post post in _state.Active)
         {
             if (post.Identity.Channel != _destination)
@@ -120,6 +127,7 @@ internal sealed partial class CrabPublicationRun
 
         if (_state.Printed is { } printed)
             await RefreshPaperAsync(channel, printed, _state.Active);
+
         if (_state.Prepared is { } prepared && _state.InPrint.Length > 0)
             await RefreshPaperAsync(channel, prepared, _state.InPrint);
     }
@@ -127,12 +135,14 @@ internal sealed partial class CrabPublicationRun
     private async Task RefreshPaperAsync(ITextChannel channel, GazettePaper paper, Post[] posts)
     {
         GazettePress press = await PressAsync(paper);
+
         foreach (Post post in posts)
         {
             if (post.Identity.Channel != channel.Id || post.Identity.Issue != paper.Issue)
                 continue;
 
             CrabBoardMessage desired = Compose(paper, press, post.Identity.Part);
+
             if (post.Identity.Proof != desired.Proof && post.Identity.Proof != desired.Original)
                 await UpdateIfPresentAsync(channel, post, desired);
         }
@@ -141,10 +151,12 @@ internal sealed partial class CrabPublicationRun
     private async Task<CrabBoardMessage> LegacyCopyAsync(GazetteIssue issue)
     {
         GazetteDay[] days = await records.ProceedingsAsync(Guild, issue, ct);
-        int[] numbers = days
+
+        var numbers = days
             .SelectMany(day => day.ServiceNumbers())
             .Distinct()
             .ToArray();
+
         IReadOnlyDictionary<int, Crab> live = await records.OfficersAsync(Guild, numbers, ct);
         CrabBoardMembers members = CrabBoardMembers.FromSocket(client, Guild);
         GazetteText paper = GazetteText.Render(issue, days, live, _icon, settings.GazetteRoleId, members);
