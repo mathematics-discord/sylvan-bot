@@ -2,6 +2,10 @@
 
 Release notes are curated by hand with [Changie](https://changie.dev/).
 
+# v1.8.2 - 2026-12-21
+## General
+### Fixed
+- You can now subscribe or unsubscribe using the buttons on any issue of the Admiralty Gazette, including the first issue.
 # v1.8.1 - 2026-12-21
 ## General
 ### Fixed
