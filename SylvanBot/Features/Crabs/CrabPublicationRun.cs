@@ -153,7 +153,7 @@ internal sealed partial class CrabPublicationRun(
 
         Proof proof = desired.Proof;
 
-        if (!Matches(message, proof, desired.Issue) || !post.VerifiesFile(proof, message.Attachments.FirstOrDefault()?.Id))
+        if (!Matches(message, proof, desired.Issue) || !post.VerifiesFile(proof, SupplementId(message)))
             await EditAsync(message, post, desired, proof);
         else if (post.Identity.Proof != proof)
             await SaveAsync(_state.Updated(post, proof, attachment: null));
@@ -165,20 +165,20 @@ internal sealed partial class CrabPublicationRun(
         desired.Original is { } original
         && post.Identity.Proof == original
         && Matches(message, original, desired.Issue)
-        && post.VerifiesFile(original, message.Attachments.FirstOrDefault()?.Id);
+        && post.VerifiesFile(original, SupplementId(message));
 
     private async Task EditAsync(IUserMessage message, Post post, CrabBoardMessage desired, Proof proof)
     {
         CheckUpload(proof, "edit");
         using ActivityLog log = BeginLog("edit", post.Identity);
-        var priorAttachment = message.Attachments.FirstOrDefault()?.Id;
+        var priorAttachment = SupplementId(message);
         await desired.EditAsync(message, post.Identity.Component, _request);
         IUserMessage? edited = await ReadAsync((ITextChannel)message.Channel, post.Id, post.Identity);
 
         if (edited is null || !Matches(edited, proof, desired.Issue))
             throw new InvalidDataException("Could not verify edited board.");
 
-        var attachment = edited.Attachments.FirstOrDefault()?.Id;
+        var attachment = SupplementId(edited);
 
         if (attachment.HasValue && (attachment == priorAttachment || attachment == post.Attachment))
             throw new InvalidDataException("The supplement was not replaced.");
@@ -375,8 +375,11 @@ internal sealed partial class CrabPublicationRun(
     private async Task ConfirmAsync(IMessage message, Attempt attempt)
     {
         var complete = Matches(message, attempt.Proof, attempt.Issue);
-        var attachment = message.Attachments.FirstOrDefault()?.Id;
-        await SaveAsync(new Receipt(message.Id, attachment, complete));
+        // Keep the reservation for reconciliation. Retiring an unverified page would delete and resend it on every refresh.
+        if (!complete && attempt.Slot == Slot.Gazette)
+            throw Pending(attempt, "could not verify the published page");
+
+        await SaveAsync(new Receipt(message.Id, SupplementId(message), complete));
 
         if (!complete)
             throw new InvalidDataException("Incomplete publication.");

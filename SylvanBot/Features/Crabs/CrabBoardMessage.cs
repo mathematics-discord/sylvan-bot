@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using SylvanBot.Application.Features.Crabs;
@@ -146,7 +147,7 @@ internal sealed class CrabBoardMessage(
 
                 if (stream is not null)
                     properties.Attachments = new[] { new FileAttachment(stream, GazetteText.FileName(issue!)) };
-                else if (message.Attachments.Count != 0)
+                else if (message.Attachments.Count != 0 || message.Components.Any(component => component is FileComponent))
                     properties.Attachments = Array.Empty<FileAttachment>();
             },
             options);
@@ -154,17 +155,36 @@ internal sealed class CrabBoardMessage(
 
     private static string Hash(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
 
+    // Components V2 can expose the file only in the component. The signed URL changes, but the attachment ID does not.
+    internal static ulong? SupplementId(IMessage message)
+    {
+        if (message.Components.ElementAtOrDefault(1) is not FileComponent file)
+            return null;
+
+        if (!Uri.TryCreate(file.File.Url, UriKind.Absolute, out Uri? uri)
+            || !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.Ordinal)
+            || !string.Equals(uri.Host, "cdn.discordapp.com", StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        if (uri.AbsolutePath.Split('/') is not ["", "attachments", var channel, var id, var name]
+            || !string.Equals(channel, message.Channel.Id.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)
+            || !string.Equals(name, file.Name, StringComparison.Ordinal)
+            || !ulong.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out var attachment) || attachment == 0)
+            return null;
+
+        return attachment;
+    }
+
     private static bool HasSupplement(IMessage message, string name, int bytes)
     {
-        if (message.Attachments.Count != 1 || message.Components.ElementAt(1) is not FileComponent file)
+        if (message.Components.ElementAt(1) is not FileComponent file || file.Size != (ulong)bytes
+            || !string.Equals(file.Name, name, StringComparison.Ordinal) || SupplementId(message) is not { } id)
             return false;
 
-        IAttachment attachment = message.Attachments.Single();
+        if (message.Attachments.Count != 1)
+            return message.Attachments.Count == 0;
 
-        return attachment.Id != 0
-            && attachment.Size == bytes
-            && string.Equals(attachment.Filename, name, StringComparison.Ordinal)
-            && string.Equals(file.Name, name, StringComparison.Ordinal)
-            && file.Size == (ulong)bytes;
+        IAttachment attachment = message.Attachments.Single();
+        return attachment.Id == id && attachment.Size == bytes && string.Equals(attachment.Filename, name, StringComparison.Ordinal);
     }
 }
