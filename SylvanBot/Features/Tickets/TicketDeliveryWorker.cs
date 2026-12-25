@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using SylvanBot.Application.Infrastructure.Data;
 using SylvanBot.Gateway;
 
@@ -156,38 +156,41 @@ public sealed class TicketDeliveryWorker(
 
         while (true)
         {
-            await using BotDbContext db = await contextFactory.CreateDbContextAsync(token);
+            List<(ulong GuildId, long Id)> batch;
 
-            long start = after;
+            await using (BotDbContext db = await contextFactory.CreateDbContextAsync(token))
+            {
+                IQueryable<(ulong GuildId, long Id)> pending =
+                    from ticket in db.Tickets
+                    where ticket.Id > after
+                    let publicationAllowed = db.TicketConfigurations.Any(config =>
+                        config.GuildId == ticket.GuildId
+                        && (ticket.Hidden || (config.Enabled && config.DestinationChannelId != null)))
+                    let needsPublication =
+                        !ticket.Hidden
+                        && !ticket.SendUncertain
+                        && !ticket.Publications.Any(reference => reference.Current && !reference.Removed)
+                    let needsSynchronisation = ticket.Publications.Any(reference =>
+                        !reference.Removed
+                        && (reference.ApprovalReactionCleanupPending
+                            || ticket.Hidden
+                            || !reference.Current
+                            || reference.Revision != ticket.Version))
+                    where publicationAllowed && (needsPublication || needsSynchronisation)
+                    orderby ticket.Id
+                    select new ValueTuple<ulong, long>(ticket.GuildId, ticket.Id);
 
-            var pending =
-                from ticket in db.Tickets.AsNoTracking()
-                where ticket.Id > start
-                let publicationAllowed = db.TicketConfigurations.Any(config =>
-                    config.GuildId == ticket.GuildId
-                    && (ticket.Hidden || (config.Enabled && config.DestinationChannelId != null)))
-                let needsPublication =
-                    !ticket.Hidden
-                    && !ticket.SendUncertain
-                    && !ticket.Publications.Any(reference => reference.Current && !reference.Removed)
-                let needsSynchronisation = ticket.Publications.Any(reference =>
-                    !reference.Removed
-                    && (reference.ApprovalReactionCleanupPending
-                        || ticket.Hidden
-                        || !reference.Current
-                        || reference.Revision != ticket.Version))
-                where publicationAllowed && (needsPublication || needsSynchronisation)
-                orderby ticket.Id
-                select new { ticket.GuildId, ticket.Id };
-
-            var batch = await pending.Take(100).ToListAsync(token);
+                batch = await pending
+                    .Take(100)
+                    .ToListAsync(token);
+            }
 
             if (batch.Count == 0)
                 break;
 
-            foreach (var ticket in batch)
-                if (await publisher.SynchronizeAsync(ticket.GuildId, ticket.Id, token))
-                    reviewSummary.MarkDirty(ticket.GuildId);
+            foreach ((ulong guildId, long id) in batch)
+                if (await publisher.SynchronizeAsync(guildId, id, token))
+                    reviewSummary.MarkDirty(guildId);
 
             after = batch[^1].Id;
         }

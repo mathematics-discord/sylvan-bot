@@ -62,17 +62,16 @@ leaves the saved record hidden.
 
 ## In a ModMail conversation
 
-When a member opens a [ModMail conversation](../../../features/sylvanmail/),
-Sylvan can post their ten most recent tickets in the new staff post. Everyone
-reading that post sees the same list. A hidden ticket appears by number only.
+When tickets are enabled, the member's [ModMail post](../../../features/sylvanmail/)
+can show up to ten recent tickets when the conversation opens. Everyone
+who can read the post sees the same list, including the numbers of hidden
+tickets. If a link is missing or broken, use `/ticket show id:1234` with
+the ticket number.
 
-When Sylvan posts a ticket message in the tickets channel, it forwards that
-message to the member's existing ModMail post, even if the ticket details are
-incomplete. An unlocked archived post reopens for the forward. Staff see a
-snapshot of the message. Later edits and hiding the ticket leave that copy in
-the ModMail post.
-
-Use **Apps → List Tickets** on the member for a fresh private lookup.
+When Sylvan posts a new or replacement ticket message, it also tries to
+forward a copy to the member's existing ModMail post. **Editing or hiding
+a ticket leaves earlier copies in ModMail unchanged.** For a current private
+list, choose **Apps → List Tickets** on the member.
 
 ## If you can’t find the record
 

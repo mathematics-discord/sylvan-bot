@@ -1,4 +1,4 @@
-﻿using System.Diagnostics.CodeAnalysis;
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.EntityFrameworkCore;
 using StackExchange.Redis;
 using SylvanBot.Application.Features.Crabs;
@@ -84,7 +84,7 @@ public static class DependencyInjection
             services.AddHostedService<DiscordBotHostedService>();
 
             if (enableMail)
-                services.AddHostedService<SylvanMailHostedService>();
+                services.AddHostedService(sp => sp.GetRequiredService<MailClient>());
         }
 
         private void AddFeatures(IConfiguration configuration, bool enableMail)
@@ -130,7 +130,7 @@ public static class DependencyInjection
                     .Validate(options => options.BotId != 0, "ModMail bot ID is required.")
                     .ValidateOnStart();
 
-            services.AddSingleton<SylvanMailClient>();
+            services.AddSingleton<MailClient>();
 
             services.AddSingleton<TicketBoundary>();
             services.AddScoped<TicketExpiry>();
@@ -148,23 +148,19 @@ public static class DependencyInjection
             services.AddHostedService(sp => sp.GetRequiredService<TicketWorker>());
             services.AddSingleton<IDiscordGatewayHandler, TicketReactionGatewayHandler>();
 
-            services.AddSingleton<ISylvanMailDiscord, SylvanMailDiscord>();
-            services.AddSingleton<ISylvanMailForum, SylvanMailForum>();
-            services.AddSingleton<SylvanMailLocks>();
-            services.AddSingleton<SylvanMailConfiguration>();
-            services.AddSingleton<SylvanMailConversations>();
-            services.AddSingleton<SylvanMailWorkflow>();
-            services.AddSingleton<SylvanMailLifecycle>();
-            services.AddSingleton<SylvanMailSilences>();
+            services.AddSingleton<MailConfiguration>();
+            services.AddSingleton<MailCases>();
+            services.AddSingleton<MailSilences>();
+            services.AddSingleton<MailForum>();
+            services.AddSingleton<MailDelivery>();
+            services.AddSingleton<MemberMail>();
+            services.AddSingleton<StaffReplies>();
+            services.AddSingleton<MailRuntime>();
 
             if (enableMail)
             {
-                services.AddSingleton<SylvanMailMaintenance>();
-                services.AddSingleton<IDiscordGatewayHandler>(sp => sp.GetRequiredService<SylvanMailMaintenance>());
-                services.AddHostedService(sp => sp.GetRequiredService<SylvanMailMaintenance>());
-                services.AddSingleton<SylvanMailGatewayHandler>();
-                services.AddSingleton<IDiscordGatewayHandler>(sp => sp.GetRequiredService<SylvanMailGatewayHandler>());
-                services.AddHostedService(sp => sp.GetRequiredService<SylvanMailGatewayHandler>());
+                services.AddSingleton<IDiscordGatewayHandler>(sp => sp.GetRequiredService<MailRuntime>());
+                services.AddHostedService(sp => sp.GetRequiredService<MailRuntime>());
             }
 
             services.AddWorkingHours();

@@ -5,135 +5,100 @@ description: Contact staff privately, or reply to members from the staff mail fo
 
 import RoleMention from '../../../components/RoleMention.astro';
 
-## For users: contact staff
+## Contact staff
 
-Send a direct message to the **ModMail** bot. You can open its profile from
-the server's member list or staff-contact link, then choose **Message**.
-Write what you need help with; you can include screenshots or other attachments.
-There are no commands to learn.
+Open the **ModMail** bot's profile in the server and choose **Message**.
+Send your question or report there. You can include screenshots and other
+files. Moderators read your messages in a private staff post and reply in
+the same DM conversation.
 
-Your message goes to a private staff conversation, where moderators can
-read it and reply. Their replies arrive in your DMs with ModMail, so you
-can carry on the conversation there. Send your messages to ModMail rather
-than the main Sylvan bot.
+**Delivered to the Moderation Team** means your whole message reached the
+staff post. A moderator may still need to read it. Editing or deleting your
+DM leaves the staff copy unchanged, so send a new message to correct anything.
 
-After your whole message reaches the staff conversation, ModMail sends
-**Delivered to the Moderation Team**. Staff may not have read it yet.
-Edits and deletions do not carry over. Send a new DM to correct something.
-If Discord won't let you message ModMail, contact a staff member directly.
+If Discord won't let you message ModMail, contact a moderator directly.
+If you've been temporarily silenced, check your DMs for the expiry time.
+You can still receive replies. Messages you send during a silence won't
+reach staff. You can send them again once the silence ends.
 
-If staff temporarily silence you, ModMail tells you when you can send
-messages again. You can still receive replies. Messages you send during
-the silence won't reach staff, even after it ends. ModMail will let you
-know when access is restored.
+### What you can send
 
-## For moderators: read and reply
+Each message can contain up to 16,000 characters and 10 files. The limits
+are 8 MiB per file and 24 MiB in total. ModMail splits
+long messages into parts. Use text and ordinary attachments for both DMs
+and staff replies. Stickers, polls, voice messages, forwarded messages, and
+interactive content won't go through.
 
-Incoming mail appears in the private staff mail forum, with a separate
-post for each person. The opening message identifies them by username and
-user ID. Messages and attachments appear in the post.
+## Reply as a moderator
 
-Sylvan pings the configured role when it creates a post or when a DM changes
-an existing post to **Unread**. Further DMs stay quiet while the post is
-**Unread**, even after several days. Once staff write in the post, the next
-DM pings the role again, even if it arrives straight away.
+Open the member's post in the private ModMail forum. Check the username and
+user ID at the top. You may also see their
+[recent tickets](../../staff/tickets/find-a-ticket/#in-a-modmail-conversation).
 
-The ping can arrive before the message. If delivery fails, the post stays
-**Unread**. Check the delivery notice to see what reached the post.
+If you can write in the post, you can reply and use the ModMail commands.
+**Ordinary discussion stays private.**
 
-When tickets are enabled, the new staff post can also include the member’s
-[recent ticket history](../../staff/tickets/find-a-ticket/#in-a-modmail-conversation).
+1. Write a new message mentioning **Sylvan**, or use **Reply** on one of
+Sylvan's messages with the reply ping enabled.
+2. Check your draft. You can edit the text and attachments before sending.
+Keep the mention or reply ping. Sylvan removes its own mention from the
+reply, and other mentions won't ping anyone.
+3. Wait for all three reactions, then click one on your own draft.
 
-Anyone with access to write in the post can reply and use the ModMail commands.
+| Reaction     | What happens                                                           |
+|--------------|------------------------------------------------------------------------|
+| 🕴️ Anonymous | The member sees **From staff:** followed by your reply.                |
+| 🧍 Signed    | The member sees **From &lt;username&gt;:** with your Discord username. |
+| ❌ Cancel    | The draft is cancelled. Nothing goes to the member.                    |
 
-### Manage a conversation
+Only the author can send or cancel a draft. Editing an ordinary staff
+message to mention Sylvan won't turn it into a draft.
 
-Every relayed DM marks the post 🔘 **Unread**. If it was resolved, the DM cancels
-the closure and reopens the same post. A new message from staff changes an
-unread post to ❌ **Unresolved**, including ordinary private discussion and
-new reply drafts.
+### Check whether a reply went through
 
-When you're done, run `/modmail resolve` in the post. Sylvan applies
-✅ **Resolved** and posts who resolved it and when it will close. You can still
-discuss the case during the grace period. Running the command again keeps the
-same closing time. At the deadline Sylvan locks and archives the post.
+After delivery, the single remaining reaction tells you how you sent the
+reply. 🕴️ means anonymous and 🧍 means signed. Later edits and deletions
+leave the member's copy unchanged.
 
-Run `/modmail unresolve` to cancel closure, unlock and reopen the post, and
-mark it ❌ **Unresolved**. Sylvan posts who changed it. Both commands keep
-the update in the staff post.
+If the receipt is missing or Sylvan reports partial or uncertain delivery,
+check what arrived before sending anything again. The member may already
+have received some or all of your reply.
 
-Sylvan keeps managed cases visible until their closing deadline passes.
-Posts already marked **Unresolved** by v1.4.7 keep their tag, but Sylvan
-leaves them alone until the member sends a new DM or staff run a ModMail
-command. Use `/modmail unresolve` to keep an existing case visible.
+A draft lasts 30 minutes from the original post, even if you edit it.
+Write a new message after cancellation, expiry, a bot restart, or a failed
+send. Old reactions can still be visible.
+
+## Manage a conversation
+
+Sylvan pings the configured role when it creates a post or when a member's
+DM changes the post to **Unread**. Further DMs stay quiet while the post
+is **Unread**. Any staff message, including a private comment or a draft,
+changes **Unread** to **Unresolved**.
+
+Run `/modmail resolve` in the post when you're done. Sylvan marks it
+**Resolved** and tells you when it will archive the post. Staff can keep
+talking. Running the command again keeps the same deadline.
+
+Use `/modmail unresolve` to reopen the post, cancel the deadline, and mark
+it **Unresolved**. A new DM from the member also reopens the conversation
+and marks it **Unread**.
 
 ### Temporarily stop incoming messages
 
-Anyone who can reply in the post can run `/modmail silence` there. Enter
-a duration such as `30m` or `1 day 8 hours`. You can also give a reason,
-which ModMail sends to the user.
+Run `/modmail silence` in the member's post. Give a duration such as `30m`
+or `1 day 8 hours`. **The member sees the reason** if you include one.
 
 ```text
 /modmail silence duration:2 hours reason:Please stop sending repeated messages.
 ```
 
-You can still send replies. Running the command again replaces the remaining
-time with the new duration, starting now. The silence stays in effect if
-the post is deleted or the forum changes.
+Staff can still send replies. Running the command again replaces the
+remaining time with the new duration, starting now.
 
-Run `/modmail unsilence` in the user's current post to restore access early.
-When access returns, ModMail tells the user and Sylvan announces it in the
-current post. If the post has closed, Sylvan reopens it and marks it
-**Unresolved**. If there's no current post, access still returns at expiry.
+The silence expires without a reminder or any change to the post. To lift
+it early, run `/modmail unsilence`. ModMail tells the member. If the post
+has closed or its deadline has passed, Sylvan reopens it as **Unresolved**.
+A future closing time stays in place.
 
-### Prepare a reply
-
-Write in the staff post and either **mention Sylvan in the message body** or
-use **Reply** on a message from Sylvan with the **reply ping enabled**.
-Both prepare the same draft. Neither chooses whether your name is shown.
-
-### Send an anonymous reply
-
-Click 🕴️ (`:levitate:`) on your own draft. The member sees **From staff:**
-followed by your reply.
-
-### Send a reply with your username
-
-Click 🧍 (`:person_standing:`) on your own draft. The member sees
-**From &lt;username&gt;:** followed by your reply.
-
-### Drafts and staff discussion
-
-Wait for Sylvan to add 🕴️ **Anonymous**, 🧍 **Signed**, and ❌ **Cancel**.
-Only the draft's author can use them. Click ❌ to cancel, even if you've
-removed the mention.
-
-You can edit a draft before sending. Sylvan checks the latest text and
-attachments when you choose a send reaction. If you remove Sylvan's mention,
-you can put it back before sending. If neither a mention nor a ping-enabled
-reply to Sylvan remains, Sylvan sends nothing and explains why in the staff
-post. Sylvan removes its own mention from delivered text.
-
-Drafts expire 30 minutes after posting. Edits leave that deadline unchanged.
-After cancellation, expiry, a bot restart, or any send attempt (even one
-that fails), write a new post. Old controls may still be visible.
-
-✅ means Discord accepted the whole reply. Editing or deleting it afterwards
-does not change the member's copy. Choosing another send reaction cannot
-send a second copy.
-
-Ordinary discussion stays in the staff post. Editing it to mention Sylvan
-cannot turn it into a draft. Other mentions in delivered replies do not
-notify anyone.
-
-### Technical details and delivery problems
-
-Messages support up to 16,000 characters and 10 attachments, with limits
-of 8 MiB per attachment and 24 MiB in total. Stickers, polls, voice messages
-and interactive content aren't supported. Long text is split into messages.
-
-If a reply reports a delivery problem, follow its explanation. For partial
-or uncertain delivery, check what arrived before sending again. Messages
-interrupted by a shutdown aren't automatically replayed. <RoleMention id="administrators" />
-can choose the forum, notification role, and closing delay with
-[/config sylvanmail](../../commands/sylvanmail/#administrator-configuration).
+<RoleMention id="administrators" /> can
+[set the forum, notification role, and closing delay](../../commands/sylvanmail/#administrator-configuration).

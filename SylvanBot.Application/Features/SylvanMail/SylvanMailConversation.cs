@@ -1,4 +1,4 @@
-﻿using static SylvanBot.Application.Features.SylvanMail.SylvanMailStatus;
+using static SylvanBot.Application.Features.SylvanMail.SylvanMailStatus;
 
 namespace SylvanBot.Application.Features.SylvanMail;
 
@@ -34,11 +34,13 @@ public sealed class SylvanMailConversation
 
     public bool StatusPending { get; set; }
 
-    public bool ReceiveMail()
+    public bool NeedsUpdate(bool needsReopen) => Status != Unread || Closed || ClosesAt.HasValue || needsReopen;
+
+    public bool ReceiveMail(bool needsReopen = false)
     {
         bool becameUnread = Status != Unread;
 
-        if (becameUnread || Closed || ClosesAt.HasValue)
+        if (NeedsUpdate(needsReopen))
             Reopen(Unread);
 
         return becameUnread;

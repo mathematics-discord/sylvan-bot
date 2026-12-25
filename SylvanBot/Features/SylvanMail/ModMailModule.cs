@@ -1,15 +1,17 @@
-﻿using SylvanBot.Application.Features.SylvanMail;
+using SylvanBot.Application.Features.SylvanMail;
 using SylvanBot.Interactions;
-using static SylvanBot.Application.Features.SylvanMail.PostUpdateOutcome;
+using static SylvanBot.Features.SylvanMail.PostUpdate;
 
 namespace SylvanBot.Features.SylvanMail;
 
 [Group("modmail", "Manage a ModMail conversation")]
 [CommandContextType(InteractionContextType.Guild)]
 public sealed class ModMailModule(
-    SylvanMailLifecycle lifecycle,
-    SylvanMailSilences silences,
-    SylvanMailLocks locks,
+    MailCases cases,
+    MailForum forum,
+    MailSilences silences,
+    MailDelivery delivery,
+    MailRuntime runtime,
     IHostApplicationLifetime lifetime) : SlashCommandBase
 {
     [SlashCommand("resolve", "Resolve this conversation and schedule it to close")]
@@ -22,27 +24,30 @@ public sealed class ModMailModule(
     public Task SilenceAsync(
         [Summary(description: "How long to silence the user, for example 30m or 1 day 8 hours")]
         string duration,
-        [Summary(description: "Reason to send to the user")] [MaxLength(SylvanMailSilences.ReasonLimit)]
+        [Summary(description: "Reason to send to the user")] [MaxLength(MailSilences.ReasonLimit)]
         string? reason = null) =>
         RunInPostAsync(async (threadId, moderatorId, ct) =>
         {
-            DotNext.Optional<string> explanation = reason is null ? default : new DotNext.Optional<string>(reason);
-            (ulong UserId, DateTimeOffset ExpiresAt, bool Notified) result = await silences.SilenceAsync(threadId, duration, explanation, ct);
-            string notice = SilenceNotice(moderatorId, result.UserId, result.ExpiresAt);
-            return WithDeliveryWarning(notice, result.Notified);
+            (SylvanMailSilence silence, _) = await silences.ChangeAsync(threadId, duration, ct);
+            string dm = MailSilences.SilenceMessage(silence.ExpiresAt, reason);
+            string notice = SilenceNotice(moderatorId, silence.UserId, silence.ExpiresAt);
+            return WithDeliveryWarning(notice, await delivery.NotifyAsync(silence.UserId, dm));
         });
 
     [SlashCommand("unsilence", "Restore this user's ability to send messages to ModMail")]
     public Task UnsilenceAsync() =>
         RunInPostAsync(async (threadId, moderatorId, ct) =>
         {
-            (ulong UserId, bool Notified, bool PostUpdated) result = await silences.UnsilenceAsync(threadId, ct);
-            string notice = RestorationNotice(moderatorId, result.UserId);
+            (SylvanMailSilence silence, DotNext.Optional<SylvanMailConversation> reopened) =
+                await silences.ChangeAsync(threadId, default, ct);
 
-            if (!result.PostUpdated)
+            ulong userId = silence.UserId;
+            string notice = RestorationNotice(moderatorId, userId);
+
+            if (reopened.TryGet(out SylvanMailConversation? post) && await forum.SyncAsync(post, ct) != Updated)
                 notice += " Sylvan could not confirm the post update.";
 
-            return WithDeliveryWarning(notice, result.Notified);
+            return WithDeliveryWarning(notice, await delivery.NotifyAsync(userId, MailSilences.RestoredMessage));
         });
 
     internal static string SilenceNotice(ulong moderatorId, ulong userId, DateTimeOffset expiry) =>
@@ -54,32 +59,29 @@ public sealed class ModMailModule(
     private static string WithDeliveryWarning(string notice, bool notified) =>
         notified ? notice : $"{notice} Sylvan could not confirm delivery of the DM to the user.";
 
-    private static string FormatReply(PostUpdateOutcome outcome, ulong moderatorId)
+    private static string FormatReply(PostUpdate outcome, DateTimeOffset? deadline, ulong moderatorId)
     {
-        DotNext.Optional<DateTimeOffset> deadline = outcome.Deadline;
-
-        string notice = deadline is { HasValue: true, Value: var closesAt }
+        string notice = deadline is { } closesAt
             ? $"Resolved by <@{moderatorId}>. This post closes <t:{closesAt.ToUnixTimeSeconds()}:R>."
             : $"Marked unresolved by <@{moderatorId}>.";
 
         return outcome switch
         {
-            AlreadyDue => $"This post was already scheduled to close <t:{deadline.Value.ToUnixTimeSeconds()}:R>.",
+            AlreadyDue => $"This post was already scheduled to close <t:{deadline!.Value.ToUnixTimeSeconds()}:R>.",
             Updated => notice,
             Missing => $"{notice} The status was saved, but the mapped post is missing.",
             Unconfirmed => $"{notice} The status was saved, but the post update could not be confirmed.",
-            TagPending => $"{notice} Sylvan could not apply the tag and will retry.",
+            TagPending => $"{notice} Sylvan will retry applying the tag. Ask an administrator to check the forum tag names.",
+            _ => throw new ArgumentOutOfRangeException(nameof(outcome)),
         };
     }
 
     private Task UpdateStatusAsync(bool resolve) =>
         RunInPostAsync(async (threadId, moderatorId, ct) =>
         {
-            PostUpdateOutcome outcome = resolve
-                ? await lifecycle.ResolveAsync(threadId, ct)
-                : await lifecycle.UnresolveAsync(threadId, ct);
-
-            return FormatReply(outcome, moderatorId);
+            (SylvanMailConversation post, bool due) = await cases.ResolveAsync(threadId, resolve, ct);
+            PostUpdate outcome = due ? AlreadyDue : await forum.SyncAsync(post, ct);
+            return FormatReply(outcome, post.ClosesAt, moderatorId);
         });
 
     private async Task RunInPostAsync(Func<ulong, ulong, CancellationToken, Task<string>> action)
@@ -91,7 +93,7 @@ public sealed class ModMailModule(
 
         await DeferAsync(ephemeral: false);
         CancellationToken ct = lifetime.ApplicationStopping;
-        using IDisposable mailbox = await locks.MailboxAsync(ct);
+        using MailboxLease mailbox = await runtime.EnterAsync(ct);
         string reply;
 
         try

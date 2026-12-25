@@ -30,7 +30,11 @@ public sealed class SylvanMailSilenceTests
     {
         SylvanMailSilence silence = CreateSilence();
         DateTimeOffset now = Start.AddMinutes(10);
-        silence.ExpiresAt = SylvanMailSilence.ParseExpiry($"{minutes}m", now);
+        SylvanMailSilence updated = MailSilences.Change(Post(), silence, $"{minutes}m", now).Silence;
+        updated.ShouldBeSameAs(silence);
+        updated.StartedAt.ShouldBe(Start);
+        updated.ExpiresAt.ShouldBe(now.AddMinutes(minutes));
+        updated.EndedAt.ShouldBeNull();
         SylvanMailSilence[] history = [silence];
 
         history.ShouldContain(SylvanMailSilence.Covering(1, 2, Start.AddMinutes(2)));
@@ -43,8 +47,10 @@ public sealed class SylvanMailSilenceTests
     {
         SylvanMailSilence silence = CreateSilence();
         DateTimeOffset restored = Start.AddMinutes(20);
-        silence.End(restored);
-        silence.End(Start.AddHours(1));
+        SylvanMailConversation post = Post();
+        post.Resolve(Start.AddHours(1));
+        MailSilences.Change(post, silence, default, restored).Reopened.HasValue.ShouldBeFalse();
+        post.ClosesAt.ShouldBe(Start.AddHours(1));
         SylvanMailSilence[] history = [silence];
 
         history.ShouldNotContain(SylvanMailSilence.Covering(1, 2, Start.AddTicks(-1)));
@@ -56,17 +62,46 @@ public sealed class SylvanMailSilenceTests
     }
 
     [Test]
-    public void LateMaintenance_LeavesExpiryExactAndRefusesQueuedMail()
+    public void PassiveExpiryLeavesTheRowOpenAndManualRemovalHasNoEffect()
     {
         SylvanMailSilence silence = CreateSilence();
+        SylvanMailConversation post = Post();
+        post.Resolve(silence.ExpiresAt);
+        post.Closed = true;
         SylvanMailSilence[] history = [silence];
-        history.ShouldNotContain(SylvanMailSilence.Covering(1, 2, silence.ExpiresAt));
-        silence.End(silence.ExpiresAt.AddMinutes(1));
 
-        silence.EndedAt.ShouldBe(silence.ExpiresAt);
         history.ShouldContain(SylvanMailSilence.Covering(1, 2, silence.ExpiresAt.AddTicks(-1)));
         history.ShouldNotContain(SylvanMailSilence.Covering(1, 2, silence.ExpiresAt));
-        silence.Refusal().ShouldBe("Your message has not been delivered. Please try again <t:3600:R>.");
+
+        Should.Throw<BotCommandException>(() => MailSilences.Change(post, silence, default, silence.ExpiresAt))
+            .Message.ShouldBe("<@2> can already send messages to ModMail.");
+
+        silence.EndedAt.ShouldBeNull();
+        post.Closed.ShouldBeTrue();
+        post.Status.ShouldBe(SylvanMailStatus.Resolved);
+    }
+
+    [Test]
+    public void ResilencingPreservesTheGapForDelayedMessages()
+    {
+        SylvanMailConversation post = Post();
+        DateTimeOffset noon = Start.AddHours(12);
+        SylvanMailSilence first = MailSilences.Change(post, default, "1h", noon.AddHours(-1)).Silence;
+        post.Resolve(noon);
+        post.Closed = true;
+
+        SylvanMailSilence next = MailSilences.Change(post, first, "30m", noon.AddMinutes(10)).Silence;
+        first.EndedAt.ShouldBe(noon);
+        next.StartedAt.ShouldBe(noon.AddMinutes(10));
+        next.ExpiresAt.ShouldBe(noon.AddMinutes(40));
+        post.Closed.ShouldBeTrue();
+
+        SylvanMailSilence[] history = [first, next];
+        history.ShouldContain(SylvanMailSilence.Covering(1, 2, noon.AddMinutes(-1)));
+        history.ShouldNotContain(SylvanMailSilence.Covering(1, 2, noon));
+        history.ShouldNotContain(SylvanMailSilence.Covering(1, 2, noon.AddMinutes(5)));
+        history.ShouldContain(SylvanMailSilence.Covering(1, 2, noon.AddMinutes(10)));
+        history.ShouldNotContain(SylvanMailSilence.Covering(1, 2, noon.AddMinutes(40)));
     }
 
     [Test]
@@ -77,16 +112,16 @@ public sealed class SylvanMailSilenceTests
         history.ShouldNotContain(SylvanMailSilence.Covering(1, 3, Start));
     }
 
-    [Test]
-    public void Restoration_ReopensClosedPostsAndPreservesFutureClosures()
+    [TestCase(true)]
+    [TestCase(false)]
+    public void ManualUnsilenceReopensClosedOrOverduePosts(bool closed)
     {
-        SylvanMailConversation post = new SylvanMailConversation();
-        post.Resolve(Start.AddHours(1));
-        post.ReopenIfClosed(Start).ShouldBeFalse();
-        post.ClosesAt.ShouldBe(Start.AddHours(1));
+        SylvanMailConversation post = Post();
+        post.Resolve(Start.AddMinutes(5));
+        post.Closed = closed;
+        post.StatusPending = false;
 
-        post.Closed = true;
-        post.ReopenIfClosed(Start.AddHours(2)).ShouldBeTrue();
+        MailSilences.Change(post, CreateSilence(), default, Start.AddMinutes(10)).Reopened.Value.ShouldBeSameAs(post);
         post.Closed.ShouldBeFalse();
         post.ClosesAt.ShouldBeNull();
         post.Status.ShouldBe(SylvanMailStatus.Unresolved);
@@ -98,11 +133,11 @@ public sealed class SylvanMailSilenceTests
     {
         const string notice = "You have been temporarily prevented from sending messages to ModMail. This will expire <t:3600:R>.";
         DateTimeOffset expiry = Start.AddHours(1);
-        SylvanMailSilences.SilenceMessage(expiry, default).ShouldBe(notice);
-        SylvanMailSilences.SilenceMessage(expiry, "  ").ShouldBe(notice);
-        SylvanMailSilences.SilenceMessage(expiry, "Repeated spam").ShouldBe(notice + "\n\nThe reason for this is as follows:\n\nRepeated spam");
+        MailSilences.SilenceMessage(expiry, default).ShouldBe(notice);
+        MailSilences.SilenceMessage(expiry, "  ").ShouldBe(notice);
+        MailSilences.SilenceMessage(expiry, "Repeated spam").ShouldBe(notice + "\n\nThe reason for this is as follows:\n\nRepeated spam");
 
-        SylvanMailSilences.SilenceMessage(DateTimeOffset.MaxValue, new string('x', SylvanMailSilences.ReasonLimit))
+        MailSilences.SilenceMessage(DateTimeOffset.MaxValue, new string('x', MailSilences.ReasonLimit))
             .Length.ShouldBeLessThanOrEqualTo(2000);
 
         ModMailModule.SilenceNotice(1, 2, expiry)
@@ -110,11 +145,12 @@ public sealed class SylvanMailSilenceTests
                 "<@1> has temporarily prevented <@2> from sending messages here. This expires <t:3600:R>. To revert this, use `/modmail unsilence` in this thread.");
 
         ModMailModule.RestorationNotice(1, 2).ShouldBe("<@1> has restored <@2>'s ModMail access.");
-        SylvanMailSilences.ExpiredMessage(2).ShouldBe("<@2>'s ModMail silence has expired. They can send messages again.");
 
-        SylvanMailSilences.RestoredMessage.ShouldBe(
+        MailSilences.RestoredMessage.ShouldBe(
             "Your ModMail access has been re-instated. Messages you send will now be delivered to the Moderation Team as usual.");
     }
+
+    private static SylvanMailConversation Post() => new SylvanMailConversation { GuildId = 1, UserId = 2 };
 
     private static SylvanMailSilence CreateSilence() => new SylvanMailSilence
     {

@@ -7,8 +7,7 @@ public sealed class SylvanMailDeliveryOutcomeTests
     [Test]
     public void FromFailure_UnconfirmedSendAfterAcceptedParts_RemainsUncertain()
     {
-        SylvanMailUnconfirmedException timeout = new SylvanMailUnconfirmedException(new TimeoutException());
-        SylvanMailDeliveryOutcome outcome = SylvanMailDeliveryOutcome.FromFailure(2, timeout);
+        SylvanMailDeliveryOutcome outcome = SylvanMailDeliveryOutcome.FromFailure(2, true, string.Empty);
 
         outcome.State.ShouldBe(SylvanMailDeliveryState.Uncertain);
         outcome.MemberDetail.ShouldContain("2 confirmed parts");
@@ -17,7 +16,7 @@ public sealed class SylvanMailDeliveryOutcomeTests
     [Test]
     public void FromFailure_DefiniteRefusalAfterAcceptedParts_IsPartial()
     {
-        SylvanMailDeliveryOutcome outcome = SylvanMailDeliveryOutcome.FromFailure(1, new BotCommandException("Discord refused this part."));
+        SylvanMailDeliveryOutcome outcome = SylvanMailDeliveryOutcome.FromFailure(1, false, "Discord refused this part.");
 
         outcome.State.ShouldBe(SylvanMailDeliveryState.Partial);
         outcome.MemberDetail.ShouldContain("Discord refused this part.");
@@ -26,7 +25,7 @@ public sealed class SylvanMailDeliveryOutcomeTests
     [Test]
     public void FromFailure_BeforeAnySend_IsUnpublished()
     {
-        SylvanMailDeliveryOutcome outcome = SylvanMailDeliveryOutcome.FromFailure(0, new TimeoutException());
+        SylvanMailDeliveryOutcome outcome = SylvanMailDeliveryOutcome.FromFailure(0, false, "No automatic resend.");
 
         outcome.State.ShouldBe(SylvanMailDeliveryState.Unpublished);
     }

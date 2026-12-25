@@ -5,50 +5,46 @@ description: Set the private mail forum, notification role, and closing delay.
 
 import RoleMention from '../../../components/RoleMention.astro';
 
-Run this command inside the server. The configuration reply is private.
-
-Read the [ModMail guide](../../features/sylvanmail/) for contacting staff and sending replies.
-
 ## Administrator configuration
 
-<RoleMention id="administrators" /> can select the private forum and notification role:
+<RoleMention id="administrators" /> can set up [ModMail](../../features/sylvanmail/)
+in the server. Only you see the configuration reply.
+
+### Set forum access
+
+1. Create a private forum. Explicitly deny **View Channel** to `@everyone`
+on the forum itself.
+2. Grant **View Channel** and **Send Messages in Threads** to the staff who
+should handle mail. Anyone who can write in a ModMail post can reply to
+the member and use the conversation commands.
+3. Create three tags named exactly **Unread**, **Unresolved**, and **Resolved**.
+Capitalisation matters. Emoji are optional.
+
+### Choose who gets notified
 
 ```text
 /config sylvanmail enable:<forum-channel> role:<ping-role>
 ```
 
-The forum and role are required the first time. After that, supply only the
-settings you want to change.
+Choose both the forum and the role the first time. Sylvan pings that role
+when a post opens for a new conversation or changes to **Unread**. Choosing
+a role here doesn't grant it access to the forum.
 
-Use `close-after` to choose how long a resolved post stays open. The choices are
-6, 12, 24, 36, 48, and 72 hours. The default is 24 hours. For example, run
-`/config sylvanmail close-after:12 hours` to change the delay on its own. Posts
-that are already scheduled to close keep their deadlines.
+To change one setting later, supply just that option. If you move ModMail,
+keep the old forum private. Its posts stay there, and Sylvan stops handling
+replies and scheduled closures in that forum.
 
-### Set forum access
+### Set the closing delay
 
-Explicitly deny **View Channel** to `@everyone` on the mail forum, then grant
-the staff roles or members who should read and answer mail the access they
-need. Selecting a notification role does not grant forum permissions.
+By default, Sylvan archives a post 24 hours after staff resolve it.
+Choose 6, 12, 24, 36, 48, or 72 hours with `close-after`.
 
-Sylvan sets up the 🔘 **Unread**, ❌ **Unresolved**, and ✅ **Resolved** tags
-automatically. New posts start with **Unread**, including in forums that require
-a tag. If setup fails, check that the forum has room for all three tags. Sylvan
-retries automatically.
+```text
+/config sylvanmail close-after:12 hours
+```
 
-The notification role can be any server role, including a managed role or
-`@everyone`.
+Posts already scheduled to close keep their deadlines.
 
-### Change the destination
-
-New mail uses the new forum immediately. A delivery or post update already
-in progress can finish in the old forum. Keep that forum private during the
-switch. Sylvan leaves old posts in place and stops processing new replies and
-scheduled closures there.
-
-Selecting a forum leaves unmanaged posts alone. A new DM, `/modmail resolve`,
-or `/modmail unresolve` starts managing the corresponding post.
-
-Only one server can configure ModMail for a bot database. There is no
-disable command. Without a configured destination, DM senders receive an
-unavailable notice.
+If Sylvan reports a missing tag, restore its exact name in the forum
+settings. If the forum requires a tag, a missing **Unread** tag prevents
+new conversations from opening.

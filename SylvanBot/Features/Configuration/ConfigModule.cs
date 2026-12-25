@@ -2,13 +2,16 @@ using SylvanBot.Application.Features.Crabs;
 using SylvanBot.Application.Features.SylvanMail;
 using SylvanBot.Features.Announcements;
 using SylvanBot.Features.RoleReactions;
+using SylvanBot.Features.SylvanMail;
 using SylvanBot.Features.Tickets;
 using SylvanBot.Interactions;
 
 namespace SylvanBot.Features.Configuration;
 
 /// <summary>Administrator commands for configuring the invoking guild.</summary>
-/// <param name="workflow">Configures private mail.</param>
+/// <param name="configuration">Configures private mail.</param>
+/// <param name="mailForum">Validates the private forum and status tags.</param>
+/// <param name="mailRuntime">Serialises mailbox operations.</param>
 /// <param name="roleReactions">Maintains role reactions.</param>
 /// <param name="announcements">Coordinates announcement subscriptions.</param>
 /// <param name="crabs">Saves Navy destinations under the game writer.</param>
@@ -20,7 +23,9 @@ namespace SylvanBot.Features.Configuration;
 [DefaultMemberPermissions(GuildPermission.Administrator)]
 [RequireUserPermission(GuildPermission.Administrator)]
 public sealed partial class ConfigModule(
-    SylvanMailConfiguration workflow,
+    MailConfiguration configuration,
+    MailForum mailForum,
+    MailRuntime mailRuntime,
     RoleReactionConfiguration roleReactions,
     AnnouncementRuntime announcements,
     CrabGame crabs,
@@ -80,18 +85,23 @@ public sealed partial class ConfigModule(
         if (role is not null && role.Guild.Id != Context.Guild.Id)
             throw new BotCommandException("Choose a ping role from this guild. No settings changed.");
 
-        (SylvanMailSettings settings, bool tagsReady) = await workflow.ConfigureAsync(
+        CancellationToken ct = lifetime.ApplicationStopping;
+        using MailboxLease mailbox = await mailRuntime.EnterAsync(ct);
+
+        if (enable is not null)
+            await mailForum.ValidateDestinationAsync(Context.Guild.Id, enable.Id, ct);
+
+        SylvanMailSettings settings = await configuration.ConfigureAsync(
             Context.Guild.Id,
             enable is null ? default : new DotNext.Optional<ulong>(enable.Id),
             role is null ? default : new DotNext.Optional<ulong>(role.Id),
             closeAfter is null ? default : new DotNext.Optional<int>(closeAfter.Value),
-            lifetime.ApplicationStopping);
+            ct);
 
         await ModifyOriginalResponseAsync(properties =>
         {
             properties.Content = $"ModMail uses <#{settings.ForumId}> and notifies <@&{settings.RoleId}>. Newly resolved posts close after {
-                settings.CloseAfterHours} hours."
-                + (tagsReady ? "" : " Sylvan could not set up the status tags and will retry. Check that the forum has room for all three tags.");
+                settings.CloseAfterHours} hours.";
 
             properties.AllowedMentions = AllowedMentions.None;
         });
