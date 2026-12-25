@@ -1,39 +1,28 @@
 ﻿namespace SylvanBot.Application.Features.SylvanMail;
 
-public sealed record SylvanMailDeliveryOutcome
+public sealed record SylvanMailDeliveryOutcome(SylvanMailDeliveryState State, string MemberDetail, Optional<string> Response = default)
 {
-    public required SylvanMailDeliveryState State { get; init; }
+    public static readonly SylvanMailDeliveryOutcome Complete = new SylvanMailDeliveryOutcome(SylvanMailDeliveryState.Delivered, string.Empty);
 
-    public required string Detail { get; init; }
+    public string StaffDetail => Response.TryGet(out var response) ? $"{MemberDetail}\n{response}" : MemberDetail;
 
-    public static SylvanMailDeliveryOutcome FromFailure(int confirmedParts, bool uncertainDelivery, bool uncertainPost, Optional<string> refusal)
+    public static SylvanMailDeliveryOutcome FromFailure(int confirmedParts, Exception error, Optional<string> response = default)
     {
-        var refused = refusal is { HasValue: true };
-        var ambiguous = (uncertainDelivery || uncertainPost) && !refused;
+        var count = confirmedParts == 1 ? "1 confirmed part" : $"{confirmedParts} confirmed parts";
 
-        if (ambiguous)
-        {
-            var detail = uncertainPost
-                ? "Saved but message unpublished: post creation is uncertain. The saved attempt will be reconciled before any new post; no automatic resend."
-                : $"Uncertain delivery ({confirmedParts} confirmed parts). Further content was stopped; no automatic resend.";
+        if (error is SylvanMailUnconfirmedException)
+            return new SylvanMailDeliveryOutcome(
+                SylvanMailDeliveryState.Uncertain,
+                $"Uncertain delivery ({count}). No automatic resend. Check what arrived before sending again.",
+                response);
 
-            return new SylvanMailDeliveryOutcome { State = SylvanMailDeliveryState.Uncertain, Detail = detail };
-        }
+        var reason = error is BotCommandException ? error.Message : "No automatic resend.";
 
-        if (confirmedParts > 0)
-        {
-            var detail = refusal is { HasValue: true, Value: var reason }
-                ? $"Partial delivery ({confirmedParts} confirmed parts). {reason}"
-                : $"Partial delivery ({confirmedParts} confirmed parts); remaining content was not sent.";
-
-            return new SylvanMailDeliveryOutcome { State = SylvanMailDeliveryState.Partial, Detail = detail };
-        }
-
-        return refusal is { HasValue: true, Value: var rejection }
-            ? new SylvanMailDeliveryOutcome { State = SylvanMailDeliveryState.Refused, Detail = rejection }
-            : new SylvanMailDeliveryOutcome
-            {
-                State = SylvanMailDeliveryState.Unpublished, Detail = "Saved but unpublished: delivery could not start. No automatic resend.",
-            };
+        return confirmedParts == 0
+            ? new SylvanMailDeliveryOutcome(SylvanMailDeliveryState.Unpublished, $"Nothing was delivered. {reason}", response)
+            : new SylvanMailDeliveryOutcome(
+                SylvanMailDeliveryState.Partial,
+                $"Partial delivery ({count}). {reason} Check what arrived before sending again.",
+                response);
     }
 }

@@ -149,12 +149,9 @@ public static class DependencyInjection
             services.AddSingleton<IDiscordGatewayHandler, TicketReactionGatewayHandler>();
 
             services.AddSingleton<ISylvanMailDiscord, SylvanMailDiscord>();
-            services.AddSingleton<ISylvanMailDrafts, SylvanMailDrafts>();
             services.AddSingleton<ISylvanMailForum, SylvanMailForum>();
-            services.AddSingleton<SylvanMailReporting>();
             services.AddSingleton<SylvanMailLocks>();
             services.AddSingleton<SylvanMailConfiguration>();
-            services.AddSingleton<SylvanMailDraftWorkflow>();
             services.AddSingleton<SylvanMailConversations>();
             services.AddSingleton<SylvanMailWorkflow>();
             services.AddSingleton<SylvanMailLifecycle>();

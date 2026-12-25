@@ -8,6 +8,7 @@ public sealed class SylvanMailMaintenance(
     SylvanMailClient mail,
     SylvanMailSilences silences,
     SylvanMailConfiguration configuration,
+    ISylvanMailForum forum,
     SylvanMailLifecycle lifecycle,
     ILogger logger) : BackgroundService, IDiscordGatewayHandler
 {
@@ -56,17 +57,17 @@ public sealed class SylvanMailMaintenance(
 
         do
         {
-            if (client.ConnectionState != ConnectionState.Connected)
+            if (!mail.IsMainReady)
                 continue;
 
             try
             {
-                if (mail.IsReady)
+                if (mail.IsAuthenticated)
                     await silences.ExpireDueAsync(ct);
             }
             catch (Exception exception) when (!ct.IsCancellationRequested)
             {
-                logger.Warning(exception, "ModMail could not check for expired silences");
+                logger.Warning("ModMail could not check for expired silences: {Error}", exception.GetType().Name);
             }
 
             try
@@ -75,7 +76,7 @@ public sealed class SylvanMailMaintenance(
             }
             catch (Exception exception) when (!ct.IsCancellationRequested)
             {
-                logger.Warning(exception, "ModMail could not check for due closures");
+                logger.Warning("ModMail could not check for due closures: {Error}", exception.GetType().Name);
             }
         } while (await timer.WaitForNextTickAsync(ct));
     }
@@ -93,7 +94,7 @@ public sealed class SylvanMailMaintenance(
                 checkTagsAt = DateTimeOffset.MinValue;
             }
 
-            if (client.ConnectionState != ConnectionState.Connected)
+            if (!mail.IsMainReady)
                 continue;
 
             try
@@ -109,7 +110,7 @@ public sealed class SylvanMailMaintenance(
 
                 DateTimeOffset now = DateTimeOffset.UtcNow;
 
-                if (now >= checkTagsAt && await configuration.PrepareTagsAsync(settings, stoppingToken))
+                if (now >= checkTagsAt && await forum.EnsureStatusTagsAsync(settings.GuildId, settings.ForumId, stoppingToken))
                     checkTagsAt = now.AddDays(1);
 
                 if (restore)
@@ -122,7 +123,7 @@ public sealed class SylvanMailMaintenance(
             }
             catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
             {
-                logger.Warning(exception, "ModMail maintenance pass failed");
+                logger.Warning("ModMail maintenance pass failed: {Error}", exception.GetType().Name);
             }
         }
     }

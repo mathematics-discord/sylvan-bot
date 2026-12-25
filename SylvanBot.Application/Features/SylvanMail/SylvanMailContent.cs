@@ -2,32 +2,34 @@
 
 namespace SylvanBot.Application.Features.SylvanMail;
 
-internal static class SylvanMailContent
+public static class SylvanMailContent
 {
     private const int MaxAttachmentBytes = 8 * 1024 * 1024;
 
-    public static void Validate(SylvanMailMessage message)
+    public static Optional<string> ValidationError(SylvanMailMessage message)
     {
-        var totalBytes = message.Attachments.Sum(item => (long)item.Size);
+        if (message.UnsupportedContent)
+            return
+                "Not relayed: stickers, polls, voice messages, forwards and interactive content are unsupported. Send text or ordinary attachments.";
+
+        var totalBytes = message.Attachments
+            .Sum(item => (long)item.Size);
 
         var oversized = message.Attachments
             .Any(item => item.Size is < 0 or > MaxAttachmentBytes);
 
-        if (message.UnsupportedContent)
-
-            throw new BotCommandException(
-                "Not relayed: stickers, polls, voice messages, forwards and interactive content are unsupported. Send text or ordinary attachments.");
-
         var exceedsLimits = message.Content.Length > 16000 || message.Attachments.Length > 10 || oversized || totalBytes > 24 * 1024 * 1024;
 
         if (exceedsLimits)
-            throw new BotCommandException("Not relayed: maximum 16,000 text characters, 10 attachments, 8 MiB per file and 24 MiB total.");
+            return "Not relayed: maximum 16,000 text characters, 10 attachments, 8 MiB per file and 24 MiB total.";
 
         if (string.IsNullOrWhiteSpace(message.Content) && message.Attachments.IsEmpty)
-            throw new BotCommandException("Not relayed: no supported text or attachments remain after removing Sylvan's mention.");
+            return "Not relayed: no supported text or attachments remain after removing Sylvan's mention.";
+
+        return default;
     }
 
-    public static ImmutableArray<string> SplitContent(string content, int size)
+    internal static ImmutableArray<string> SplitContent(string content, int size)
     {
         ImmutableArray<string>.Builder chunks = ImmutableArray.CreateBuilder<string>();
         var index = 0;

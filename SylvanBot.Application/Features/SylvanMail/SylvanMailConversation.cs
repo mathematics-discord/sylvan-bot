@@ -1,4 +1,6 @@
-﻿namespace SylvanBot.Application.Features.SylvanMail;
+﻿using static SylvanBot.Application.Features.SylvanMail.SylvanMailStatus;
+
+namespace SylvanBot.Application.Features.SylvanMail;
 
 public sealed class SylvanMailConversation
 {
@@ -32,9 +34,17 @@ public sealed class SylvanMailConversation
 
     public bool StatusPending { get; set; }
 
-    public void ReceiveMail() => Reopen(SylvanMailStatus.Unread);
+    public bool ReceiveMail()
+    {
+        var becameUnread = Status != Unread;
 
-    public void Unresolve() => Reopen(SylvanMailStatus.Unresolved);
+        if (becameUnread || Closed || ClosesAt.HasValue)
+            Reopen(Unread);
+
+        return becameUnread;
+    }
+
+    public void Unresolve() => Reopen(Unresolved);
 
     public bool ReopenIfClosed(DateTimeOffset now)
     {
@@ -47,18 +57,18 @@ public sealed class SylvanMailConversation
 
     public bool MarkRead()
     {
-        if (Status != SylvanMailStatus.Unread)
+        if (Status != Unread)
             return false;
 
         Unresolve();
         return true;
     }
 
-    public DateTimeOffset Resolve(DateTimeOffset deadline)
+    public void Resolve(DateTimeOffset deadline)
     {
-        Status = SylvanMailStatus.Resolved;
+        Status = Resolved;
         StatusPending = true;
-        return ClosesAt ??= deadline;
+        ClosesAt ??= deadline;
     }
 
     private void Reopen(SylvanMailStatus status)

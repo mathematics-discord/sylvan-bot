@@ -26,7 +26,6 @@ ij_wrap_on_typing = false
 csharp_new_line_before_members_in_object_initializers = true
 csharp_preferred_modifier_order = public, private, protected, internal, file, new, static, abstract, virtual, closed, sealed, readonly, override, safe, unsafe, extern, volatile, async, required:suggestion
 csharp_style_prefer_utf8_string_literals = true:suggestion
-csharp_style_var_for_built_in_types = true:error
 dotnet_naming_rule.unity_serialized_field_rule.import_to_resharper = True
 dotnet_naming_rule.unity_serialized_field_rule.resharper_description = Unity serialized field
 dotnet_naming_rule.unity_serialized_field_rule.resharper_guid = 5f0fdb63-c892-4d2c-9324-15c80b22a7ef
@@ -59,7 +58,6 @@ resharper_csharp_wrap_before_binary_opsign = true
 resharper_formatter_off_tag = @formatter:off
 resharper_formatter_on_tag = @formatter:on
 resharper_formatter_tags_enabled = true
-resharper_for_other_types = use_explicit_type
 resharper_resx_max_line_length = 150
 resharper_show_autodetect_configure_formatting_tip = false
 resharper_trailing_comma_in_multiline_lists = true
@@ -70,8 +68,6 @@ resharper_xmldoc_space_before_self_closing = false
 
 # ReSharper inspection severities
 resharper_append_to_collection_expression_highlighting = hint
-resharper_arrange_object_creation_when_type_evident_highlighting = error
-resharper_arrange_object_creation_when_type_not_evident_highlighting = error
 resharper_arrange_this_qualifier_highlighting = none
 resharper_arrange_type_member_modifiers_highlighting = hint
 resharper_arrange_type_modifiers_highlighting = hint
@@ -96,8 +92,6 @@ resharper_mvc_view_component_view_not_resolved_highlighting = warning
 resharper_mvc_view_not_resolved_highlighting = warning
 resharper_razor_assembly_not_resolved_highlighting = warning
 resharper_redundant_name_qualifier_highlighting = none
-resharper_suggest_var_or_type_elsewhere_highlighting = error
-resharper_suggest_var_or_type_simple_types_highlighting = error
 resharper_web_config_module_not_resolved_highlighting = warning
 resharper_web_config_type_not_resolved_highlighting = warning
 resharper_web_config_wrong_module_highlighting = warning
@@ -1031,12 +1025,31 @@ dotnet_diagnostic.sa1009.severity = none
 [*.cs]
 resharper_csharp_int_align = false
 resharper_csharp_outdent_dots = false
-csharp_style_implicit_object_creation_when_type_is_apparent = false
+csharp_prefer_braces = false:none
+
+# Require explicit types in declarations and constructor calls.
+csharp_style_var_for_built_in_types = false:error
 csharp_style_var_when_type_is_apparent = false:error
 csharp_style_var_elsewhere = false:error
-csharp_prefer_braces = false:none
+csharp_style_implicit_object_creation_when_type_is_apparent = false:error
+dotnet_diagnostic.ide0008.severity = error
+
+roslynator_use_var = never
+dotnet_diagnostic.rcs1264.severity = error
+roslynator_object_creation_type_style = explicit
+dotnet_diagnostic.rcs1250.severity = error
+
+resharper_csharp_for_built_in_types = use_explicit_type
+resharper_csharp_for_simple_types = use_explicit_type
+resharper_csharp_for_other_types = use_explicit_type
+resharper_suggest_var_or_type_built_in_types_highlighting = error
+resharper_suggest_var_or_type_simple_types_highlighting = error
+resharper_suggest_var_or_type_elsewhere_highlighting = error
+resharper_suggest_var_or_type_deconstruction_declarations_highlighting = error
 resharper_csharp_object_creation_when_type_evident = explicitly_typed
 resharper_csharp_object_creation_when_type_not_evident = explicitly_typed
+resharper_arrange_object_creation_when_type_evident_highlighting = error
+resharper_arrange_object_creation_when_type_not_evident_highlighting = error
 
 resharper_csharp_place_simple_enum_on_single_line = false
 resharper_csharp_place_accessorholder_attribute_on_same_line = false

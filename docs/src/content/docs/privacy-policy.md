@@ -47,9 +47,9 @@ When you DM ModMail, it relays your message and supported attachments into a sta
 Staff with access to that conversation can read it. A new conversation can also show your recent ticket history. Staff can reply under their username
 or as “staff”. If a reply is signed “staff”, the recipient does not see the moderator’s name. Staff and the operator can still identify who sent it.
 
-Discord holds the messages and relayed files. Sylvan’s database links users to conversations and records sender, channel and message IDs, times and
-delivery status to route replies and prevent duplicate sends. It does not keep a separate transcript or attachment archive as part of the mail
-delivery record. Deleting a message on one side does not recall a copy already delivered to the other.
+Discord holds the messages and relayed files. Sylvan’s database links users to staff conversations. ModMail keeps queued messages, recent DM IDs,
+and draft details in memory while the bot runs. Older database records of senders, channels, message IDs, times, and delivery status remain stored.
+ModMail no longer creates or uses those delivery records. Deleting a message on one side does not recall a copy already delivered to the other.
 
 ## Roles, preferences and diagnostics
 
@@ -72,7 +72,7 @@ Proton Mail handles your address and correspondence.
 | Live message snapshots for edit and deletion logging          | Currently 24 hours from message creation. The maximum permitted window is 14 days.                                         |
 | Technical logs and backups on the VPS                         | Retained for 28 days. A backup taken before deletion can retain a copy until that backup expires.                          |
 | Tickets, staff notes and case history                         | No automatic expiry. Kept while needed to manage restrictions, review decisions or understand relevant moderation history. |
-| ModMail conversation and delivery records                     | No automatic expiry. Kept while needed to route correspondence, check delivery or resolve a case.                          |
+| ModMail conversations and historical delivery records         | No automatic expiry. Conversation records are used to route correspondence and resolve cases.                              |
 | Published Discord logs, ticket lookups, staff threads and DMs | Remain on Discord until removed. The VPS log and backup periods do not remove these messages.                              |
 | Role and schedule data                                        | Kept while needed to apply a preference or restore a role when a member rejoins.                                           |
 | Privacy correspondence                                        | Kept while needed to verify, resolve and document the request.                                                             |

@@ -26,7 +26,7 @@ public sealed class ModMailModule(
         string? reason = null) =>
         RunInPostAsync(async (threadId, moderatorId, ct) =>
         {
-            DotNext.Optional<string> explanation = string.IsNullOrWhiteSpace(reason) ? default : new DotNext.Optional<string>(reason);
+            DotNext.Optional<string> explanation = reason is null ? default : new DotNext.Optional<string>(reason);
             (ulong UserId, DateTimeOffset ExpiresAt, bool Notified) result = await silences.SilenceAsync(threadId, duration, explanation, ct);
             var notice = SilenceNotice(moderatorId, result.UserId, result.ExpiresAt);
             return WithDeliveryWarning(notice, result.Notified);

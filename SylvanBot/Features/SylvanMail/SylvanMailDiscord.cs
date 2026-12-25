@@ -15,39 +15,16 @@ namespace SylvanBot.Features.SylvanMail;
 public sealed class SylvanMailDiscord(
     DiscordSocketClient client,
     SylvanMailClient mail,
+    SylvanMailConfiguration configuration,
     HttpClient http,
-    IDbContextFactory<BotDbContext> contexts,
-    ILogger logger) : ISylvanMailDiscord
+    IDbContextFactory<BotDbContext> contexts) : ISylvanMailDiscord
 {
     private const int MaxAttachmentBytes = 8 * 1024 * 1024;
 
-    public void RequireReady(SylvanMailDestinationKind destination)
-    {
-        if (destination == SylvanMailDestinationKind.MemberDm)
-
-            mail.RequireReady();
-
-        else if (destination != SylvanMailDestinationKind.StaffThread)
-
-            throw new ArgumentOutOfRangeException(nameof(destination));
-
-        else if (client.ConnectionState != ConnectionState.Connected)
-
-            throw new BotCommandException("Not relayed: main Sylvan is disconnected.");
-    }
-
     public async Task<string> InboundPrefixAsync(ulong guildId, SylvanMailMessage message, CancellationToken ct)
     {
-        IGuildUser? member;
-
-        try
-        {
-            member = await client.Rest.GetGuildUserAsync(guildId, message.AuthorId, Options(ct));
-        }
-        catch (HttpException exception) when (exception.DiscordCode == DiscordErrorCode.UnknownMember)
-        {
-            member = null;
-        }
+        mail.RequireMainReady();
+        IGuildUser? member = await client.Rest.GetGuildUserAsync(guildId, message.AuthorId, Options(ct));
 
         var name = member is null ? Format.Sanitize(message.Username) : $"<@{message.AuthorId}>";
         var timestamp = message.Timestamp.UtcDateTime.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
@@ -55,73 +32,9 @@ public sealed class SylvanMailDiscord(
         return $"[{timestamp}] {name}: ";
     }
 
-    public async Task PingAfterGapAsync(
-        ulong guildId,
-        ulong roleId,
-        ulong threadId,
-        SylvanMailMessage message,
-        IReadOnlyList<SylvanMailSilence> silences,
-        CancellationToken ct)
-    {
-        try
-        {
-            IMessageChannel dm = await MessageChannelAsync(mail.Client, message.SourceChannelId, ct);
-            var before = message.SourceMessageId;
-
-            while (true)
-            {
-                IEnumerable<IMessage> page = await dm.GetMessagesAsync(
-                        before,
-                        Direction.Before,
-                        limit: 100,
-                        CacheMode.AllowDownload,
-                        Options(ct))
-                    .FlattenAsync();
-
-                var reachedGap = false;
-                var oldest = before;
-
-                foreach (IMessage item in page)
-                {
-                    oldest = Math.Min(oldest, item.Id);
-
-                    if (message.Timestamp - item.Timestamp >= SylvanMailMessage.NotificationGap)
-                        reachedGap = true;
-
-                    if (item.Source == MessageSource.User && message.SuppressesStaffPing(item.Author.Id, item.Timestamp, silences))
-                        return;
-                }
-
-                var reachedStart = oldest == before;
-
-                if (reachedGap || reachedStart)
-                {
-                    IMessageChannel thread = await MessageChannelAsync(client, threadId, ct);
-                    var everyone = roleId == guildId;
-
-                    AllowedMentions mentions =
-                        everyone ? new AllowedMentions(AllowedMentionTypes.Everyone) : new AllowedMentions { RoleIds = [roleId] };
-
-                    var text = everyone ? "@everyone" : $"<@&{roleId}>";
-
-                    await AcceptedAsync(() => thread.SendMessageAsync(text, options: Options(ct), allowedMentions: mentions));
-
-                    return;
-                }
-
-                before = oldest;
-            }
-        }
-        catch (Exception exception)
-        {
-            // A ping failure is separate from delivery of the user's message. Never resend the payload for it.
-            LogFailure(logger, "inbound gap ping", message.SourceMessageId, exception);
-        }
-    }
-
     public async Task<ulong> OpenDmAsync(ulong userId, CancellationToken ct)
     {
-        mail.RequireReady();
+        mail.RequireAuthenticated();
         RestUser? user = await mail.Client.Rest.GetUserAsync(userId, Options(ct));
 
         if (user is null)
@@ -132,27 +45,22 @@ public sealed class SylvanMailDiscord(
         return channel.Id;
     }
 
-    public async Task<ulong> SendTextAsync(SylvanMailDestination destination, string text, CancellationToken ct)
+    public async Task SendTextAsync(SylvanMailDestination destination, string text, CancellationToken ct)
     {
-        // The DM client can still send a refusal while the main gateway is offline.
-        if (destination.Kind == SylvanMailDestinationKind.MemberDm)
-            mail.RequireDmReady();
-        else
-            RequireReady(destination.Kind);
-
         IMessageChannel channel = await MessageChannelAsync(ClientFor(destination.Kind), destination.ChannelId, ct);
 
-        IUserMessage sent = await AcceptedAsync(() => channel.SendMessageAsync(
+        ct.ThrowIfCancellationRequested();
+        destination.CheckExpiry();
+
+        await AcceptedAsync(() => channel.SendMessageAsync(
             text,
             options: Options(ct),
             allowedMentions: AllowedMentions.None));
-
-        return sent.Id;
     }
 
     public async Task SendTicketListAsync(ulong guildId, ulong threadId, ulong userId, CancellationToken ct)
     {
-        RequireReady(SylvanMailDestinationKind.StaffThread);
+        mail.RequireMainReady();
         await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
 
         var enabled = await db.TicketConfigurations
@@ -216,25 +124,25 @@ public sealed class SylvanMailDiscord(
         await AcceptedAsync(() => channel.SendMessageAsync(embed: embed, options: Options(ct), allowedMentions: AllowedMentions.None));
     }
 
-    public async Task<ulong> SendAttachmentAsync(
+    public async Task SendAttachmentAsync(
         SylvanMailDestination destination,
         SylvanMailAttachment attachment,
         byte[] bytes,
         string label,
         CancellationToken ct)
     {
-        RequireReady(destination.Kind);
         IMessageChannel channel = await MessageChannelAsync(ClientFor(destination.Kind), destination.ChannelId, ct);
         await using MemoryStream stream = new MemoryStream(bytes, writable: false);
         using FileAttachment file = new FileAttachment(stream, Path.GetFileName(attachment.Filename), isSpoiler: attachment.Spoiler);
 
-        IUserMessage sent = await AcceptedAsync(() => channel.SendFilesAsync(
+        ct.ThrowIfCancellationRequested();
+        destination.CheckExpiry();
+
+        await AcceptedAsync(() => channel.SendFilesAsync(
             [file],
             label,
             options: Options(ct),
             allowedMentions: AllowedMentions.None));
-
-        return sent.Id;
     }
 
     public async Task<byte[]> DownloadAsync(SylvanMailAttachment attachment, CancellationToken ct)
@@ -274,6 +182,9 @@ public sealed class SylvanMailDiscord(
                 count = await source.ReadAsync(buffer, ct);
             }
 
+            if (destination.Length != attachment.Size)
+                throw new BotCommandException("The attachment size changed during download. No content was sent.");
+
             return destination.ToArray();
         }
         catch (HttpRequestException ex)
@@ -282,116 +193,30 @@ public sealed class SylvanMailDiscord(
         }
     }
 
-    public async Task<DotNext.Optional<ulong>> ReportAsync(
-        SylvanMailMessage source,
-        DotNext.Optional<ulong> threadId,
-        DotNext.Optional<ulong> receiptId,
-        string detail,
-        CancellationToken ct)
+    public DotNext.Optional<string> ResponseDetails(Exception error)
     {
-        var toStaff = source.GuildId is null;
+        for (Exception? current = error; current is not null; current = current.InnerException)
+            if (current is HttpException http)
+                return FormatResponse((int)http.HttpCode, (int?)http.DiscordCode, http.Reason);
 
-        if (toStaff)
-
-            try
-            {
-                const string guidance =
-                    "If the error describes a problem with your text or attachments, fix it and send a new DM. "
-                    + "If ModMail is busy, try again later. For partial or uncertain delivery, or any problem you cannot fix yourself, "
-                    + "DM <@203864799870844928> directly or contact another member of staff. Ask them to check what arrived before resending.";
-
-                // Main may be disconnected while the dedicated client can still explain the failure.
-                mail.RequireDmReady();
-                IMessageChannel dm = await MessageChannelAsync(mail.Client, source.SourceChannelId, ct);
-
-                await AcceptedAsync(() => dm.SendMessageAsync(
-                    $"{detail}\n\n{guidance}",
-                    options: Options(ct),
-                    allowedMentions: AllowedMentions.None));
-            }
-            catch (Exception exception)
-            {
-                LogFailure(logger, "user failure notice", source.SourceMessageId, exception);
-            }
-
-
-        if (threadId is not { HasValue: true, Value: var destinationThread })
-            return receiptId;
-
-        try
-        {
-            IMessageChannel channel = await MessageChannelAsync(client, destinationThread, ct);
-            var report = $"Delivery error · source `{source.SourceMessageId}`: {detail}";
-
-            if (receiptId is { HasValue: true, Value: var existingReceipt })
-
-                await channel.ModifyMessageAsync(
-                    existingReceipt,
-                    properties =>
-                    {
-                        properties.Content = report;
-                        properties.AllowedMentions = AllowedMentions.None;
-                    },
-                    Options(ct));
-
-            else
-            {
-                MessageReference? reference = toStaff
-                    ? null
-                    : new MessageReference(source.SourceMessageId, source.SourceChannelId, failIfNotExists: false);
-
-                IUserMessage sent = await AcceptedAsync(() =>
-                    channel.SendMessageAsync(
-                        report,
-                        options: Options(ct),
-                        allowedMentions: AllowedMentions.None,
-                        messageReference: reference));
-
-                receiptId = new DotNext.Optional<ulong>(sent.Id);
-            }
-        }
-        catch (Exception exception)
-        {
-            LogFailure(logger, "receipt", source.SourceMessageId, exception);
-        }
-
-        return receiptId;
+        return default;
     }
 
-    public async Task<DotNext.Optional<ulong>> AcknowledgeAsync(SylvanMailMessage source, bool first, CancellationToken ct)
+    public async Task ReportAsync(ulong threadId, ulong sourceId, string detail, bool reply, CancellationToken ct)
     {
-        try
-        {
-            mail.RequireDmReady();
-            IMessageChannel channel = await MessageChannelAsync(mail.Client, source.SourceChannelId, ct);
+        mail.RequireMainReady();
+        IMessageChannel channel = await MessageChannelAsync(client, threadId, ct);
 
-            var text = first
-                ? "Your message has been delivered to the senior moderation team. "
-                + "We'll get back to you as soon as we can.\n\n"
-                + "If you need to correct something, please send another message. "
-                + "We can't see any edits or deletions."
-                : "Delivered.";
+        if (channel is not RestThreadChannel thread || !configuration.IsDestination(thread.GuildId, thread.ParentChannelId))
+            return;
 
-            MessageReference reference = new MessageReference(
-                source.SourceMessageId,
-                source.SourceChannelId,
-                failIfNotExists: false);
+        MessageReference? reference = reply ? new MessageReference(sourceId, threadId, failIfNotExists: false) : null;
 
-            IUserMessage sent = await AcceptedAsync(() =>
-                channel.SendMessageAsync(
-                    text,
-                    options: Options(ct),
-                    allowedMentions: AllowedMentions.None,
-                    messageReference: reference));
-
-            return new DotNext.Optional<ulong>(sent.Id);
-        }
-        catch (Exception exception)
-        {
-            LogFailure(logger, "acknowledgement", source.SourceMessageId, exception);
-
-            return default;
-        }
+        await channel.SendMessageAsync(
+            $"Delivery error · source `{sourceId}`: {detail}",
+            options: Options(ct),
+            allowedMentions: AllowedMentions.None,
+            messageReference: reference);
     }
 
     private static async Task<DotNext.Optional<TicketMessage>> FindTicketMessageAsync(IGuild guild, Ticket ticket, CancellationToken ct)
@@ -418,10 +243,15 @@ public sealed class SylvanMailDiscord(
         return DotNext.Optional<TicketMessage>.None;
     }
 
-    private DiscordSocketClient ClientFor(SylvanMailDestinationKind destination) => destination switch
+    private DiscordSocketClient ClientFor(SylvanMailDestinationKind destination)
     {
-        SylvanMailDestinationKind.MemberDm => mail.Client,
-        SylvanMailDestinationKind.StaffThread => client,
-        _ => throw new ArgumentOutOfRangeException(nameof(destination)),
-    };
+        if (destination == SylvanMailDestinationKind.MemberDm)
+        {
+            mail.RequireAuthenticated();
+            return mail.Client;
+        }
+
+        mail.RequireMainReady();
+        return client;
+    }
 }

@@ -31,10 +31,11 @@ public sealed class SylvanMailSilenceTests
         SylvanMailSilence silence = CreateSilence();
         DateTimeOffset now = Start.AddMinutes(10);
         silence.ExpiresAt = SylvanMailSilence.ParseExpiry($"{minutes}m", now);
+        SylvanMailSilence[] history = [silence];
 
-        silence.Covers(Start.AddMinutes(2)).ShouldBeTrue();
-        silence.Covers(now.AddMinutes(minutes).AddTicks(-1)).ShouldBeTrue();
-        silence.Covers(now.AddMinutes(minutes)).ShouldBeFalse();
+        history.ShouldContain(SylvanMailSilence.Covering(1, 2, Start.AddMinutes(2)));
+        history.ShouldContain(SylvanMailSilence.Covering(1, 2, now.AddMinutes(minutes).AddTicks(-1)));
+        history.ShouldNotContain(SylvanMailSilence.Covering(1, 2, now.AddMinutes(minutes)));
     }
 
     [Test]
@@ -44,50 +45,36 @@ public sealed class SylvanMailSilenceTests
         DateTimeOffset restored = Start.AddMinutes(20);
         silence.End(restored);
         silence.End(Start.AddHours(1));
+        SylvanMailSilence[] history = [silence];
 
-        silence.Covers(Start.AddTicks(-1)).ShouldBeFalse();
-        silence.Covers(Start).ShouldBeTrue();
-        silence.Covers(restored.AddTicks(-1)).ShouldBeTrue();
-        silence.Covers(restored).ShouldBeFalse();
+        history.ShouldNotContain(SylvanMailSilence.Covering(1, 2, Start.AddTicks(-1)));
+        history.ShouldContain(SylvanMailSilence.Covering(1, 2, Start));
+        history.ShouldContain(SylvanMailSilence.Covering(1, 2, restored.AddTicks(-1)));
+        history.ShouldNotContain(SylvanMailSilence.Covering(1, 2, restored));
         silence.EndedAt.ShouldBe(restored);
+        silence.Refusal().ShouldContain("<t:1200:R>");
     }
 
     [Test]
     public void LateMaintenance_LeavesExpiryExactAndRefusesQueuedMail()
     {
         SylvanMailSilence silence = CreateSilence();
-        silence.Covers(silence.ExpiresAt).ShouldBeFalse();
+        SylvanMailSilence[] history = [silence];
+        history.ShouldNotContain(SylvanMailSilence.Covering(1, 2, silence.ExpiresAt));
         silence.End(silence.ExpiresAt.AddMinutes(1));
+
         silence.EndedAt.ShouldBe(silence.ExpiresAt);
-
-        SylvanMailOperation operation = new SylvanMailOperation { GuildId = 1, AuthorId = 2, ToStaff = true };
-        operation.RefuseIfSilenced(silence.ExpiresAt.AddSeconds(-1), [silence]).ShouldBeTrue();
-        operation.State.ShouldBe(SylvanMailDeliveryState.Silenced);
-        operation.Detail.ShouldBe("Your message has not been delivered. Please try again <t:3600:R>.");
-        operation.RecoverInterruptedAttempt().ShouldBeFalse();
-        operation.Deliveries.ShouldBeEmpty();
-        operation.AcknowledgementStarted.ShouldBeFalse();
-    }
-
-    [TestCase(1, 2, false)]
-    [TestCase(1, 3, true)]
-    [TestCase(3, 2, true)]
-    public void Silence_DoesNotAffectRepliesOtherUsersOrOtherGuilds(int guild, int author, bool toStaff)
-    {
-        SylvanMailOperation operation = new SylvanMailOperation { GuildId = (ulong)guild, AuthorId = (ulong)author, ToStaff = toStaff };
-        operation.RefuseIfSilenced(Start, [CreateSilence()]).ShouldBeFalse();
-        operation.State.ShouldBe(SylvanMailDeliveryState.Saved);
+        history.ShouldContain(SylvanMailSilence.Covering(1, 2, silence.ExpiresAt.AddTicks(-1)));
+        history.ShouldNotContain(SylvanMailSilence.Covering(1, 2, silence.ExpiresAt));
+        silence.Refusal().ShouldBe("Your message has not been delivered. Please try again <t:3600:R>.");
     }
 
     [Test]
-    public void StaffPing_OnlyRecentUnblockedMailFromTheSenderSuppressesIt()
+    public void Covering_RequiresTheSameGuildAndSender()
     {
-        SylvanMailMessage current = new SylvanMailMessage(10, 11, 2, Start.AddHours(2), "member", null, "hello", [], false);
-        SylvanMailSilence[] silences = [CreateSilence()];
-        current.SuppressesStaffPing(2, Start.AddMinutes(59), silences).ShouldBeFalse();
-        current.SuppressesStaffPing(2, Start.AddHours(1), silences).ShouldBeTrue();
-        current.SuppressesStaffPing(3, Start.AddHours(1), silences).ShouldBeFalse();
-        current.SuppressesStaffPing(2, Start.AddHours(-1), silences).ShouldBeFalse();
+        SylvanMailSilence[] history = [CreateSilence()];
+        history.ShouldNotContain(SylvanMailSilence.Covering(3, 2, Start));
+        history.ShouldNotContain(SylvanMailSilence.Covering(1, 3, Start));
     }
 
     [Test]
@@ -114,11 +101,17 @@ public sealed class SylvanMailSilenceTests
         SylvanMailSilences.SilenceMessage(expiry, default).ShouldBe(notice);
         SylvanMailSilences.SilenceMessage(expiry, "  ").ShouldBe(notice);
         SylvanMailSilences.SilenceMessage(expiry, "Repeated spam").ShouldBe(notice + "\n\nThe reason for this is as follows:\n\nRepeated spam");
-        SylvanMailSilences.SilenceMessage(DateTimeOffset.MaxValue, new string('x', SylvanMailSilences.ReasonLimit)).Length.ShouldBeLessThanOrEqualTo(2000);
-        ModMailModule.SilenceNotice(1, 2, expiry).ShouldBe(
-            "<@1> has temporarily prevented <@2> from sending messages here. This expires <t:3600:R>. To revert this, use `/modmail unsilence` in this thread.");
+
+        SylvanMailSilences.SilenceMessage(DateTimeOffset.MaxValue, new string('x', SylvanMailSilences.ReasonLimit))
+            .Length.ShouldBeLessThanOrEqualTo(2000);
+
+        ModMailModule.SilenceNotice(1, 2, expiry)
+            .ShouldBe(
+                "<@1> has temporarily prevented <@2> from sending messages here. This expires <t:3600:R>. To revert this, use `/modmail unsilence` in this thread.");
+
         ModMailModule.RestorationNotice(1, 2).ShouldBe("<@1> has restored <@2>'s ModMail access.");
         SylvanMailSilences.ExpiredMessage(2).ShouldBe("<@2>'s ModMail silence has expired. They can send messages again.");
+
         SylvanMailSilences.RestoredMessage.ShouldBe(
             "Your ModMail access has been re-instated. Messages you send will now be delivered to the Moderation Team as usual.");
     }

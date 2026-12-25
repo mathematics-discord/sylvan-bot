@@ -16,7 +16,7 @@ partial class BotDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261221025509_GazetteClosingSnapshot";
+    public override string LastMigrationId => "20261221033151_RetireSylvanMailDeliveryRecords";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1052,74 +1052,6 @@ partial class BotDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("sylvan_mail_conversations");
             });
 
-        modelBuilder.Entity("SylvanBot.Application.Features.SylvanMail.SylvanMailDelivery", b =>
-            {
-                b.Property<long>("SourceMessageId")
-                    .HasColumnType("bigint");
-
-                b.Property<int>("Ordinal")
-                    .HasColumnType("integer");
-
-                b.Property<long?>("MessageId")
-                    .HasColumnType("bigint");
-
-                b.HasKey("SourceMessageId", "Ordinal");
-
-                b.ToTable("sylvan_mail_deliveries");
-            });
-
-        modelBuilder.Entity("SylvanBot.Application.Features.SylvanMail.SylvanMailOperation", b =>
-            {
-                b.Property<long>("SourceMessageId")
-                    .HasColumnType("bigint");
-
-                b.Property<long?>("AcknowledgementMessageId")
-                    .HasColumnType("bigint");
-
-                b.Property<bool>("AcknowledgementStarted")
-                    .HasColumnType("boolean");
-
-                b.Property<long>("AuthorId")
-                    .HasColumnType("bigint");
-
-                b.Property<Guid?>("ConversationId")
-                    .HasColumnType("uuid");
-
-                b.Property<DateTimeOffset>("CreatedAt")
-                    .HasColumnType("timestamp with time zone");
-
-                b.Property<long?>("DestinationChannelId")
-                    .HasColumnType("bigint");
-
-                b.Property<string>("Detail")
-                    .IsRequired()
-                    .HasMaxLength(500)
-                    .HasColumnType("character varying(500)");
-
-                b.Property<long>("GuildId")
-                    .HasColumnType("bigint");
-
-                b.Property<long?>("ReceiptMessageId")
-                    .HasColumnType("bigint");
-
-                b.Property<long>("SourceChannelId")
-                    .HasColumnType("bigint");
-
-                b.Property<string>("State")
-                    .IsRequired()
-                    .HasMaxLength(24)
-                    .HasColumnType("character varying(24)");
-
-                b.Property<bool>("ToStaff")
-                    .HasColumnType("boolean");
-
-                b.HasKey("SourceMessageId");
-
-                b.HasIndex("ConversationId");
-
-                b.ToTable("sylvan_mail_operations");
-            });
-
         modelBuilder.Entity("SylvanBot.Application.Features.SylvanMail.SylvanMailSettings", b =>
             {
                 b.Property<long>("GuildId")
@@ -1470,23 +1402,6 @@ partial class BotDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
-        modelBuilder.Entity("SylvanBot.Application.Features.SylvanMail.SylvanMailDelivery", b =>
-            {
-                b.HasOne("SylvanBot.Application.Features.SylvanMail.SylvanMailOperation", null)
-                    .WithMany("Deliveries")
-                    .HasForeignKey("SourceMessageId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
-            });
-
-        modelBuilder.Entity("SylvanBot.Application.Features.SylvanMail.SylvanMailOperation", b =>
-            {
-                b.HasOne("SylvanBot.Application.Features.SylvanMail.SylvanMailConversation", null)
-                    .WithMany()
-                    .HasForeignKey("ConversationId")
-                    .OnDelete(DeleteBehavior.Restrict);
-            });
-
         modelBuilder.Entity("SylvanBot.Application.Features.Tickets.Ticket", b =>
             {
                 b.OwnsMany("SylvanBot.Application.Features.Tickets.TicketHistoryEntry", "ModificationHistory", b1 =>
@@ -1608,11 +1523,6 @@ partial class BotDbContextModelSnapshot : ModelSnapshot
         modelBuilder.Entity("SylvanBot.Application.Features.Polls.StaffPoll", b =>
             {
                 b.Navigation("Votes");
-            });
-
-        modelBuilder.Entity("SylvanBot.Application.Features.SylvanMail.SylvanMailOperation", b =>
-            {
-                b.Navigation("Deliveries");
             });
 #pragma warning restore 612, 618
     }

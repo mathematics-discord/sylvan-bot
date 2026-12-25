@@ -9,7 +9,7 @@ using static SylvanBot.Features.SylvanMail.SylvanMailRequests;
 
 namespace SylvanBot.Features.SylvanMail;
 
-public sealed class SylvanMailForum(DiscordSocketClient client, ILogger logger) : ISylvanMailForum
+public sealed class SylvanMailForum(DiscordSocketClient client, SylvanMailClient mail, ILogger logger) : ISylvanMailForum
 {
     private static readonly (SylvanMailStatus Status, string Emoji)[] StatusTags =
     [
@@ -22,15 +22,16 @@ public sealed class SylvanMailForum(DiscordSocketClient client, ILogger logger) 
 
     public async Task ValidateForumAsync(ulong guildId, ulong forumId, CancellationToken ct)
     {
+        mail.RequireMainReady();
         SocketGuild guild = client.GetGuild(guildId);
 
-        if (guild is not { IsConnected: true, HasAllMembers: true })
-            throw new BotCommandException("Guild/member data is not ready; ModMail refuses to guess private access.");
+        if (guild is not { IsConnected: true, EveryoneRole: { } everyoneRole })
+            throw new BotCommandException("Guild data is not ready. ModMail cannot verify forum privacy.");
 
         IForumChannel forum = await GetForumAsync(guildId, forumId, ct);
-        OverwritePermissions? everyone = forum.GetPermissionOverwrite(guild.EveryoneRole);
+        OverwritePermissions? everyone = forum.GetPermissionOverwrite(everyoneRole);
 
-        if (guild.EveryoneRole.Permissions.Administrator || everyone?.ViewChannel != PermValue.Deny)
+        if (everyoneRole.Permissions.Administrator || everyone?.ViewChannel != PermValue.Deny)
             throw new BotCommandException("The forum is exposed: explicitly deny View Channel to @everyone. No settings were changed.");
     }
 
@@ -91,7 +92,7 @@ public sealed class SylvanMailForum(DiscordSocketClient client, ILogger logger) 
         }
         catch (Exception exception) when (!ct.IsCancellationRequested)
         {
-            logger.Warning(exception, "ModMail could not provision status tags in forum {ForumId}", forumId);
+            logger.Warning("ModMail could not provision status tags in forum {ForumId}: {Error}", forumId, exception.GetType().Name);
             return false;
         }
         finally
@@ -100,42 +101,43 @@ public sealed class SylvanMailForum(DiscordSocketClient client, ILogger logger) 
         }
     }
 
-    public async Task<DotNext.Optional<ulong>> FindPostAsync(ulong guildId, ulong forumId, long number, CancellationToken ct)
+    public async Task<ulong> RecoverPostAsync(SylvanMailConversation post, CancellationToken ct)
     {
-        IForumChannel forum = await GetForumAsync(guildId, forumId, ct);
+        mail.RequireMainReady();
+        IForumChannel forum = await GetForumAsync(post.GuildId, post.ForumId, ct);
         IReadOnlyCollection<IThreadChannel> active = await forum.GetActiveThreadsAsync(Options(ct));
-        var found = await FindMatchingPostAsync(active, number, ct);
 
-        if (found.HasValue)
-            return new DotNext.Optional<ulong>(found.Value);
+        if (await FindMatchingPostAsync(active, post.Number, ct) is { } found)
+            return found;
 
         DateTimeOffset? before = null;
 
-        // Only read Sylvan's own starter messages, never staff discussion. Titles can be freely renamed.
         while (true)
         {
             IReadOnlyCollection<IThreadChannel> archived = await forum.GetPublicArchivedThreadsAsync(limit: 100, before, Options(ct));
 
-            found = await FindMatchingPostAsync(archived, number, ct);
-
-            if (found.HasValue)
-                return new DotNext.Optional<ulong>(found.Value);
+            if (await FindMatchingPostAsync(archived, post.Number, ct) is { } recovered)
+                return recovered;
 
             if (archived.Count < 100)
                 break;
 
             DateTimeOffset oldest = archived.Min(item => item.ArchiveTimestamp);
 
-            if (before.HasValue && oldest >= before.Value)
-                throw new BotCommandException("Post reconciliation could not finish safely; no new post was created.");
+            if (oldest >= before)
+                break;
 
             before = oldest;
         }
 
-        return default;
+        throw new BotCommandException("The earlier post creation could not be confirmed. No replacement was created.");
     }
 
-    public async Task<ulong> CreatePostAsync(SylvanMailPost post, ulong roleId, string username, CancellationToken ct)
+    public async Task<(ulong ThreadId, bool StatusPending)> CreatePostAsync(
+        SylvanMailConversation post,
+        ulong roleId,
+        string username,
+        CancellationToken ct)
     {
         IForumChannel forum = await GetForumAsync(post.GuildId, post.ForumId, ct);
         ForumTag? unread = FindStatusTag(forum, SylvanMailStatus.Unread);
@@ -151,7 +153,7 @@ public sealed class SylvanMailForum(DiscordSocketClient client, ILogger logger) 
             }
             catch (Exception exception) when (!ct.IsCancellationRequested)
             {
-                logger.Warning(exception, "ModMail could not reload the status tags in forum {ForumId}", post.ForumId);
+                logger.Warning("ModMail could not reload the status tags in forum {ForumId}: {Error}", post.ForumId, exception.GetType().Name);
             }
         }
 
@@ -165,7 +167,10 @@ public sealed class SylvanMailForum(DiscordSocketClient client, ILogger logger) 
         EmbedBuilder embed = new EmbedBuilder()
             .WithTitle($"Case #{post.Number}")
             .WithDescription(
-                "Mention Sylvan or reply to Sylvan with the reply ping enabled to prepare a draft. Only the author can click \U0001F574 to send anonymously, \U0001F9CD to send with their username, or \u274C to cancel. Edit a cancelled draft to prepare it again. \u2705 confirms delivery; errors appear here.")
+                "Mention Sylvan or reply to Sylvan with the reply ping enabled to prepare a draft. "
+                + "Only the author can click \U0001F574 to send anonymously, \U0001F9CD to send with their username, or \u274C to cancel. "
+                + "Drafts expire after 30 minutes or a restart. Write a new post after cancellation or expiry. "
+                + "\u2705 confirms delivery. Errors appear here.")
             .AddField("User ID", $"```\n{post.UserId}\n```")
             .AddField("Username", $"```\n{username}\n```");
 
@@ -174,19 +179,45 @@ public sealed class SylvanMailForum(DiscordSocketClient client, ILogger logger) 
         if (member is not null)
             embed.AddField("Member", member.Mention);
 
-        IThreadChannel created = await AcceptedAsync(() =>
-            forum.CreatePostAsync(
-                username,
-                // Discord notifications require the role mention in message content, alongside the embed.
-                text: roleId == post.GuildId ? "@everyone" : $"<@&{roleId}>",
-                embed: embed.Build(),
-                options: Options(ct),
-                allowedMentions: roleId == post.GuildId
-                    ? new AllowedMentions(AllowedMentionTypes.Everyone)
-                    : new AllowedMentions { RoleIds = [roleId] },
-                tags: tags));
+        mail.RequireMainReady();
 
-        return created.Id;
+        var (ping, mentions) = StaffMention(post.GuildId, roleId);
+        Embed starter = embed.Build();
+        ct.ThrowIfCancellationRequested();
+
+        return await AcceptedAsync(async () =>
+        {
+            IThreadChannel created = await forum.CreatePostAsync(
+                username,
+                archiveDuration: ThreadArchiveDuration.OneWeek,
+                text: ping,
+                embed: starter,
+                options: Options(ct),
+                allowedMentions: mentions,
+                tags: tags);
+
+            return (created.Id, StatusPending: unread is null || !created.AppliedTags.Contains(unread.Value.Id));
+        });
+    }
+
+    public async Task PingAsync(SylvanMailSettings settings, ulong threadId, CancellationToken ct)
+    {
+        try
+        {
+            using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromSeconds(10));
+            mail.RequireMainReady();
+
+            IMessageChannel thread = client.GetChannel(threadId) as SocketThreadChannel
+                ?? await MessageChannelAsync(client, threadId, timeout.Token);
+
+            var (ping, mentions) = StaffMention(settings.GuildId, settings.RoleId);
+            await thread.SendMessageAsync(ping, options: Options(timeout.Token), allowedMentions: mentions);
+        }
+        catch (Exception error)
+        {
+            LogFailure(logger, "unread ping", threadId, error);
+        }
     }
 
     public async Task<PostUpdateOutcome> SyncPostAsync(SylvanMailConversation conversation, bool close, bool refresh, CancellationToken ct)
@@ -198,8 +229,11 @@ public sealed class SylvanMailForum(DiscordSocketClient client, ILogger logger) 
         {
             IChannel? channel = await client.Rest.GetChannelAsync(threadId, Options(ct));
 
-            if (channel is not RestThreadChannel thread || thread.GuildId != conversation.GuildId || thread.ParentChannelId != conversation.ForumId)
+            if (channel is null)
                 return new Missing { Deadline = deadline };
+
+            if (channel is not RestThreadChannel thread || thread.GuildId != conversation.GuildId || thread.ParentChannelId != conversation.ForumId)
+                throw new BotCommandException("The mapped channel is not a post in the configured forum.");
 
             if (!close && (refresh || thread.IsArchived || thread.IsLocked))
                 await thread.ModifyAsync(
@@ -242,6 +276,11 @@ public sealed class SylvanMailForum(DiscordSocketClient client, ILogger logger) 
             return new Missing { Deadline = deadline };
         }
     }
+
+    private static (string Text, AllowedMentions Mentions) StaffMention(ulong guildId, ulong roleId) =>
+        roleId == guildId
+            ? ("@everyone", new AllowedMentions(AllowedMentionTypes.Everyone))
+            : ($"<@&{roleId}>", new AllowedMentions { RoleIds = [roleId] });
 
     private static ForumTag? FindStatusTag(IForumChannel forum, SylvanMailStatus status) =>
         forum.Tags
@@ -286,15 +325,16 @@ public sealed class SylvanMailForum(DiscordSocketClient client, ILogger logger) 
         }
         catch (Exception exception) when (!ct.IsCancellationRequested)
         {
-            logger.Warning(exception, "ModMail could not apply {Status} in post {ThreadId}", status, thread.Id);
+            logger.Warning("ModMail could not apply {Status} in post {ThreadId}: {Error}", status, thread.Id, exception.GetType().Name);
             return false;
         }
     }
 
     private async Task<ulong?> FindMatchingPostAsync(IEnumerable<IThreadChannel> posts, long number, CancellationToken ct)
     {
+        // Only check Sylvan's own starters. Staff can rename the thread.
         IEnumerable<IThreadChannel> ownPosts = posts
-            .Where(post => post.OwnerId == client.CurrentUser.Id);
+            .Where(post => post.OwnerId == mail.MainId);
 
         var caseReference = $"Case #{number}";
 
@@ -303,7 +343,7 @@ public sealed class SylvanMailForum(DiscordSocketClient client, ILogger logger) 
             // Forum posts and their starter messages have the same ID.
             IMessage? starter = await post.GetMessageAsync(post.Id, options: Options(ct));
 
-            if (starter?.Author.Id != client.CurrentUser.Id)
+            if (starter?.Author.Id != mail.MainId)
                 continue;
 
             var matchesEmbed = starter.Embeds

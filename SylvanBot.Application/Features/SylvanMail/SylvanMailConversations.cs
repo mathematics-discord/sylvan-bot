@@ -1,99 +1,77 @@
-﻿using SylvanBot.Application.Infrastructure.Data;
+﻿using Microsoft.EntityFrameworkCore;
+using SylvanBot.Application.Infrastructure.Data;
 
 namespace SylvanBot.Application.Features.SylvanMail;
 
 public sealed class SylvanMailConversations(ISylvanMailForum forum, SylvanMailLifecycle lifecycle)
 {
-    public async Task<SylvanMailConversation> GetOrCreateAsync(
+    public async Task<(ulong ThreadId, bool NewPost, bool Ping)> ReceiveAsync(
         BotDbContext db,
         SylvanMailSettings settings,
         SylvanMailMessage message,
-        SylvanMailOperation operation,
-        SylvanMailConversation? conversation,
         CancellationToken ct)
     {
-        if (conversation?.ThreadId is not null)
-        {
-            if (await lifecycle.SyncAsync(db, conversation, ct) is not PostUpdateOutcome.Missing)
-                return conversation;
+        SylvanMailConversation? post = await db.SylvanMailConversations
+            .Where(item => item.GuildId == settings.GuildId && item.ForumId == settings.ForumId && !item.Retired)
+            .SingleOrDefaultAsync(item => item.UserId == message.AuthorId, ct);
 
-            conversation.Retired = true;
+        if (post?.ThreadId is { } existing)
+        {
+            var becameUnread = post.ReceiveMail();
+
+            if (db.ChangeTracker.HasChanges())
+                await db.SaveChangesAsync(ct);
+
+            if (await lifecycle.SyncAsync(db, post, ct) is not PostUpdateOutcome.Missing)
+                return (existing, NewPost: false, Ping: becameUnread);
+
+            post.Retired = true;
             await db.SaveChangesAsync(ct);
-            conversation = null;
+            post = null;
         }
 
-        if (conversation is null)
+        if (post is null)
         {
-            conversation = new SylvanMailConversation { GuildId = settings.GuildId, ForumId = settings.ForumId, UserId = message.AuthorId };
-
-            conversation.ReceiveMail();
-            db.SylvanMailConversations.Add(conversation);
+            post = new SylvanMailConversation { GuildId = settings.GuildId, ForumId = settings.ForumId, UserId = message.AuthorId };
+            db.SylvanMailConversations.Add(post);
         }
 
-        operation.ConversationId = conversation.Id;
-        await db.SaveChangesAsync(ct);
+        post.ReceiveMail();
 
-        await CreateOrRecoverPostAsync(db, conversation, settings.RoleId, message.Username, ct);
+        if (post.CreationStarted)
+        {
+            post.ThreadId = await forum.RecoverPostAsync(post, ct);
+            await db.SaveChangesAsync(ct);
 
-        return conversation;
+            if (await lifecycle.SyncAsync(db, post, ct) is PostUpdateOutcome.Missing)
+                throw new BotCommandException("The recovered post disappeared before relay. This message was not sent.");
+        }
+        else
+        {
+            post.CreationStarted = true;
+            await db.SaveChangesAsync(ct);
+
+            try
+            {
+                (post.ThreadId, post.StatusPending) = await forum.CreatePostAsync(post, settings.RoleId, message.Username, ct);
+            }
+            catch (Exception error) when (error is not SylvanMailUnconfirmedException)
+            {
+                // Only an attempted write without a definite response needs reconciliation.
+                post.CreationStarted = false;
+                await db.SaveChangesAsync(CancellationToken.None);
+                throw;
+            }
+
+            post.NextRefreshAt = DateTimeOffset.UtcNow.AddDays(1);
+            await db.SaveChangesAsync(ct);
+        }
+
+        return (post.ThreadId.Value, NewPost: true, Ping: false);
     }
 
     internal static IQueryable<SylvanMailConversation> CurrentPosts(BotDbContext db) =>
         db.SylvanMailConversations
             .Where(item => item.ThreadId != null && !item.Retired)
             .Where(item => db.SylvanMailSettings.Any(settings => settings.GuildId == item.GuildId && settings.ForumId == item.ForumId));
-
-    private async Task CreateOrRecoverPostAsync(
-        BotDbContext db,
-        SylvanMailConversation conversation,
-        ulong roleId,
-        string username,
-        CancellationToken ct)
-    {
-        if (conversation.CreationStarted)
-        {
-            Optional<ulong> found = await forum.FindPostAsync(
-                conversation.GuildId,
-                conversation.ForumId,
-                conversation.Number,
-                ct);
-
-            if (found is not { HasValue: true, Value: var recoveredThread })
-
-                throw new BotCommandException(
-                    "An earlier post creation has an uncertain outcome. No replacement was created; staff must reconcile the saved attempt.");
-
-            conversation.ThreadId = recoveredThread;
-        }
-        else
-        {
-            conversation.CreationStarted = true;
-            await db.SaveChangesAsync(ct);
-
-            try
-            {
-                conversation.ThreadId = await forum.CreatePostAsync(
-                    new SylvanMailPost
-                    {
-                        GuildId = conversation.GuildId, ForumId = conversation.ForumId, Number = conversation.Number, UserId = conversation.UserId,
-                    },
-                    roleId,
-                    username,
-                    ct);
-            }
-            catch (BotCommandException)
-            {
-                // A definite refusal made no post. Only ambiguous requests require marker reconciliation.
-                conversation.CreationStarted = false;
-                await db.SaveChangesAsync(CancellationToken.None);
-
-                throw;
-            }
-        }
-
-        await db.SaveChangesAsync(ct);
-
-        if (await lifecycle.SyncAsync(db, conversation, ct) is PostUpdateOutcome.Missing)
-            throw new BotCommandException("The post disappeared before relay. This message was not sent.");
-    }
 }

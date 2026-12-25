@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using SylvanBot.Application.Features.Tickets;
 
 namespace SylvanBot.Application.Features.SylvanMail;
@@ -33,7 +34,14 @@ public sealed class SylvanMailSilence
         throw new BotCommandException("ModMail silences cannot be permanent.");
     }
 
-    public bool Covers(DateTimeOffset timestamp) => StartedAt <= timestamp && timestamp < (EndedAt ?? ExpiresAt);
+    public static Expression<Func<SylvanMailSilence, bool>> Covering(ulong guildId, ulong userId, DateTimeOffset sentAt) =>
+        item => item.GuildId == guildId
+            && item.UserId == userId
+            && item.StartedAt <= sentAt
+            && sentAt < (item.EndedAt ?? item.ExpiresAt);
+
+    public string Refusal() =>
+        $"Your message has not been delivered. Please try again <t:{(EndedAt ?? ExpiresAt).ToUnixTimeSeconds()}:R>.";
 
     public void End(DateTimeOffset now) => EndedAt ??= now < ExpiresAt ? now : ExpiresAt;
 }

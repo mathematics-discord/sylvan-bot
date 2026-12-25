@@ -2,6 +2,7 @@ using SylvanBot.Application.Features.Crabs;
 using SylvanBot.Application.Features.SylvanMail;
 using SylvanBot.Features.Announcements;
 using SylvanBot.Features.RoleReactions;
+using SylvanBot.Features.Tickets;
 using SylvanBot.Interactions;
 
 namespace SylvanBot.Features.Configuration;
@@ -24,8 +25,8 @@ public sealed partial class ConfigModule(
     AnnouncementRuntime announcements,
     CrabGame crabs,
     IHostApplicationLifetime lifetime,
-    Tickets.TicketCoordinator ticketCoordinator,
-    Tickets.TicketWorker ticketWorker
+    TicketCoordinator ticketCoordinator,
+    TicketWorker ticketWorker
 ) : SlashCommandBase
 {
     /// <summary>Saves distinct local text channels and privately confirms the configuration before background publication.</summary>
@@ -63,7 +64,7 @@ public sealed partial class ConfigModule(
     public async Task SylvanMailAsync(
         [Summary("enable", "The private forum for ModMail")] [ChannelTypes(ChannelType.Forum)]
         IChannel? enable = null,
-        [Summary("role", "The role to ping for new cases and after an inbound gap of three hours")]
+        [Summary("role", "The role to ping when a post is created or becomes Unread")]
         IRole? role = null,
         [Summary("close-after", "Hours to wait after resolving a post")]
         [Choice("6 hours", value: 6)]
@@ -76,11 +77,8 @@ public sealed partial class ConfigModule(
     {
         await DeferAsync(ephemeral: true);
 
-        var invalidForum = enable is not null && (enable is not IForumChannel forum || forum.GuildId != Context.Guild.Id);
-        var invalidRole = role is not null && role.Guild.Id != Context.Guild.Id;
-
-        if (invalidForum || invalidRole)
-            throw new BotCommandException("Choose a forum and a ping role from this guild. No settings changed.");
+        if (role is not null && role.Guild.Id != Context.Guild.Id)
+            throw new BotCommandException("Choose a ping role from this guild. No settings changed.");
 
         (SylvanMailSettings settings, var tagsReady) = await workflow.ConfigureAsync(
             Context.Guild.Id,

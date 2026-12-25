@@ -1,6 +1,4 @@
-﻿using System.Collections.Immutable;
-using System.Diagnostics;
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using SylvanBot.Application.Infrastructure.Data;
 
@@ -10,417 +8,204 @@ public sealed class SylvanMailWorkflow(
     IDbContextFactory<BotDbContext> contexts,
     ISylvanMailDiscord discord,
     ISylvanMailForum forum,
-    SylvanMailReporting reporting,
+    SylvanMailConfiguration configuration,
     SylvanMailConversations conversations,
     ILogger<SylvanMailWorkflow> logger)
 {
-    public async Task RelayAsync(SylvanMailMessage message, CancellationToken ct)
+    public const string Unavailable = "ModMail is temporarily unavailable. Your message was not relayed.";
+
+    public async Task RelayAsync(SylvanMailMessage message, CancellationToken ct, CancellationToken stoppingToken)
     {
-        // Outbound delivery is reachable only through author confirmation and a fresh draft read.
-        if (message.GuildId is not null)
-            return;
-
-        await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
-        await RelayLockedAsync(db, message, ct);
-    }
-
-    public Task RefuseBusyAsync(SylvanMailMessage message, CancellationToken ct) =>
-        RefuseAsync(message, "Not relayed: ModMail is temporarily busy. This message was refused; please send it again later.", ct);
-
-    public Task RefuseUnavailableAsync(SylvanMailMessage message, CancellationToken ct) =>
-        RefuseAsync(message, "Not relayed: ModMail is disconnected or not ready. Please send a new DM after service recovers.", ct);
-
-    internal async Task RelayLockedAsync(BotDbContext db, SylvanMailMessage message, CancellationToken ct)
-    {
-        SylvanMailSettings[] destinations = await db.SylvanMailSettings
-            .AsNoTracking()
-            .Take(2)
-            .ToArrayAsync(ct);
-
-        if (destinations.Length != 1)
+        if (configuration.Current is not { } settings)
         {
-            if (message.GuildId is not null)
-                throw new BotCommandException("Not sent: ModMail is no longer configured for this post.");
-
-            await ReportUnavailableAsync(message, ct);
+            await NotifyAsync(message, Unavailable, stoppingToken);
             return;
         }
 
-        SylvanMailSettings settings = destinations[0];
-        var toStaff = message.GuildId is null;
+        string prefix;
+        byte[][] files;
+        (ulong ThreadId, bool NewPost, bool Ping) post;
 
-        if (!toStaff && message.GuildId != settings.GuildId)
-            throw new BotCommandException("Not sent: this server is no longer configured for ModMail.");
-
-        SylvanMailConversation? conversation = await FindConversationAsync(db, settings, message, ct);
-
-        // The destination can change while Discord is fetching a confirmed draft.
-        if (!toStaff && conversation is null)
-            throw new BotCommandException("Not sent: this post is no longer in the current ModMail forum.");
-
-        SylvanMailOperation? previousAttempt = await db.SylvanMailOperations
-            .SingleOrDefaultAsync(item => item.SourceMessageId == message.SourceMessageId, ct);
-
-        if (previousAttempt is not null)
+        try
         {
-            // Never replay a silence refusal as a delivery error in the staff thread.
-            if (previousAttempt.State == SylvanMailDeliveryState.Silenced)
+            await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
+
+            SylvanMailSilence? silence = await db.SylvanMailSilences
+                .AsNoTracking()
+                .FirstOrDefaultAsync(SylvanMailSilence.Covering(settings.GuildId, message.AuthorId, message.Timestamp), ct);
+
+            if (silence is not null)
+            {
+                await NotifyAsync(message, silence.Refusal(), stoppingToken);
                 return;
+            }
 
-            var previousThread = await db.SylvanMailConversations
-                .Where(item => item.Id == previousAttempt.ConversationId)
-                .Select(item => item.ThreadId)
-                .SingleOrDefaultAsync(ct);
+            await forum.ValidateForumAsync(settings.GuildId, settings.ForumId, ct);
 
-            if (previousAttempt.RecoverInterruptedAttempt())
-                await db.SaveChangesAsync(ct);
-
-            await reporting.ReportAsync(db, message, previousThread, previousAttempt);
-            return;
-        }
-
-        var previousThreadId = conversation?.ThreadId;
-
-        SylvanMailOperation operation = new SylvanMailOperation
-        {
-            SourceMessageId = message.SourceMessageId,
-            SourceChannelId = message.SourceChannelId,
-            AuthorId = message.AuthorId,
-            GuildId = settings.GuildId,
-            ConversationId = conversation?.Id,
-            ToStaff = toStaff,
-        };
-
-        db.SylvanMailOperations.Add(operation);
-
-        SylvanMailSilence[] silences = [];
-
-        if (toStaff)
-        {
-            silences = await RecentSilencesAsync(db, settings.GuildId, message, ct);
-
-            if (await RefuseSilencedAsync(db, operation, message, silences, ct))
-                return;
-
-            conversation?.ReceiveMail();
-        }
-
-        await db.SaveChangesAsync(ct);
-
-        conversation = await DeliverAsync(db, settings, message, operation, conversation, ct);
-
-        if (conversation is null && operation.ConversationId.HasValue)
-            conversation = await db.SylvanMailConversations
-                .SingleOrDefaultAsync(item => item.Id == operation.ConversationId, ct);
-
-        var deliveredToStaff = toStaff && operation.State == SylvanMailDeliveryState.Delivered;
-
-        if (deliveredToStaff && conversation is { ThreadId: { } newThread } && newThread != previousThreadId)
             try
             {
-                await discord.SendTicketListAsync(conversation.GuildId, newThread, conversation.UserId, ct);
+                files = await PrepareAsync(message, ct);
             }
-            catch (Exception exception)
+            catch (BotCommandException rejection)
             {
-                // Ticket context is best effort and must not change the mail delivery outcome.
-                logger.LogWarning(
-                    exception,
-                    "ModMail ticket lookup failed in guild {GuildId}, thread {ThreadId}, for user {UserId}",
-                    conversation.GuildId,
-                    newThread,
-                    conversation.UserId);
+                await NotifyAsync(message, rejection.Message, stoppingToken);
+                return;
             }
 
-        await reporting.ReportAsync(db, message, conversation?.ThreadId, operation);
-
-        var deliveredToExistingPost = deliveredToStaff && conversation?.ThreadId == previousThreadId;
-
-        if (deliveredToExistingPost && previousThreadId is { } existingThread)
-            await discord.PingAfterGapAsync(settings.GuildId, settings.RoleId, existingThread, message, silences, ct);
-    }
-
-    private static Task<SylvanMailSilence[]> RecentSilencesAsync(
-        BotDbContext db,
-        ulong guildId,
-        SylvanMailMessage message,
-        CancellationToken ct)
-    {
-        // Include earlier silences so refused DMs do not suppress the next staff ping.
-        DateTimeOffset since = message.Timestamp - SylvanMailMessage.NotificationGap;
-
-        return db.SylvanMailSilences
-            .AsNoTracking()
-            .Where(item => item.GuildId == guildId && item.UserId == message.AuthorId)
-            .Where(item => item.StartedAt <= message.Timestamp && (item.EndedAt ?? item.ExpiresAt) > since)
-            .ToArrayAsync(ct);
-    }
-
-    private static Task<SylvanMailConversation?> FindConversationAsync(
-        BotDbContext db,
-        SylvanMailSettings settings,
-        SylvanMailMessage message,
-        CancellationToken ct)
-    {
-        IQueryable<SylvanMailConversation> active = db.SylvanMailConversations
-            .Where(item => item.GuildId == settings.GuildId && item.ForumId == settings.ForumId)
-            .Where(item => !item.Retired);
-
-        return message.GuildId is null
-            ? active
-                .SingleOrDefaultAsync(item => item.UserId == message.AuthorId, ct)
-            : active
-                .SingleOrDefaultAsync(item => item.ThreadId == message.SourceChannelId, ct);
-    }
-
-    private async Task<SylvanMailConversation?> DeliverAsync(
-        BotDbContext db,
-        SylvanMailSettings settings,
-        SylvanMailMessage message,
-        SylvanMailOperation operation,
-        SylvanMailConversation? conversation,
-        CancellationToken ct)
-    {
-        var toStaff = operation.ToStaff;
-        var stage = "validate";
-        var stageStarted = Stopwatch.GetTimestamp();
-
-        void NextStage(string next)
+            prefix = await discord.InboundPrefixAsync(settings.GuildId, message, ct);
+            post = await conversations.ReceiveAsync(db, settings, message, ct);
+        }
+        catch (Exception error)
         {
-            logger.LogDebug(
-                "ModMail delivery for source {SourceId}, stage {Stage}: {ElapsedMs} ms",
-                message.SourceMessageId,
-                stage,
-                Stopwatch.GetElapsedTime(stageStarted).TotalMilliseconds);
+            LogFailure(message, error);
+            await NotifyAsync(message, Unavailable, stoppingToken);
+            return;
+        }
 
-            stage = next;
-            stageStarted = Stopwatch.GetTimestamp();
+        Task ping = post.Ping ? forum.PingAsync(settings, post.ThreadId, ct) : Task.CompletedTask;
+        SylvanMailDestination destination = new SylvanMailDestination(SylvanMailDestinationKind.StaffThread, post.ThreadId);
+        SylvanMailDeliveryOutcome outcome = await PublishAsync(message, destination, prefix, files, ct);
+
+        if (outcome.State != SylvanMailDeliveryState.Delivered)
+        {
+            await Task.WhenAll(
+                ping,
+                NotifyAsync(message, outcome.MemberDetail, stoppingToken),
+                ReportStaffAsync(post.ThreadId, message.SourceMessageId, outcome.StaffDetail, reply: false, stoppingToken));
+
+            return;
         }
 
         try
         {
-            discord.RequireReady(toStaff ? SylvanMailDestinationKind.StaffThread : SylvanMailDestinationKind.MemberDm);
-
-            // Discord already accepted outgoing drafts; only inbound delivery needs destination validation.
-            if (toStaff)
-                await forum.ValidateForumAsync(settings.GuildId, settings.ForumId, ct);
-
-            SylvanMailContent.Validate(message);
-
-            // Download all attachments before publishing any of this message; retain at most 24 MiB of attachment payload.
-            NextStage("download_attachments");
-            ImmutableArray<byte[]>.Builder attachments = ImmutableArray.CreateBuilder<byte[]>(message.Attachments.Length);
-
-            foreach (SylvanMailAttachment attachment in message.Attachments)
-                attachments.Add(await discord.DownloadAsync(attachment, ct));
-
-            NextStage("resolve_conversation");
-
-            if (toStaff)
-                conversation = await conversations.GetOrCreateAsync(db, settings, message, operation, conversation, ct);
-
-            if (conversation is not { ThreadId: { } threadId })
-                throw new BotCommandException("The mapped post is unavailable. This message was not sent.");
-
-            NextStage("open_destination");
-            operation.DestinationChannelId = toStaff ? threadId : await discord.OpenDmAsync(conversation.UserId, ct);
-            await db.SaveChangesAsync(ct);
-
-            NextStage("publish_content");
-
-            await PublishContentAsync(
-                db,
-                settings.GuildId,
-                message,
-                operation,
-                operation.DestinationChannelId.Value,
-                attachments.ToImmutable(),
-                ct);
-
-            NextStage("save_outcome");
-            operation.MarkDelivered();
-            await db.SaveChangesAsync(ct);
+            await Task.WhenAll(
+                ping,
+                NotifyAsync(message, "Delivered to the Moderation Team", stoppingToken),
+                post.NewPost ? discord.SendTicketListAsync(settings.GuildId, post.ThreadId, message.AuthorId, ct) : Task.CompletedTask);
         }
-        catch (Exception exception)
+        catch (Exception error)
         {
-            NextStage("record_failure");
-
-            if (conversation is null && operation.ConversationId.HasValue)
-                conversation = await db.SylvanMailConversations
-                    .SingleOrDefaultAsync(
-                        item => item.Id == operation.ConversationId,
-                        CancellationToken.None);
-
-            var uncertainPost = toStaff && conversation is { CreationStarted: true, ThreadId: null };
-            Optional<string> refusal = exception is BotCommandException ? new Optional<string>(exception.Message) : default;
-            operation.RecordDeliveryFailure(uncertainPost, refusal);
-
-            // Attempt to save the failure outcome even during shutdown.
-            await db.SaveChangesAsync(CancellationToken.None);
-        }
-        finally
-        {
-            NextStage("finished");
-        }
-
-        return conversation;
-    }
-
-    private async Task PublishContentAsync(
-        BotDbContext db,
-        ulong guildId,
-        SylvanMailMessage message,
-        SylvanMailOperation operation,
-        ulong destinationChannelId,
-        ImmutableArray<byte[]> attachments,
-        CancellationToken ct)
-    {
-        SylvanMailDestination destination = new SylvanMailDestination(
-            operation.ToStaff ? SylvanMailDestinationKind.StaffThread : SylvanMailDestinationKind.MemberDm,
-            destinationChannelId);
-
-        var label = operation.ToStaff ? await discord.InboundPrefixAsync(guildId, message, ct) : message.OutboundPrefix;
-        ImmutableArray<string> chunks = SylvanMailContent.SplitContent(message.Content, 2000 - label.Length);
-        var ordinal = 0;
-
-        foreach (var chunk in chunks)
-            await SendPartAsync(db, operation, ordinal++, () => discord.SendTextAsync(destination, label + chunk, ct), ct);
-
-        for (var index = 0; index < message.Attachments.Length; index++)
-        {
-            SylvanMailAttachment attachment = message.Attachments[index];
-            var bytes = attachments[index];
-
-            await SendPartAsync(db, operation, ordinal++, () => discord.SendAttachmentAsync(destination, attachment, bytes, label, ct), ct);
+            LogFailure(message, error);
         }
     }
 
-    private async Task SendPartAsync(
-        BotDbContext db,
-        SylvanMailOperation operation,
-        int ordinal,
-        Func<Task<ulong>> send,
-        CancellationToken ct)
+    public async Task NotifyAsync(SylvanMailMessage message, string text, CancellationToken ct)
     {
-        discord.RequireReady(operation.ToStaff ? SylvanMailDestinationKind.StaffThread : SylvanMailDestinationKind.MemberDm);
-
-        SylvanMailDelivery part = operation.StartSendingPart(ordinal);
-        await db.SaveChangesAsync(ct);
-
-        part.MessageId = await send();
-
-        try
-        {
-            await db.SaveChangesAsync(ct);
-        }
-        catch
-        {
-            // Discord accepted the part. Without a saved ID, failure handling must count it as unconfirmed.
-            part.MessageId = null;
-            throw;
-        }
-    }
-
-    private async Task RefuseAsync(SylvanMailMessage message, string detail, CancellationToken ct)
-    {
-        // Do not wait behind relay's Discord calls when the transient buffer is full.
-        await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
-
-        var recorded = await db.SylvanMailOperations
-            .AnyAsync(item => item.SourceMessageId == message.SourceMessageId, ct);
-
-        if (recorded)
-            return;
-
-        SylvanMailSettings[] settings = await db.SylvanMailSettings
-            .AsNoTracking()
-            .Take(2)
-            .ToArrayAsync(ct);
-
-        if (settings.Length != 1)
-        {
-            await ReportUnavailableAsync(message, ct);
-            return;
-        }
-
-        SylvanMailSettings destination = settings[0];
-        var toStaff = message.GuildId is null;
-
-        IQueryable<SylvanMailConversation> conversationQuery = db.SylvanMailConversations
-            .AsNoTracking()
-            .Where(item => item.GuildId == destination.GuildId && item.ForumId == destination.ForumId && !item.Retired);
-
-        SylvanMailConversation? conversation = toStaff
-            ? await conversationQuery
-                .SingleOrDefaultAsync(item => item.UserId == message.AuthorId, ct)
-            : await conversationQuery
-                .SingleOrDefaultAsync(item => item.ThreadId == message.SourceChannelId, ct);
-
-        var mappedStaffPost = message.GuildId == destination.GuildId && conversation is not null;
-
-        if (!toStaff && !mappedStaffPost)
-            return;
-
-        SylvanMailOperation operation = new SylvanMailOperation
-        {
-            SourceMessageId = message.SourceMessageId,
-            SourceChannelId = message.SourceChannelId,
-            AuthorId = message.AuthorId,
-            GuildId = destination.GuildId,
-            ConversationId = conversation?.Id,
-            ToStaff = toStaff,
-        };
-
-        db.SylvanMailOperations.Add(operation);
-
-        if (toStaff)
-        {
-            SylvanMailSilence[] silences = await RecentSilencesAsync(db, destination.GuildId, message, ct);
-
-            if (await RefuseSilencedAsync(db, operation, message, silences, ct))
-                return;
-        }
-
-        operation.MarkRefused(detail);
-        await db.SaveChangesAsync(ct);
-
-        await reporting.ReportAsync(db, message, conversation?.ThreadId, operation);
-    }
-
-    private async Task<bool> RefuseSilencedAsync(
-        BotDbContext db,
-        SylvanMailOperation operation,
-        SylvanMailMessage message,
-        SylvanMailSilence[] silences,
-        CancellationToken ct)
-    {
-        if (!operation.RefuseIfSilenced(message.Timestamp, silences))
-            return false;
-
-        await db.SaveChangesAsync(ct);
+        using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
 
         try
         {
             SylvanMailDestination dm = new SylvanMailDestination(SylvanMailDestinationKind.MemberDm, message.SourceChannelId);
-            await discord.SendTextAsync(dm, operation.Detail, ct);
+            await discord.SendTextAsync(dm, text, timeout.Token);
         }
-        catch (Exception exception) when (!ct.IsCancellationRequested)
+        catch (Exception error)
         {
-            logger.LogWarning("ModMail silence refusal failed for {SourceId}: {Error}", message.SourceMessageId, exception.GetType().Name);
+            LogFailure(message, error);
         }
-
-        return true;
     }
 
-    private async Task ReportUnavailableAsync(SylvanMailMessage message, CancellationToken ct)
+    public async Task<ulong> RecipientAsync(ulong guildId, ulong forumId, ulong threadId, CancellationToken ct)
     {
-        if (message.GuildId is not null)
-            return;
+        await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
 
-        await discord.ReportAsync(
-            message,
-            threadId: default,
-            receiptId: default,
-            "ModMail is unavailable; your message was not relayed.",
-            ct);
+        return await SylvanMailConversations.CurrentPosts(db)
+                .Where(item => item.GuildId == guildId && item.ForumId == forumId && item.ThreadId == threadId)
+                .Select(item => (ulong?)item.UserId)
+                .SingleOrDefaultAsync(ct)
+            ?? throw new BotCommandException("The conversation is no longer mapped to this post.");
     }
+
+    public async Task<SylvanMailDeliveryOutcome> SendReplyAsync(
+        SylvanMailMessage message,
+        ulong userId,
+        DateTimeOffset expiry,
+        CancellationToken ct)
+    {
+        var files = await PrepareAsync(message, ct);
+
+        var channelId = await discord.OpenDmAsync(userId, ct);
+        SylvanMailDestination destination = new SylvanMailDestination(SylvanMailDestinationKind.MemberDm, channelId, expiry);
+        return await PublishAsync(message, destination, message.OutboundPrefix, files, ct);
+    }
+
+    public SylvanMailDeliveryOutcome Unsent(string detail, Exception error) =>
+        new SylvanMailDeliveryOutcome(SylvanMailDeliveryState.Unpublished, detail, discord.ResponseDetails(error));
+
+    public async Task ReportStaffAsync(
+        ulong threadId,
+        ulong sourceId,
+        string detail,
+        bool reply = true,
+        CancellationToken ct = default)
+    {
+        using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+
+        try
+        {
+            await discord.ReportAsync(threadId, sourceId, detail, reply, timeout.Token);
+        }
+        catch (Exception error)
+        {
+            logger.LogWarning("ModMail notice failed for {SourceId}: {Error}", sourceId, error.GetType().Name);
+        }
+    }
+
+    private async Task<byte[][]> PrepareAsync(SylvanMailMessage message, CancellationToken ct)
+    {
+        if (SylvanMailContent.ValidationError(message).TryGet(out var error))
+            throw new BotCommandException(error);
+
+        var files = new byte[message.Attachments.Length][];
+
+        for (var index = 0; index < files.Length; index++)
+            files[index] = await discord.DownloadAsync(message.Attachments[index], ct);
+
+        return files;
+    }
+
+    private async Task<SylvanMailDeliveryOutcome> PublishAsync(
+        SylvanMailMessage message,
+        SylvanMailDestination destination,
+        string prefix,
+        byte[][] files,
+        CancellationToken ct)
+    {
+        var confirmed = 0;
+
+        try
+        {
+            foreach (var chunk in SylvanMailContent.SplitContent(message.Content, 2000 - prefix.Length))
+            {
+                await discord.SendTextAsync(destination, prefix + chunk, ct);
+                confirmed++;
+
+                if (confirmed == 1)
+                    destination = destination with { ExpiresAt = null };
+            }
+
+            for (var index = 0; index < files.Length; index++)
+            {
+                await discord.SendAttachmentAsync(destination, message.Attachments[index], files[index], prefix, ct);
+                confirmed++;
+
+                if (confirmed == 1)
+                    destination = destination with { ExpiresAt = null };
+            }
+
+            return SylvanMailDeliveryOutcome.Complete;
+        }
+        catch (Exception error)
+        {
+            LogFailure(message, error);
+            return SylvanMailDeliveryOutcome.FromFailure(confirmed, error, discord.ResponseDetails(error));
+        }
+    }
+
+    private void LogFailure(SylvanMailMessage message, Exception error) =>
+        logger.LogWarning(
+            "ModMail failed for {SourceId}: {Error}",
+            message.SourceMessageId,
+            error.GetBaseException().GetType().Name);
 }

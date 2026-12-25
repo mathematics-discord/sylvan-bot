@@ -17,8 +17,9 @@ read it and reply. Their replies arrive in your DMs with ModMail, so you
 can carry on the conversation there. Send your messages to ModMail rather
 than the main Sylvan bot.
 
-You'll receive an acknowledgement when your message is delivered. This
-means it reached the staff conversation, not that someone has read it yet.
+After your whole message reaches the staff conversation, ModMail sends
+**Delivered to the Moderation Team**. Staff may not have read it yet.
+Edits and deletions do not carry over. Send a new DM to correct something.
 If Discord won't let you message ModMail, contact a staff member directly.
 
 If staff temporarily silence you, ModMail tells you when you can send
@@ -30,9 +31,15 @@ know when access is restored.
 
 Incoming mail appears in the private staff mail forum, with a separate
 post for each person. The opening message identifies them by username and
-user ID. Messages and attachments appear in the post, and the configured
-staff role is notified of new mail. Another message after a gap of at
-least three hours triggers a fresh notification.
+user ID. Messages and attachments appear in the post.
+
+Sylvan pings the configured role when it creates a post or when a DM changes
+an existing post to **Unread**. Further DMs stay quiet while the post is
+**Unread**, even after several days. Once staff write in the post, the next
+DM pings the role again, even if it arrives straight away.
+
+The ping can arrive before the message. If delivery fails, the post stays
+**Unread**. Check the delivery notice to see what reached the post.
 
 When tickets are enabled, the new staff post can also include the member’s
 [recent ticket history](../../staff/tickets/find-a-ticket/#in-a-modmail-conversation).
@@ -87,29 +94,37 @@ Both prepare the same draft. Neither chooses whether your name is shown.
 
 ### Send an anonymous reply
 
-Click ??? (`:levitate:`) on your own draft. The member sees **From staff:**
+Click 🕴️ (`:levitate:`) on your own draft. The member sees **From staff:**
 followed by your reply.
 
 ### Send a reply with your username
 
-Click ?? (`:person_standing:`) on your own draft. The member sees
+Click 🧍 (`:person_standing:`) on your own draft. The member sees
 **From &lt;username&gt;:** followed by your reply.
 
 ### Drafts and staff discussion
 
-Wait for Sylvan to add all three controls: ??? **Anonymous**, ?? **Signed**
-and ? **Cancel**. Only the draft's author can use them. Posting or editing
-a draft does not send it; the send reaction you choose determines attribution.
-Sylvan removes its own mention from delivered text.
+Wait for Sylvan to add 🕴️ **Anonymous**, 🧍 **Signed**, and ❌ **Cancel**.
+Only the draft's author can use them. Click ❌ to cancel, even if you've
+removed the mention.
 
-Click ? to cancel. Edit a cancelled draft to prepare it again. You can edit
-text and attachments before sending. ? means Discord accepted the whole reply;
-editing or deleting it afterwards does not change the member's copy.
-Choosing a different send reaction afterwards does not send a second copy.
+You can edit a draft before sending. Sylvan checks the latest text and
+attachments when you choose a send reaction. If you remove Sylvan's mention,
+you can put it back before sending. If neither a mention nor a ping-enabled
+reply to Sylvan remains, Sylvan sends nothing and explains why in the staff
+post. Sylvan removes its own mention from delivered text.
 
-Ordinary discussion without a Sylvan mention or a ping-enabled reply stays
-in the staff post. Other mentions in delivered replies do not notify anyone.
-For an old unsent draft with ??, edit it to get the new controls.
+Drafts expire 30 minutes after posting. Edits leave that deadline unchanged.
+After cancellation, expiry, a bot restart, or any send attempt (even one
+that fails), write a new post. Old controls may still be visible.
+
+✅ means Discord accepted the whole reply. Editing or deleting it afterwards
+does not change the member's copy. Choosing another send reaction cannot
+send a second copy.
+
+Ordinary discussion stays in the staff post. Editing it to mention Sylvan
+cannot turn it into a draft. Other mentions in delivered replies do not
+notify anyone.
 
 ### Technical details and delivery problems
 

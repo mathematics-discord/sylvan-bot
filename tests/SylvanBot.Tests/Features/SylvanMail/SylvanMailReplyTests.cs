@@ -5,6 +5,8 @@ namespace SylvanBot.Tests.Features.SylvanMail;
 [TestFixture]
 public sealed class SylvanMailReplyTests
 {
+    private static readonly SylvanMailAttachment File = new SylvanMailAttachment("url", "file.txt", 1, false);
+
     [TestCase("<@42> hello", arg2: false, arg3: false)]
     [TestCase("<@!42> hello", arg2: false, arg3: false)]
     [TestCase("<@42> hello", arg2: true, arg3: true)]
@@ -43,27 +45,52 @@ public sealed class SylvanMailReplyTests
     }
 
     [Test]
-    public void Parse_EditedBodyMention_KeepsReplyDraft()
+    public void Parse_OrdinaryDiscussion_LeavesNoDraft()
     {
-        // Arrange
-        SylvanMailReply? original = SylvanMailReply.Parse("<@42> hello", botId: 42, replyToBot: true, replyPingEnabled: true);
-
-        // Act
-        SylvanMailReply? edited = SylvanMailReply.Parse("hello", botId: 42, replyToBot: true, replyPingEnabled: true);
-
-        // Assert
-        original.ShouldNotBeNull().Content.ShouldBe("hello");
-        edited.ShouldNotBeNull().Content.ShouldBe("hello");
+        SylvanMailReply.Parse("What do you think?", 42, replyToBot: false, replyPingEnabled: false).ShouldBeNull();
     }
 
     [Test]
-    public void Parse_AttachmentOnlyMention_PreservesEmptyBodyForAttachmentValidation()
+    public void Parse_RemovedAndRestoredMention_UsesCurrentText()
     {
-        // Act
-        SylvanMailReply? draft = SylvanMailReply.Parse("<@42>", botId: 42, replyToBot: false, replyPingEnabled: false);
-
-        // Assert
-        draft.ShouldNotBeNull();
-        draft.Content.ShouldBeEmpty();
+        SylvanMailReply.Parse("<@42> original", 42, false, false).ShouldNotBeNull();
+        SylvanMailReply.Parse("edited", 42, false, false).ShouldBeNull();
+        SylvanMailReply? restored = SylvanMailReply.Parse("<@!42> edited <@99> <@42>", 42, false, false);
+        restored.ShouldNotBeNull().Content.ShouldBe("edited <@99>");
     }
+
+    [Test]
+    public void Validation_MentionOnly_NeedsAnAttachment()
+    {
+        SylvanMailReply reply = SylvanMailReply.Parse("<@42>", 42, false, false).ShouldNotBeNull();
+        SylvanMailMessage message = Message(reply.Content);
+
+        SylvanMailContent.ValidationError(message).Value.ShouldContain("no supported text");
+        SylvanMailContent.ValidationError(message with { Attachments = [File] }).HasValue.ShouldBeFalse();
+    }
+
+    [Test]
+    public void Validation_UnsupportedContent_RejectsEvenWithText()
+    {
+        SylvanMailContent.ValidationError(Message("hello") with { UnsupportedContent = true }).Value.ShouldContain("unsupported");
+    }
+
+    [TestCase(16000, 10, 1, false)]
+    [TestCase(16001, 0, 0, true)]
+    [TestCase(1, 11, 1, true)]
+    [TestCase(1, 1, 8388609, true)]
+    [TestCase(1, 3, 8388608, false)]
+    [TestCase(1, 4, 8388608, true)]
+    public void Validation_EnforcesPayloadLimits(int length, int count, int bytes, bool rejected)
+    {
+        SylvanMailMessage message = Message(new string('a', length)) with
+        {
+            Attachments = [.. Enumerable.Repeat(File with { Size = bytes }, count)],
+        };
+
+        SylvanMailContent.ValidationError(message).HasValue.ShouldBe(rejected);
+    }
+
+    private static SylvanMailMessage Message(string content) =>
+        new SylvanMailMessage(1, 2, 3, DateTimeOffset.UnixEpoch, "staff", content, [], false);
 }

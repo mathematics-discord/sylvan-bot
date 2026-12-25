@@ -9,10 +9,8 @@ public sealed class SylvanMailClient : IDisposable
     private readonly SylvanMailOptions _options;
     private readonly ILogger _logger;
     private readonly TaskCompletionSource _mainReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-    private readonly TaskCompletionSource _mailReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     private volatile SocketSelfUser? _mainReadyUser;
-    private volatile SocketSelfUser? _mailReadyUser;
-    private volatile bool _started;
+    private volatile bool _authenticated;
     private int _disposed;
 
     public SylvanMailClient(DiscordSocketClient main, IOptions<SylvanMailOptions> options, ILogger logger)
@@ -26,41 +24,40 @@ public sealed class SylvanMailClient : IDisposable
 
         _main.Ready += MainReadyAsync;
         _main.Disconnected += MainDisconnectedAsync;
-        Client.Ready += MailReadyAsync;
         Client.Disconnected += MailDisconnectedAsync;
         Client.Log += LogAsync;
     }
 
     public DiscordSocketClient Client { get; }
 
-    // Discord.NET retains the Ready session's user on RESUMED, but replaces it on a new READY.
-    // ConnectionState closes admission during disconnect; a new session must finish Ready again.
-    public bool IsDmReady => _started
-        && Client.ConnectionState == ConnectionState.Connected
-        && _mailReadyUser is not null
-        && ReferenceEquals(Client.CurrentUser, _mailReadyUser);
+    public ulong MainId => _mainReadyUser?.Id ?? _main.CurrentUser.Id;
 
-    public bool IsReady => IsDmReady
-        && _main.ConnectionState == ConnectionState.Connected
-        && _mainReadyUser is not null
-        && ReferenceEquals(_main.CurrentUser, _mainReadyUser);
+    public bool IsAuthenticated => _authenticated;
 
-    public void RequireDmReady()
+    // RESUMED restores the previous user. A fresh READY replaces it before Ready fires.
+    public bool IsMainReady => _main.ConnectionState == ConnectionState.Connected
+        && _mainReadyUser is { } readyUser
+        && ReferenceEquals(_main.CurrentUser, readyUser);
+
+    public void RequireAuthenticated()
     {
-        if (!IsDmReady)
-            throw new BotCommandException("ModMail's DM connection is unavailable.");
+        if (!_authenticated)
+            throw new BotCommandException("ModMail is unavailable.");
     }
 
-    public void RequireReady()
+    public void RequireMainReady()
     {
-        if (!IsReady)
-            throw new BotCommandException("Not sent: ModMail is disconnected or not ready. Prepare a new draft after service recovers.");
+        if (!IsMainReady)
+            throw new BotCommandException("Main Sylvan is unavailable.");
     }
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
         using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(TimeSpan.FromSeconds(60));
+        TaskCompletionSource<SocketSelfUser> ready = new TaskCompletionSource<SocketSelfUser>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        Client.Ready += MailReadyAsync;
 
         try
         {
@@ -68,17 +65,18 @@ public sealed class SylvanMailClient : IDisposable
             await Client.LoginAsync(TokenType.Bot, _options.Token).WaitAsync(deadline.Token);
             RestApplication application = await Client.Rest.GetApplicationInfoAsync(new RequestOptions { CancelToken = deadline.Token });
 
-            if (application.Id != _options.BotId || application.Id == _main.CurrentUser.Id)
+            if (application.Id != _options.BotId || application.Id == MainId)
                 throw new InvalidOperationException("Unexpected ModMail bot identity.");
 
-            _logger.Information("ModMail authenticated as bot {MailBotId}; main bot {MainBotId}", application.Id, _main.CurrentUser.Id);
+            _logger.Information("ModMail authenticated as bot {MailBotId}; main bot {MainBotId}", application.Id, MainId);
+            _authenticated = true;
+
             await Client.StartAsync().WaitAsync(deadline.Token);
-            await _mailReady.Task.WaitAsync(deadline.Token);
+            SocketSelfUser user = await ready.Task.WaitAsync(deadline.Token);
 
-            if (Client.CurrentUser is not { IsBot: true } user || user.Id != _options.BotId || user.Id == _main.CurrentUser.Id)
+            if (!user.IsBot || user.Id != _options.BotId)
                 throw new InvalidOperationException("Unexpected ModMail bot identity.");
 
-            _started = true;
             _logger.Information("ModMail relay ready");
 
             return;
@@ -89,14 +87,24 @@ public sealed class SylvanMailClient : IDisposable
             using CancellationTokenSource cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(10));
             await StopAsync(cleanup.Token);
         }
+        finally
+        {
+            Client.Ready -= MailReadyAsync;
+        }
 
         // Do not retain a credential-bearing library exception in host diagnostics.
         throw new InvalidOperationException("ModMail startup failed; check configuration, bot identity and connectivity.");
+
+        Task MailReadyAsync()
+        {
+            ready.TrySetResult(Client.CurrentUser);
+            return Task.CompletedTask;
+        }
     }
 
     public async Task StopAsync(CancellationToken cancellationToken)
     {
-        _started = false;
+        _authenticated = false;
 
         try
         {
@@ -114,10 +122,9 @@ public sealed class SylvanMailClient : IDisposable
         if (Interlocked.Exchange(ref _disposed, value: 1) != 0)
             return;
 
-        _started = false;
+        _authenticated = false;
         _main.Ready -= MainReadyAsync;
         _main.Disconnected -= MainDisconnectedAsync;
-        Client.Ready -= MailReadyAsync;
         Client.Disconnected -= MailDisconnectedAsync;
         Client.Log -= LogAsync;
         Client.Dispose();
@@ -131,15 +138,6 @@ public sealed class SylvanMailClient : IDisposable
         return Task.CompletedTask;
     }
 
-    private Task MailReadyAsync()
-    {
-        _mailReadyUser = Client.CurrentUser;
-        _mailReady.TrySetResult();
-        _logger.Information("ModMail gateway ready as bot {BotId}", Client.CurrentUser.Id);
-
-        return Task.CompletedTask;
-    }
-
     private Task MainDisconnectedAsync(Exception exception)
     {
         _logger.Warning("Main gateway disconnected; ModMail relay paused");
@@ -149,7 +147,7 @@ public sealed class SylvanMailClient : IDisposable
 
     private Task MailDisconnectedAsync(Exception exception)
     {
-        _logger.Warning("ModMail gateway disconnected; relay paused");
+        _logger.Warning("ModMail gateway disconnected");
 
         return Task.CompletedTask;
     }

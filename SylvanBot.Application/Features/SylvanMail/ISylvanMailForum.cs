@@ -6,9 +6,11 @@ public interface ISylvanMailForum
 
     Task<bool> EnsureStatusTagsAsync(ulong guildId, ulong forumId, CancellationToken ct);
 
-    Task<Optional<ulong>> FindPostAsync(ulong guildId, ulong forumId, long number, CancellationToken ct);
+    Task<ulong> RecoverPostAsync(SylvanMailConversation post, CancellationToken ct);
 
-    Task<ulong> CreatePostAsync(SylvanMailPost post, ulong roleId, string username, CancellationToken ct);
+    Task<(ulong ThreadId, bool StatusPending)> CreatePostAsync(SylvanMailConversation post, ulong roleId, string username, CancellationToken ct);
+
+    Task PingAsync(SylvanMailSettings settings, ulong threadId, CancellationToken ct);
 
     Task<PostUpdateOutcome> SyncPostAsync(SylvanMailConversation conversation, bool close, bool refresh, CancellationToken ct);
 }

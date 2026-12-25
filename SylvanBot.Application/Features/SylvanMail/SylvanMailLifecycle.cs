@@ -11,18 +11,23 @@ public sealed class SylvanMailLifecycle(
     SylvanMailLocks locks,
     ILogger<SylvanMailLifecycle> logger)
 {
-    public async Task MarkReadAsync(ulong threadId, CancellationToken ct)
+    public async Task<bool> MarkReadAsync(ulong guildId, ulong forumId, ulong threadId, CancellationToken ct)
     {
         await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
 
         SylvanMailConversation? post = await CurrentPosts(db)
-            .SingleOrDefaultAsync(item => item.ThreadId == threadId, ct);
+            .SingleOrDefaultAsync(item => item.GuildId == guildId && item.ForumId == forumId && item.ThreadId == threadId, ct);
 
-        if (post?.MarkRead() != true)
-            return;
+        if (post is null)
+            return false;
 
-        await db.SaveChangesAsync(ct);
-        await SyncAsync(db, post, ct);
+        if (post.MarkRead())
+        {
+            await db.SaveChangesAsync(ct);
+            await SyncAsync(db, post, ct);
+        }
+
+        return true;
     }
 
     public async Task<PostUpdateOutcome> ResolveAsync(ulong threadId, CancellationToken ct)
@@ -111,7 +116,9 @@ public sealed class SylvanMailLifecycle(
         if (refresh)
             post.NextRefreshAt = now.AddDays(1);
 
-        await db.SaveChangesAsync(ct);
+        if (db.ChangeTracker.HasChanges())
+            await db.SaveChangesAsync(ct);
+
         return outcome;
     }
 
@@ -125,7 +132,7 @@ public sealed class SylvanMailLifecycle(
         }
         catch (Exception exception) when (!ct.IsCancellationRequested)
         {
-            logger.LogWarning(exception, "ModMail could not update post {ThreadId}", post.ThreadId);
+            logger.LogWarning("ModMail could not update post {ThreadId}: {Error}", post.ThreadId, exception.GetType().Name);
             return new PostUpdateOutcome.Unconfirmed { Deadline = post.ClosesAt.ToOptional() };
         }
     }
@@ -173,7 +180,7 @@ public sealed class SylvanMailLifecycle(
             }
             catch (Exception exception) when (!ct.IsCancellationRequested)
             {
-                logger.LogWarning(exception, "ModMail maintenance failed for conversation {ConversationId}", id);
+                logger.LogWarning("ModMail maintenance failed for conversation {ConversationId}: {Error}", id, exception.GetType().Name);
             }
             finally
             {

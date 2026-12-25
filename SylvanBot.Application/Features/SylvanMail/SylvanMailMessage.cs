@@ -9,16 +9,9 @@ public sealed record SylvanMailMessage(
     ulong AuthorId,
     DateTimeOffset Timestamp,
     string Username,
-    ulong? GuildId,
     string Content,
     ImmutableArray<SylvanMailAttachment> Attachments,
     bool UnsupportedContent,
-    string OutboundPrefix = "")
-{
-    public static readonly TimeSpan NotificationGap = TimeSpan.FromHours(3);
-
-    public bool SuppressesStaffPing(ulong authorId, DateTimeOffset sentAt, IReadOnlyList<SylvanMailSilence> silences) =>
-        authorId == AuthorId && Timestamp - sentAt < NotificationGap && !silences.Any(item => item.Covers(sentAt));
-}
+    string OutboundPrefix = "");
 
 public sealed record SylvanMailAttachment(string Url, string Filename, int Size, bool Spoiler);

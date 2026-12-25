@@ -21,9 +21,6 @@ public sealed class SylvanMailConfiguration(IDbContextFactory<BotDbContext> cont
         _current = await db.SylvanMailSettings.SingleOrDefaultAsync(ct);
     }
 
-    public async Task<bool> PrepareTagsAsync(SylvanMailSettings settings, CancellationToken ct) =>
-        IsDestination(settings.GuildId, settings.ForumId) && await forum.EnsureStatusTagsAsync(settings.GuildId, settings.ForumId, ct);
-
     public async Task<(SylvanMailSettings Settings, bool TagsReady)> ConfigureAsync(
         ulong guildId,
         Optional<ulong> forumId,
