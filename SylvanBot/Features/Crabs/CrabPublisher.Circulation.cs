@@ -39,7 +39,7 @@ public sealed partial class CrabPublisher
             throw new UnauthorizedAccessException("Unexpected Gazette role name.");
 
         // Threads inherit overwrites from their parent channel. Discord.NET throws if asked for their own.
-        var hasOverwrite = guild.Channels
+        bool hasOverwrite = guild.Channels
             .Where(channel => channel is not SocketThreadChannel)
             .SelectMany(channel => channel.PermissionOverwrites)
             .Any(entry => entry.TargetType == PermissionTarget.Role && entry.TargetId == role.Id);
@@ -63,7 +63,7 @@ public sealed partial class CrabPublisher
 
     private Task RoleDeletedAsync(SocketRole role)
     {
-        if (_roles.TryGetValue(role.Guild.Id, out var bound) && role.Id == bound)
+        if (_roles.TryGetValue(role.Guild.Id, out ulong bound) && role.Id == bound)
             game.Refresh(role.Guild.Id, RefreshScope.Configuration);
 
         return Task.CompletedTask;
@@ -71,11 +71,11 @@ public sealed partial class CrabPublisher
 
     private async Task MemberUpdatedAsync(Cacheable<SocketGuildUser, ulong> before, SocketGuildUser after)
     {
-        if (!_roles.TryGetValue(after.Guild.Id, out var role))
+        if (!_roles.TryGetValue(after.Guild.Id, out ulong role))
             return;
 
-        var held = before.HasValue && ((IGuildUser)before.Value).RoleIds.Contains(role);
-        var holds = ((IGuildUser)after).RoleIds.Contains(role);
+        bool held = before.HasValue && ((IGuildUser)before.Value).RoleIds.Contains(role);
+        bool holds = ((IGuildUser)after).RoleIds.Contains(role);
 
         if (held == holds)
             return;
@@ -125,7 +125,7 @@ public sealed partial class CrabPublisher
 
     private void RetryCirculation(DateTimeOffset now)
     {
-        foreach ((var guild, DateTimeOffset retry) in _circulationRetries)
+        foreach ((ulong guild, DateTimeOffset retry) in _circulationRetries)
             if (now >= retry)
             {
                 _circulationRetries.Remove(guild);
@@ -142,7 +142,7 @@ public sealed partial class CrabPublisher
 
         try
         {
-            var role = await EnsureRoleAsync(guild, settings, options, ct);
+            ulong role = await EnsureRoleAsync(guild, settings, options, ct);
             _roles[guild.Id] = role;
 
             if (await RestoreAsync(guild, role, options, log, ct))
@@ -154,7 +154,7 @@ public sealed partial class CrabPublisher
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             // Role faults must not block redactions, permanent boards, or silent repairs.
-            var reason = ex is UnauthorizedAccessException ? ex.Message : ex.GetType().Name;
+            string reason = ex is UnauthorizedAccessException ? ex.Message : ex.GetType().Name;
             log.Warning("Gazette circulation blocked for role {RoleId} ({Reason})", settings.GazetteRoleId, reason);
         }
 
@@ -207,12 +207,12 @@ public sealed partial class CrabPublisher
         if (settings.GazetteRoleCreation is null)
             await game.SaveGazetteRoleAsync(settings, Guid.NewGuid(), roleId: null, ct);
 
-        var temporary = $"crab-gazette-{settings.GazetteRoleCreation:N}";
+        string temporary = $"crab-gazette-{settings.GazetteRoleCreation:N}";
 
         IEnumerable<(ulong Id, string Name)> candidates = guild.Roles
             .Select(role => (role.Id, role.Name));
 
-        if (TemporaryRole(candidates, temporary).TryGet(out var id))
+        if (TemporaryRole(candidates, temporary).TryGet(out ulong id))
             return guild.GetRole(id);
 
         return await guild.CreateRoleAsync(
@@ -233,10 +233,10 @@ public sealed partial class CrabPublisher
         _subscribers[guild.Id] = [.. known.Keys];
         CheckKnownHolders(guild, role, known);
         Dictionary<ulong, GazetteSubscriber> changes = PendingChanges(guild, role, known);
-        var failures = 0;
+        int failures = 0;
 
         // Continue past failures in other batches. Successfully applied grants need no cursor on restart.
-        var cursor = _lastRestored.GetValueOrDefault(guild.Id);
+        ulong cursor = _lastRestored.GetValueOrDefault(guild.Id);
 
         IEnumerable<GazetteSubscriber> batch = changes.Values
             .OrderBy(row => row.UserId <= cursor)
@@ -273,7 +273,7 @@ public sealed partial class CrabPublisher
             .Where(row => row.Pending(role))
             .ToDictionary(row => row.UserId);
 
-        foreach (((ulong Guild, ulong User) key, var change) in _memberChanges)
+        foreach (((ulong Guild, ulong User) key, ulong? change) in _memberChanges)
         {
             if (key.Guild != guild.Id)
                 continue;
@@ -298,7 +298,7 @@ public sealed partial class CrabPublisher
         // A complete cache can identify possible manual grants and returns. A cache diff cannot unsubscribe.
         foreach (SocketGuildUser member in guild.Users)
         {
-            var holds = HasRole(member, role);
+            bool holds = HasRole(member, role);
 
             if (known.TryGetValue(member.Id, out GazetteSubscriber? row))
             {
@@ -318,10 +318,10 @@ public sealed partial class CrabPublisher
         CancellationToken ct)
     {
         (ulong Id, ulong UserId) key = (guild.Id, row.UserId);
-        var removal = _memberChanges.GetValueOrDefault(key);
+        ulong? removal = _memberChanges.GetValueOrDefault(key);
         RestGuildUser? member = await FindMemberAsync(row, options);
-        var holds = HasRole(member, role);
-        var removed = member is not null && !holds && removal == role && row.AppliedRoleId == role;
+        bool holds = HasRole(member, role);
+        bool removed = member is not null && !holds && removal == role && row.AppliedRoleId == role;
 
         if (removed)
         {

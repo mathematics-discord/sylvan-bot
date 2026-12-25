@@ -42,7 +42,7 @@ public sealed class RpsExpiryWorker(DiscordSocketClient client, RpsGames games, 
     private async Task RepairAsync(RpsMatch match, CancellationToken ct)
     {
         RequestOptions options = new RequestOptions { CancelToken = ct };
-        var messageId = match.MessageId!.Value;
+        ulong messageId = match.MessageId!.Value;
 
         IMessageChannel? channel;
 
@@ -55,7 +55,7 @@ public sealed class RpsExpiryWorker(DiscordSocketClient client, RpsGames games, 
             channel = null;
         }
 
-        var playTimeout = channel is not null && match.Status == MatchStatus.Open;
+        bool playTimeout = channel is not null && match.Status == MatchStatus.Open;
 
         if (playTimeout)
         {

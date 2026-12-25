@@ -6,20 +6,18 @@ using SylvanBot.Application.Infrastructure.Data;
 
 namespace SylvanBot.Features.WorkingHours;
 
-using DotNext;
-
 public sealed class WorkingHoursConfiguration(
     DiscordSocketClient client,
     IDbContextFactory<BotDbContext> contexts,
     WorkingHoursGuildRules rules
 )
 {
-    public async Task<string> UpdateAsync(ulong guildId, WorkingConditionsChange change, Optional<ulong> roleId, CancellationToken ct)
+    public async Task<string> UpdateAsync(ulong guildId, WorkingConditionsChange change, DotNext.Optional<ulong> roleId, CancellationToken ct)
     {
         await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
         WorkingHoursSettings? settings = await db.WorkingHoursSettings.FindAsync([guildId], ct);
 
-        var isNew = settings is null;
+        bool isNew = settings is null;
         settings ??= new WorkingHoursSettings { GuildId = guildId };
 
         ApplyConfigurationChange(settings, change, roleId);
@@ -39,7 +37,7 @@ public sealed class WorkingHoursConfiguration(
         };
     }
 
-    private void ApplyConfigurationChange(WorkingHoursSettings settings, WorkingConditionsChange change, Optional<ulong> roleId)
+    private void ApplyConfigurationChange(WorkingHoursSettings settings, WorkingConditionsChange change, DotNext.Optional<ulong> roleId)
     {
         SocketGuild? guild = client.GetGuild(settings.GuildId);
 
@@ -47,7 +45,7 @@ public sealed class WorkingHoursConfiguration(
         {
             SocketRole? role = guild?.GetRole(submittedId);
 
-            var available = client.ConnectionState == ConnectionState.Connected && guild is { IsConnected: true };
+            bool available = client.ConnectionState == ConnectionState.Connected && guild is { IsConnected: true };
 
             if (!available || role is null)
                 throw new BotCommandException("The selected role is unavailable in this guild. No settings changed.");

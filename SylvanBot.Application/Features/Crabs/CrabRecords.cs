@@ -18,7 +18,7 @@ public sealed partial class CrabRecords(IDbContextFactory<BotDbContext> contexts
     {
         await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
 
-        var destination = await db.TicketConfigurations
+        ulong? destination = await db.TicketConfigurations
             .Where(row => row.GuildId == guildId && row.Enabled)
             .Join(
                 db.CrabSettings,
@@ -163,8 +163,10 @@ public sealed partial class CrabRecords(IDbContextFactory<BotDbContext> contexts
             {
                 Population = group.Count(),
                 Active = group.Count(crab => crab.Active),
-                SmallGrand = group.Sum(crab => crab.GrandShipCommands + crab.GrandSquadronCommands
-                    + crab.GrandTaskGroupCommands + crab.GrandFlotillaCommands),
+                SmallGrand = group.Sum(crab => crab.GrandShipCommands
+                    + crab.GrandSquadronCommands
+                    + crab.GrandTaskGroupCommands
+                    + crab.GrandFlotillaCommands),
                 Named = group.Count(crab => crab.StoredNamer != null),
                 Inspections = group.Sum(crab => crab.Inspections),
                 Expeditions = group.Sum(crab => crab.Commands),
@@ -223,7 +225,7 @@ public sealed partial class CrabRecords(IDbContextFactory<BotDbContext> contexts
 
     private static async Task<Optional<Navy>> ReadNavyAsync(BotDbContext db, ulong guildId, CancellationToken ct)
     {
-        var holder = await db.CrabTenures
+        int? holder = await db.CrabTenures
             .Where(term => term.GuildId == guildId && term.EndedAtUtc == null)
             .Select(term => (int?)term.Holder)
             .SingleOrDefaultAsync(ct);

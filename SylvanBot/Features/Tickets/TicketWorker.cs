@@ -145,7 +145,7 @@ public sealed class TicketWorker(
         {
             await using BotDbContext db = await contextFactory.CreateDbContextAsync(token);
 
-            var afterCursor = cursor;
+            ulong afterCursor = cursor;
 
             List<TicketConfiguration> configurations = await db.TicketConfigurations
                 .AsNoTracking()
@@ -163,7 +163,7 @@ public sealed class TicketWorker(
 
             foreach (TicketConfiguration config in configurations)
             {
-                var auditCurrent = false;
+                bool auditCurrent = false;
 
                 try
                 {
@@ -218,7 +218,7 @@ public sealed class TicketWorker(
                     if (ids.Count == 0)
                         break;
 
-                    foreach (var id in ids)
+                    foreach (long id in ids)
 
                         try
                         {

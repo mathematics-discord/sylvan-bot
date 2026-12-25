@@ -16,7 +16,7 @@ public sealed class TicketModerationRulesTests
         TicketActor actor = new TicketActor(GuildId: 1, UserId: 2, IsAdministrator: false, timeout, ban);
 
         // Act
-        var result = ticket.CanCorrect(actor);
+        bool result = ticket.CanCorrect(actor);
 
         // Assert
         result.ShouldBe(allowed);
@@ -39,7 +39,7 @@ public sealed class TicketModerationRulesTests
             CanViewAuditLog: senior);
 
         // Act
-        var allowed = ticket.CanCorrect(actor);
+        bool allowed = ticket.CanCorrect(actor);
 
         // Assert
         allowed.ShouldBe(expected);
@@ -82,7 +82,7 @@ public sealed class TicketModerationRulesTests
 
         // Act
         moderator.Version++;
-        var due = moderator.IsDeliveryDue(ticketId: 1, now.AddSeconds(30));
+        bool due = moderator.IsDeliveryDue(ticketId: 1, now.AddSeconds(30));
 
         // Assert
         due.ShouldBeFalse();
@@ -97,9 +97,9 @@ public sealed class TicketModerationRulesTests
         TicketModerator moderator = new TicketModerator { ActiveTicketId = 1, NextDeliveryUtc = now.AddDays(1) };
 
         // Act
-        var newTicketDue = moderator.IsDeliveryDue(ticketId: 2, now);
+        bool newTicketDue = moderator.IsDeliveryDue(ticketId: 2, now);
         moderator.NextDeliveryUtc = null;
-        var requestedDue = moderator.IsDeliveryDue(ticketId: 1, now);
+        bool requestedDue = moderator.IsDeliveryDue(ticketId: 1, now);
 
         // Assert
         newTicketDue.ShouldBeTrue();
@@ -126,9 +126,9 @@ public sealed class TicketModerationRulesTests
             CanManageRoles: action == TicketAction.Role);
 
         // Act
-        var allowed = ticket.CanCorrect(owner);
-        var other = ticket.CanCorrect(owner with { UserId = 9 });
-        var unprivileged = ticket.CanCorrect(new TicketActor(GuildId: 1, UserId: 2, IsAdministrator: false, CanTimeoutMembers: false));
+        bool allowed = ticket.CanCorrect(owner);
+        bool other = ticket.CanCorrect(owner with { UserId = 9 });
+        bool unprivileged = ticket.CanCorrect(new TicketActor(GuildId: 1, UserId: 2, IsAdministrator: false, CanTimeoutMembers: false));
 
         // Assert
         allowed.ShouldBeTrue();
@@ -145,7 +145,7 @@ public sealed class TicketModerationRulesTests
         TicketActor actor = new TicketActor(GuildId: 1, UserId: 9, IsAdministrator: false, CanTimeoutMembers: true, CanViewAuditLog: canReview);
 
         // Act
-        var allowed = ticket.CanCorrect(actor);
+        bool allowed = ticket.CanCorrect(actor);
 
         // Assert
         allowed.ShouldBe(expected);

@@ -36,7 +36,7 @@ public sealed class TicketPublisher(
         Ticket ticket = await db.Tickets
             .SingleAsync(value => value.GuildId == guildId && value.Id == id, token);
 
-        var changed = false;
+        bool changed = false;
 
         try
         {

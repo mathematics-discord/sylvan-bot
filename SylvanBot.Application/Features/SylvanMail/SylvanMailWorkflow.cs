@@ -122,9 +122,9 @@ public sealed class SylvanMailWorkflow(
         DateTimeOffset expiry,
         CancellationToken ct)
     {
-        var files = await PrepareAsync(message, ct);
+        byte[][] files = await PrepareAsync(message, ct);
 
-        var channelId = await discord.OpenDmAsync(userId, ct);
+        ulong channelId = await discord.OpenDmAsync(userId, ct);
         SylvanMailDestination destination = new SylvanMailDestination(SylvanMailDestinationKind.MemberDm, channelId, expiry);
         return await PublishAsync(message, destination, message.OutboundPrefix, files, ct);
     }
@@ -154,12 +154,12 @@ public sealed class SylvanMailWorkflow(
 
     private async Task<byte[][]> PrepareAsync(SylvanMailMessage message, CancellationToken ct)
     {
-        if (SylvanMailContent.ValidationError(message).TryGet(out var error))
+        if (SylvanMailContent.ValidationError(message).TryGet(out string? error))
             throw new BotCommandException(error);
 
-        var files = new byte[message.Attachments.Length][];
+        byte[][] files = new byte[message.Attachments.Length][];
 
-        for (var index = 0; index < files.Length; index++)
+        for (int index = 0; index < files.Length; index++)
             files[index] = await discord.DownloadAsync(message.Attachments[index], ct);
 
         return files;
@@ -172,11 +172,11 @@ public sealed class SylvanMailWorkflow(
         byte[][] files,
         CancellationToken ct)
     {
-        var confirmed = 0;
+        int confirmed = 0;
 
         try
         {
-            foreach (var chunk in SylvanMailContent.SplitContent(message.Content, 2000 - prefix.Length))
+            foreach (string chunk in SylvanMailContent.SplitContent(message.Content, 2000 - prefix.Length))
             {
                 await discord.SendTextAsync(destination, prefix + chunk, ct);
                 confirmed++;
@@ -185,7 +185,7 @@ public sealed class SylvanMailWorkflow(
                     destination = destination with { ExpiresAt = null };
             }
 
-            for (var index = 0; index < files.Length; index++)
+            for (int index = 0; index < files.Length; index++)
             {
                 await discord.SendAttachmentAsync(destination, message.Attachments[index], files[index], prefix, ct);
                 confirmed++;

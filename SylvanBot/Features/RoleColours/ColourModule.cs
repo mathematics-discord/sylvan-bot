@@ -1,9 +1,8 @@
-﻿using System.Text;
+﻿using System.Globalization;
+using System.Text;
 using SylvanBot.Application.Features.RoleColours;
 
 namespace SylvanBot.Features.RoleColours;
-
-using DotNext;
 
 [Group("colour", "Choose or list display colours.")]
 public sealed class ColourModule(RoleColourReconciler colours, RoleColourOperations operations) : InteractionModuleBase<IInteractionContext>
@@ -16,7 +15,7 @@ public sealed class ColourModule(RoleColourReconciler colours, RoleColourOperati
         if (!await CanUseMenuAsync(ownerUserId))
             return;
 
-        if (values.Length != 1 || !ulong.TryParse(values[0], out var selected))
+        if (values.Length != 1 || !ulong.TryParse(values[0], out ulong selected))
         {
             await RespondAsync("Invalid selection.", ephemeral: true);
 
@@ -63,7 +62,7 @@ public sealed class ColourModule(RoleColourReconciler colours, RoleColourOperati
             return;
         }
 
-        var prompt = eligible.IsEmpty
+        string prompt = eligible.IsEmpty
             ? "You do not currently have any colours to select. Use Reset to remove your display colour."
             : "Select a colour to apply it, or use Reset to remove your display colour.";
 
@@ -113,7 +112,7 @@ public sealed class ColourModule(RoleColourReconciler colours, RoleColourOperati
         return components.WithButton("Reset", $"{SwapPrefix}:reset:{ownerUserId}", ButtonStyle.Danger).Build();
     }
 
-    private static string ResultMessage(Optional<ulong> result)
+    private static string ResultMessage(DotNext.Optional<ulong> result)
     {
         if (result is { HasValue: true, Value: var colourId })
             return $"You are now wearing <@&{colourId}>.";
@@ -129,7 +128,7 @@ public sealed class ColourModule(RoleColourReconciler colours, RoleColourOperati
             builder
                 .AppendLine()
                 .Append(
-                    System.Globalization.CultureInfo.InvariantCulture,
+                    CultureInfo.InvariantCulture,
                     $"`{option.OptionId}`: <@&{option.SourceRoleId}> -> <@&{option.DisplayRoleId}>");
 
         return builder.ToString();
@@ -141,7 +140,7 @@ public sealed class ColourModule(RoleColourReconciler colours, RoleColourOperati
 
         try
         {
-            Optional<ulong> result = await colours.TrySetUserColourAsync(
+            DotNext.Optional<ulong> result = await colours.TrySetUserColourAsync(
                 Context.Guild,
                 Context.User.Id,
                 selected,

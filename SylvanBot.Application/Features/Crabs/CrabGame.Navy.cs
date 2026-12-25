@@ -1,4 +1,3 @@
-using Microsoft.EntityFrameworkCore;
 using SylvanBot.Application.Infrastructure.Data;
 using static SylvanBot.Application.Features.Crabs.CrabSummon;
 using static SylvanBot.Application.Features.Crabs.NavyResult;
@@ -108,7 +107,7 @@ public sealed partial class CrabGame
 
     private async Task<Accepted> PrepareSummonAsync(BotDbContext db, CrabSettings settings, NavyCall call, CancellationToken ct)
     {
-        var commissioning = settings.CommissionedAtUtc is null;
+        bool commissioning = settings.CommissionedAtUtc is null;
 
         (Navy beforeDraw, CrabTenure open) = commissioning
             ? await CommissionAsync(db, settings, call.NowUtc, ct)
@@ -167,7 +166,7 @@ public sealed partial class CrabGame
                 await using BotDbContext check = await contexts.CreateDbContextAsync(timeout.Token);
                 CrabPlayer? stored = await check.CrabPlayers.FindAsync([player.GuildId, player.UserId], timeout.Token);
 
-                var committed = stored is not null
+                bool committed = stored is not null
                     && stored.LastInteractionId == interactionId
                     && stored.LastInvokedAt == player.LastInvokedAt
                     && stored.Best == player.Best;

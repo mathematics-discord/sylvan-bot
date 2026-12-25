@@ -1,7 +1,5 @@
 namespace SylvanBot.Features.Logging;
 
-using DotNext;
-
 /// <summary>
 ///     Downloads attachment evidence while enforcing a maximum response size.
 /// </summary>
@@ -17,7 +15,7 @@ internal static class AttachmentEvidenceDownloader
     /// <param name="logger">The logger used to record download failures.</param>
     /// <param name="ct">A token that cancels the request and response read.</param>
     /// <returns>The downloaded bytes, or none if the response cannot be used.</returns>
-    public static async Task<Optional<byte[]>> TryDownloadAsync(
+    public static async Task<DotNext.Optional<byte[]>> TryDownloadAsync(
         HttpClient httpClient,
         string url,
         long maxBytes,
@@ -35,7 +33,7 @@ internal static class AttachmentEvidenceDownloader
             if (!response.IsSuccessStatusCode)
                 return default;
 
-            var contentLength = response.Content.Headers.ContentLength;
+            long? contentLength = response.Content.Headers.ContentLength;
 
             if (contentLength > maxBytes)
                 return default;
@@ -64,33 +62,33 @@ internal static class AttachmentEvidenceDownloader
     /// <param name="ct">A token that cancels the read.</param>
     /// <returns>The bytes read, or none if the stream exceeds the limit.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxBytes"/> is negative.</exception>
-    internal static async Task<Optional<byte[]>> ReadLimitedAsync(Stream stream, long maxBytes, CancellationToken ct)
+    internal static async Task<DotNext.Optional<byte[]>> ReadLimitedAsync(Stream stream, long maxBytes, CancellationToken ct)
     {
         if (maxBytes < 0)
             throw new ArgumentOutOfRangeException(nameof(maxBytes), "Maximum attachment bytes must not be negative.");
 
         const int maxReadBufferBytes = 81920;
 
-        var bufferedByteLimit = maxBytes == long.MaxValue ? long.MaxValue : maxBytes + 1;
-        var bytesRemaining = bufferedByteLimit;
-        var readBufferBytes = (int)Math.Min(maxReadBufferBytes, Math.Max(val1: 1, bytesRemaining));
-        var readBuffer = new byte[readBufferBytes];
+        long bufferedByteLimit = maxBytes == long.MaxValue ? long.MaxValue : maxBytes + 1;
+        long bytesRemaining = bufferedByteLimit;
+        int readBufferBytes = (int)Math.Min(maxReadBufferBytes, Math.Max(val1: 1, bytesRemaining));
+        byte[] readBuffer = new byte[readBufferBytes];
 
         await using MemoryStream buffer = new MemoryStream(readBufferBytes);
 
         while (bytesRemaining > 0)
         {
-            var bytesToRead = (int)Math.Min(readBuffer.Length, bytesRemaining);
-            var bytesRead = await stream.ReadAsync(readBuffer.AsMemory(start: 0, bytesToRead), ct);
+            int bytesToRead = (int)Math.Min(readBuffer.Length, bytesRemaining);
+            int bytesRead = await stream.ReadAsync(readBuffer.AsMemory(start: 0, bytesToRead), ct);
 
             if (bytesRead == 0)
-                return new Optional<byte[]>(buffer.ToArray());
+                return new DotNext.Optional<byte[]>(buffer.ToArray());
 
             await buffer.WriteAsync(readBuffer.AsMemory(start: 0, bytesRead), ct);
 
             bytesRemaining -= bytesRead;
         }
 
-        return buffer.Length > maxBytes ? default : new Optional<byte[]>(buffer.ToArray());
+        return buffer.Length > maxBytes ? default : new DotNext.Optional<byte[]>(buffer.ToArray());
     }
 }

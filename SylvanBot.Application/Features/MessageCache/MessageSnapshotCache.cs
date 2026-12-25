@@ -36,7 +36,7 @@ public sealed class MessageSnapshotCache(IMessageCachePersistence persistence, T
             // don't
             foreach (CachedMessageSnapshot snapshot in snapshots)
             {
-                var inScope = guildIds.Contains(snapshot.GuildId) && snapshot.ExpiresAtUtc > timeProvider.GetUtcNow();
+                bool inScope = guildIds.Contains(snapshot.GuildId) && snapshot.ExpiresAtUtc > timeProvider.GetUtcNow();
 
                 if (inScope)
                     _messages[(snapshot.GuildId, snapshot.MessageId)] = snapshot;
@@ -60,8 +60,8 @@ public sealed class MessageSnapshotCache(IMessageCachePersistence persistence, T
             EnsureReady();
 
             (ulong GuildId, ulong MessageId) key = (message.GuildId, message.MessageId);
-            var expired = message.CreatedAtUtc.AddHours(24) <= timeProvider.GetUtcNow();
-            var alreadyObserved = Read(key) is { HasValue: true } || _deletions.ContainsKey(key);
+            bool expired = message.CreatedAtUtc.AddHours(24) <= timeProvider.GetUtcNow();
+            bool alreadyObserved = Read(key) is { HasValue: true } || _deletions.ContainsKey(key);
 
             if (!message.Eligible || expired || alreadyObserved)
                 return;
@@ -96,9 +96,9 @@ public sealed class MessageSnapshotCache(IMessageCachePersistence persistence, T
 
             (ulong GuildId, ulong MessageId) key = (message.GuildId, message.MessageId);
             Optional<CachedMessageSnapshot> before = Read(key);
-            var expired = message.CreatedAtUtc.AddHours(24) <= timeProvider.GetUtcNow();
-            var deleting = _deletions.ContainsKey(key);
-            var ineligible = message.Eligible is { HasValue: true, Value: false };
+            bool expired = message.CreatedAtUtc.AddHours(24) <= timeProvider.GetUtcNow();
+            bool deleting = _deletions.ContainsKey(key);
+            bool ineligible = message.Eligible is { HasValue: true, Value: false };
 
             if (expired || deleting || ineligible)
                 return default;
@@ -127,7 +127,7 @@ public sealed class MessageSnapshotCache(IMessageCachePersistence persistence, T
             EnsureReady();
             ImmutableArray<CachedMessageSnapshot>.Builder snapshots = ImmutableArray.CreateBuilder<CachedMessageSnapshot>();
 
-            foreach (var messageId in messageIds)
+            foreach (ulong messageId in messageIds)
             {
                 (ulong GuildId, ulong MessageId) key = (guildId, messageId);
                 Optional<CachedMessageSnapshot> snapshot = Read(key);

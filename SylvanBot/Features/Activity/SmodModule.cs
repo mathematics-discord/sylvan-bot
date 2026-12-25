@@ -47,7 +47,7 @@ public sealed class SmodModule : SlashCommandBase
 
         private async Task ShowScoreAsync(IUser user)
         {
-            var xp = await activity.GetScoreAsync(Context.Guild.Id, user.Id, lifetime.ApplicationStopping);
+            decimal xp = await activity.GetScoreAsync(Context.Guild.Id, user.Id, lifetime.ApplicationStopping);
 
             await ModifyOriginalResponseAsync(properties =>
             {

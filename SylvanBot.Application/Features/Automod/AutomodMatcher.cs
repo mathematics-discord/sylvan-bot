@@ -39,7 +39,7 @@ public sealed class AutomodMatcher
         ArgumentNullException.ThrowIfNull(text);
         Optional<AutomodRule> selected = default;
         (int Priority, int Position, long RuleId) selectedKey = default;
-        var matchLength = 0;
+        int matchLength = 0;
         ImmutableArray<long>.Builder timedOutRuleIds = ImmutableArray.CreateBuilder<long>();
 
         foreach ((AutomodRule rule, Regex regex) in _rules)
@@ -94,7 +94,7 @@ public sealed class AutomodMatcher
         if (string.IsNullOrWhiteSpace(pattern))
             throw new FormatException("Automod patterns cannot be empty.");
 
-        var expression = matchType switch
+        string expression = matchType switch
         {
             AutomodMatchType.Word => @"\b" + Regex.Escape(pattern) + @"\b",
             AutomodMatchType.Regex => pattern,
@@ -112,18 +112,18 @@ public sealed class AutomodMatcher
     private static string FormatReason(string text, long ruleId, int position, int length)
     {
         const int contextLimit = 390;
-        var context = text;
+        string context = text;
 
         if (text.Length > contextLimit)
         {
             const int retainedLength = contextLimit - 6;
-            var start = Math.Clamp(position - (Math.Max(val1: 0, retainedLength - length) / 2), min: 0, text.Length - retainedLength);
-            var end = start + retainedLength;
+            int start = Math.Clamp(position - (Math.Max(val1: 0, retainedLength - length) / 2), min: 0, text.Length - retainedLength);
+            int end = start + retainedLength;
             context = (start > 0 ? "..." : string.Empty) + text[start..end] + (end < text.Length ? "..." : string.Empty);
         }
 
         context = string.Join(" ", context.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-        var delimiter = "`";
+        string delimiter = "`";
 
         if (context.Contains('`'))
         {

@@ -21,8 +21,8 @@ internal static class TicketPresentation
     internal static MessageComponent Buttons(Ticket ticket, TicketActor actor)
     {
         ComponentBuilder builder = new ComponentBuilder();
-        var isNote = ticket.Action == TicketAction.Note;
-        var senior = actor.IsAdministrator || actor.CanViewAuditLog;
+        bool isNote = ticket.Action == TicketAction.Note;
+        bool senior = actor.IsAdministrator || actor.CanViewAuditLog;
 
         if (ticket.CanCorrect(actor))
             builder.WithButton("Edit", $"ticket:edit:{ticket.Number}");
@@ -36,7 +36,7 @@ internal static class TicketPresentation
         if (isNote || !senior)
             return builder.Build();
 
-        var label = ticket.IsApproved ? "Approved" : "Approve";
+        string label = ticket.IsApproved ? "Approved" : "Approve";
 
         builder.WithButton(
             label,
@@ -49,8 +49,8 @@ internal static class TicketPresentation
 
     internal static string ActionDescription(Ticket ticket)
     {
-        var subject = $"<@{ticket.SubjectUserId}>";
-        var moderator = $"<@{ticket.ModeratorUserId}>";
+        string subject = $"<@{ticket.SubjectUserId}>";
+        string moderator = $"<@{ticket.ModeratorUserId}>";
 
         return ticket.Action switch
         {
@@ -83,9 +83,9 @@ internal static class TicketPresentation
         string status,
         bool uncommented)
     {
-        var label = post is null ? $"#{number}" : $"[#{number}]({Link(guildId, post.ChannelId, post.MessageId)})";
+        string label = post is null ? $"#{number}" : $"[#{number}]({Link(guildId, post.ChannelId, post.MessageId)})";
 
-        var description = action switch
+        string description = action switch
         {
             TicketAction.Note => "Note",
             TicketAction.Kick => "Kicked",
@@ -97,7 +97,7 @@ internal static class TicketPresentation
             _ => throw new ArgumentOutOfRangeException(nameof(action)),
         };
 
-        var state = status switch
+        string state = status switch
         {
             TicketStatus.Active or TicketStatus.Applied or TicketStatus.NotApplicable => "In Effect",
             TicketStatus.Reverted => "Manually reverted",
@@ -112,10 +112,10 @@ internal static class TicketPresentation
 
     internal static IEnumerable<Embed> RelatedTickets(IEnumerable<string> entries)
     {
-        var text = string.Empty;
-        var separator = "User has outstanding tickets: ";
+        string text = string.Empty;
+        string separator = "User has outstanding tickets: ";
 
-        foreach (var entry in entries)
+        foreach (string entry in entries)
         {
             if (text.Length + separator.Length + entry.Length > 2000)
             {
@@ -155,9 +155,9 @@ internal static class TicketPresentation
 
     internal static Embed Describe(Ticket ticket)
     {
-        var isNote = ticket.Action == TicketAction.Note;
-        var description = ActionDescription(ticket);
-        var status = string.Empty;
+        bool isNote = ticket.Action == TicketAction.Note;
+        string description = ActionDescription(ticket);
+        string status = string.Empty;
 
         if (string.Equals(ticket.Status, TicketStatus.Reverted, Ordinal))
             status = " (REVERTED)";
@@ -231,7 +231,7 @@ internal static class TicketPresentation
 
     internal static string OperationalDetails(Ticket ticket)
     {
-        var text = ticket.Complete ? "Details complete." : "A nonblank comment is required.";
+        string text = ticket.Complete ? "Details complete." : "A nonblank comment is required.";
 
         if (ticket.SendUncertain)
             text += " Channel publication is unconfirmed. Check the tickets channel.";
@@ -258,7 +258,7 @@ internal static class TicketPresentation
         if (entry.ModeratorId is null or 0)
             return null;
 
-        var action = entry.Action switch
+        string? action = entry.Action switch
         {
             TicketHistoryAction.Approved => "approved",
             TicketHistoryAction.SetComment => "set comment",
@@ -291,18 +291,18 @@ internal static class TicketPresentation
 
     private static string FormatExpiry(DateTimeOffset expiry)
     {
-        var timestamp = expiry.ToUnixTimeSeconds();
+        long timestamp = expiry.ToUnixTimeSeconds();
         return $"<t:{timestamp}:F>, <t:{timestamp}:R>";
     }
 
     private static void AddHistory(EmbedBuilder embed, Ticket ticket)
     {
         Stack<string> lines = new Stack<string>();
-        var length = 0;
+        int length = 0;
 
         foreach (TicketHistoryEntry entry in ticket.ModificationHistory.OrderByDescending(entry => entry.Sequence))
         {
-            var line = FormatHistory(entry);
+            string? line = FormatHistory(entry);
 
             if (line is null)
                 continue;
@@ -334,7 +334,7 @@ internal static class TicketPresentation
             _ => (Pending: 0xFF55BB, Complete: 0xFF0099, Ended: 0x990055),
         };
 
-        var colour = ticket.Complete ? palette.Complete : palette.Pending;
+        int colour = ticket.Complete ? palette.Complete : palette.Pending;
 
         if (ticket.Status is TicketStatus.Expired or TicketStatus.Reverted)
             colour = palette.Ended;

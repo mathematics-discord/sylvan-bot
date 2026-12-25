@@ -4,16 +4,16 @@ public sealed record SylvanMailReply(string Content)
 {
     public static SylvanMailReply? Parse(string content, ulong botId, bool replyToBot, bool replyPingEnabled)
     {
-        var mention = $"<@{botId}>";
-        var nicknameMention = $"<@!{botId}>";
+        string mention = $"<@{botId}>";
+        string nicknameMention = $"<@!{botId}>";
 
-        var explicitMention =
+        bool explicitMention =
             content.Contains(mention, StringComparison.Ordinal)
             || content.Contains(nicknameMention, StringComparison.Ordinal);
 
         if (explicitMention)
         {
-            var body = content
+            string body = content
                 .Replace(mention, string.Empty, StringComparison.Ordinal)
                 .Replace(nicknameMention, string.Empty, StringComparison.Ordinal)
                 .Trim();

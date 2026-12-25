@@ -11,7 +11,7 @@ public sealed class WorkingHoursTimezoneAutocomplete : AutocompleteHandler
         IServiceProvider services
     )
     {
-        var query = interaction.Data.Current.Value?.ToString() ?? string.Empty;
+        string query = interaction.Data.Current.Value?.ToString() ?? string.Empty;
 
         IEnumerable<AutocompleteResult> matches = DateTimeZoneProviders
             .Tzdb.Ids.Where(id => id.Contains(query, StringComparison.OrdinalIgnoreCase))

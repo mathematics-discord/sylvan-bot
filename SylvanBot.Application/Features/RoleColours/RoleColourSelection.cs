@@ -12,7 +12,7 @@ public static class RoleColourSelection
         if (!holdsGrant)
             return worn.Where(previouslyGranted.Contains).ToHashSet();
 
-        var validSelection = worn.Count == 1 && worn.All(eligible.Contains);
+        bool validSelection = worn.Count == 1 && worn.All(eligible.Contains);
 
         return validSelection
             ? new HashSet<ulong>()

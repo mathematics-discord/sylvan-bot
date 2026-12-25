@@ -11,11 +11,11 @@ public static class MessageChunker
 
         Queue<string> chunks = new Queue<string>((message.Length / chunkSize) + 1);
 
-        var index = 0;
+        int index = 0;
 
         while (index < message.Length)
         {
-            var remainingLength = message.Length - index;
+            int remainingLength = message.Length - index;
 
             if (remainingLength <= chunkSize)
             {
@@ -24,10 +24,10 @@ public static class MessageChunker
                 break;
             }
 
-            var window = message.Substring(index, chunkSize);
-            var splitAt = window.LastIndexOf('\n');
+            string window = message.Substring(index, chunkSize);
+            int splitAt = window.LastIndexOf('\n');
 
-            var chunkLength = splitAt > 0 ? splitAt + 1 : chunkSize;
+            int chunkLength = splitAt > 0 ? splitAt + 1 : chunkSize;
 
             chunks.Enqueue(message.Substring(index, chunkLength));
             index += chunkLength;

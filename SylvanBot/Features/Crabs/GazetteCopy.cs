@@ -58,17 +58,17 @@ internal static class GazetteCopy
 
     internal static string Appointments(GazetteIssue issue, int grade, string[] officers)
     {
-        var title = CrabRank.ForGrade(grade).Title;
+        string title = CrabRank.ForGrade(grade).Title;
 
-        var names = officers.Length switch
+        string names = officers.Length switch
         {
             1 => officers[0],
             2 => $"{officers[0]} and {officers[1]}",
             _ => $"{string.Join(", ", officers, startIndex: 0, officers.Length - 1)}, and {officers[^1]}",
         };
 
-        var verb = officers.Length == 1 ? "is" : "are";
-        var citation = Citation(issue, grade);
+        string verb = officers.Length == 1 ? "is" : "are";
+        string citation = Citation(issue, grade);
         return $"{names} {verb} promoted to the rank of {title}. {citation}";
     }
 

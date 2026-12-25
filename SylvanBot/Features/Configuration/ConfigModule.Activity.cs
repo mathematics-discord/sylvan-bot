@@ -68,15 +68,15 @@ public sealed partial class ConfigModule
             await SaveAsync(async db =>
             {
                 ActivitySettings settings = await SettingsAsync(db);
-                var first = role1?.Id ?? settings.Role1Id;
-                var second = role2?.Id ?? settings.Role2Id;
-                var firstScore = score1 ?? settings.Role1Score;
-                var secondScore = score2 ?? settings.Role2Score;
+                ulong first = role1?.Id ?? settings.Role1Id;
+                ulong second = role2?.Id ?? settings.Role2Id;
+                long firstScore = score1 ?? settings.Role1Score;
+                long secondScore = score2 ?? settings.Role2Score;
 
                 if (first == second || secondScore <= 1000 || firstScore <= secondScore)
                     throw new BotCommandException("Choose distinct roles and integer scores with role_1_score > role_2_score > 1000.");
 
-                foreach (var id in new[] { first, second })
+                foreach (ulong id in new[] { first, second })
                 {
                     SocketRole role = Context.Guild.GetRole(id)
                         ?? throw new BotCommandException("Both activity roles must be configured in this server.");

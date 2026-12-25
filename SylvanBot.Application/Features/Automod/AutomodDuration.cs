@@ -42,7 +42,7 @@ public static partial class AutomodDuration
         if (action is not (AutomodAction.Mute or AutomodAction.Ban))
             throw new ArgumentOutOfRangeException(nameof(action));
 
-        var invalidDuration = action == AutomodAction.Ban
+        string invalidDuration = action == AutomodAction.Ban
             ? "Enter permanent or a positive whole-number duration such as 30m or 2 days (s, m, h, d or w)."
             : "Enter a positive whole-number duration such as 30m or 2 days (s, m, h, d or w).";
 
@@ -57,10 +57,10 @@ public static partial class AutomodDuration
         if (!match.Success)
             throw new FormatException(invalidDuration);
 
-        var amount = long.Parse(match.Groups["amount"].Value, CultureInfo.InvariantCulture);
-        var unit = match.Groups["unit"].Value.ToLowerInvariant();
+        long amount = long.Parse(match.Groups["amount"].Value, CultureInfo.InvariantCulture);
+        string unit = match.Groups["unit"].Value.ToLowerInvariant();
 
-        var multiplier = unit[0] switch
+        long multiplier = unit[0] switch
         {
             's' => 1L,
             'm' => 60L,
@@ -70,7 +70,7 @@ public static partial class AutomodDuration
             _ => throw new FormatException("Choose seconds, minutes, hours, days or weeks."),
         };
 
-        var seconds = checked(amount * multiplier);
+        long seconds = checked(amount * multiplier);
 
         if (seconds <= 0)
             throw new FormatException("Mute and Ban durations must be positive.");
@@ -78,7 +78,7 @@ public static partial class AutomodDuration
         if (action == AutomodAction.Mute && seconds > MaximumMuteSeconds)
             throw new FormatException("Mute duration cannot exceed 28 days.");
 
-        var maximumBanSeconds = (DateTimeOffset.MaxValue - now).Ticks / TimeSpan.TicksPerSecond;
+        long maximumBanSeconds = (DateTimeOffset.MaxValue - now).Ticks / TimeSpan.TicksPerSecond;
 
         if (action == AutomodAction.Ban && seconds > maximumBanSeconds)
             throw new FormatException("The ban duration is too large; choose a shorter duration or enter permanent.");

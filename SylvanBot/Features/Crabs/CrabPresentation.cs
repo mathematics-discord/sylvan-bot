@@ -8,7 +8,7 @@ internal static class CrabPresentation
 {
     internal static string Cooldown(DateTimeOffset retryAt)
     {
-        var seconds = retryAt.ToUnixTimeSeconds();
+        long seconds = retryAt.ToUnixTimeSeconds();
 
         if (retryAt.Ticks % TimeSpan.TicksPerSecond != 0)
             seconds++;
@@ -19,7 +19,7 @@ internal static class CrabPresentation
     internal static string Number(int number) => FormattableString.Invariant($"Nº{number:D4}");
 
     internal static string Officer(int number, Crab? officer) =>
-        officer is not null && officer.Name.TryGet(out var name) ? $"*{name}* ({Number(number)})" : Number(number);
+        officer is not null && officer.Name.TryGet(out string? name) ? $"*{name}* ({Number(number)})" : Number(number);
 
     internal static string Identity(CrabRank rank, int number, Crab? officer) => $"**{rank.Title}** {Officer(number, officer)}";
 
@@ -33,10 +33,10 @@ internal static class CrabPresentation
 
     internal static string Credit(Crab? officer, CrabBoardMembers members, HashSet<ulong>? notify = null)
     {
-        if (officer is null || !officer.Name.HasValue || !officer.NamedBy.TryGet(out var namer))
+        if (officer is null || !officer.Name.HasValue || !officer.NamedBy.TryGet(out ulong namer))
             return "";
 
-        var mention = namer != Proclamation.Sylvan && notify?.Add(namer) == true;
+        bool mention = namer != Proclamation.Sylvan && notify?.Add(namer) == true;
         return " · " + (mention ? $"<@{namer}>" : members.Namer(namer));
     }
 
@@ -79,8 +79,8 @@ internal static class CrabPresentation
         if (honour is Honour.Succession change)
         {
             Accession term = voyage.Accession.Value;
-            var portrait = icon(CrabRank.ForGrade(10).PortraitKey);
-            var verb = change.IsRestoration ? "returns to" : "assumes";
+            string portrait = icon(CrabRank.ForGrade(10).PortraitKey);
+            string verb = change.IsRestoration ? "returns to" : "assumes";
 
             return $"{portrait} **A change of supreme command**\n{Identity(change.Incoming, live, members, notify)} {verb} "
                 + $"the office of **Admiral of the Fleet** for term Nº {term.HolderTermNumber}. "
@@ -92,7 +92,7 @@ internal static class CrabPresentation
         Crab crab = promotion.After.Crab;
         CrabRank attained = promotion.After.Rank;
 
-        var citation = attained.Grade switch
+        string citation = attained.Grade switch
         {
             3 => "An extra stripe has been authorised.",
             4 => "The wardroom will make room.",
@@ -122,7 +122,7 @@ internal static class CrabPresentation
         foreach (Honour honour in batch)
         {
             HashSet<ulong> recipients = [];
-            var citation = HonourText(honour, voyage, summoner, live, icon, members, recipients);
+            string citation = HonourText(honour, voyage, summoner, live, icon, members, recipients);
 
             if (message.Length + citation.Length + 1 > 2000)
             {
@@ -150,15 +150,15 @@ internal static class CrabPresentation
         if (score.Count > previous.Count)
             return $"Your previous record was {previous.Count}.";
 
-        if (score.Distinction.TryGet(out var distinction) && score.Distinction != previous.Distinction)
-            return previous.Distinction.TryGet(out var old)
+        if (score.Distinction.TryGet(out int distinction) && score.Distinction != previous.Distinction)
+            return previous.Distinction.TryGet(out int old)
                 ? $"Higher Distinction wins ({Percent(distinction)} against {Percent(old)})."
                 : "A scored expedition beats a count-only record.";
 
         if (score.Cp > previous.Cp)
             return $"Higher power wins ({score.Cp} against {previous.Cp} CP).";
 
-        if (previous.PositionSum.TryGet(out var sum) && score.PositionSum.Value < sum)
+        if (previous.PositionSum.TryGet(out int sum) && score.PositionSum.Value < sum)
             return "Your crew wins on seniority.";
 
         return "The earlier achievement wins.";

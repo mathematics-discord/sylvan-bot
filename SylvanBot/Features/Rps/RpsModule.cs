@@ -111,7 +111,7 @@ public sealed class RpsModule(RpsGames games, IHostApplicationLifetime lifetime,
 
         StringBuilder page = new StringBuilder();
 
-        for (var index = 0; index < players.Count; index++)
+        for (int index = 0; index < players.Count; index++)
         {
             RpsPlayer player = players[index];
             page.AppendLine(CultureInfo.InvariantCulture, $"{index + 1}. <@{player.UserId}> · {player.Rating} Elo · {player.Games} games");
@@ -132,7 +132,7 @@ public sealed class RpsModule(RpsGames games, IHostApplicationLifetime lifetime,
         ILogger logger,
         CancellationToken ct)
     {
-        var reply = match.Status == MatchStatus.Cancelled ? "Challenge cancelled." : "Game recorded.";
+        string reply = match.Status == MatchStatus.Cancelled ? "Challenge cancelled." : "Game recorded.";
 
         if (sendResult && channel is not null)
             try
@@ -202,7 +202,7 @@ public sealed class RpsModule(RpsGames games, IHostApplicationLifetime lifetime,
 
     private static async Task CloseCardAsync(IMessageChannel channel, ulong messageId, RpsMatch match, CancellationToken ct)
     {
-        var challenger = Format.Sanitize(match.ChallengerName);
+        string challenger = Format.Sanitize(match.ChallengerName);
 
         await channel.ModifyMessageAsync(
             messageId,
@@ -210,7 +210,7 @@ public sealed class RpsModule(RpsGames games, IHostApplicationLifetime lifetime,
             {
                 message.AllowedMentions = AllowedMentions.None;
 
-                var summary = match.Status switch
+                string summary = match.Status switch
                 {
                     MatchStatus.Completed => $"{challenger}’s RPS challenge is complete. {
                         RpsRules.Compare(match.ChallengerMove, match.OpponentMove!.Value).Reason}",
@@ -226,7 +226,7 @@ public sealed class RpsModule(RpsGames games, IHostApplicationLifetime lifetime,
 
     private static Task SendResultAsync(IMessageChannel channel, RpsMatch match, CancellationToken ct)
     {
-        var opponentId = match.OpponentId!.Value;
+        ulong opponentId = match.OpponentId!.Value;
 
         AllowedMentions mentions = new AllowedMentions { UserIds = [match.ChallengerId, opponentId], MentionRepliedUser = false };
 
@@ -241,18 +241,18 @@ public sealed class RpsModule(RpsGames games, IHostApplicationLifetime lifetime,
     private static MessageComponent ResultCard(RpsMatch match)
     {
         Move opponentMove = match.OpponentMove!.Value;
-        var challenger = $"<@{match.ChallengerId}>";
-        var opponent = $"<@{match.OpponentId!.Value}>";
-        var (score, reason) = RpsRules.Compare(match.ChallengerMove, opponentMove);
+        string challenger = $"<@{match.ChallengerId}>";
+        string opponent = $"<@{match.OpponentId!.Value}>";
+        (int score, string reason) = RpsRules.Compare(match.ChallengerMove, opponentMove);
 
-        var outcome = score switch
+        string outcome = score switch
         {
             2 => $"{Format.Sanitize(match.ChallengerName)} wins!",
             0 => $"{Format.Sanitize(match.OpponentName!)} wins!",
             _ => "Draw!",
         };
 
-        var claim = match.AllegedPlay is Move alleged
+        string claim = match.AllegedPlay is Move alleged
             ? $"Alleged Play: {MoveEmoji(alleged)} **{alleged}** · **{(alleged == match.ChallengerMove ? "Told the truth" : "Bluffed")}**"
             : "Alleged Play: not recorded";
 
@@ -304,7 +304,7 @@ public sealed class RpsModule(RpsGames games, IHostApplicationLifetime lifetime,
             play,
             Stopping);
 
-        var reply = await FinishCardAsync(Context.Channel, match, play.HasValue, games, logger, Stopping);
+        string reply = await FinishCardAsync(Context.Channel, match, play.HasValue, games, logger, Stopping);
         await ModifyOriginalResponseAsync(message => message.Content = reply);
     }
 

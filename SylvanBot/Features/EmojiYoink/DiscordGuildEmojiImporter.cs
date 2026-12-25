@@ -10,7 +10,7 @@ public sealed class DiscordGuildEmojiImporter(HttpClient httpClient, ILogger log
 
     public async Task<GuildEmote> ImportAsync(IGuild guild, IUser moderator, Emote source, CancellationToken ct)
     {
-        var destinationName = EmojiName.Normalize(source.Name);
+        string destinationName = EmojiName.Normalize(source.Name);
 
         _logger.Debug(
             "Importing emoji in guild {GuildId} for moderator {ModeratorUserId} ({ModeratorUsername}) from source {SourceEmojiId} "
@@ -101,7 +101,7 @@ public sealed class DiscordGuildEmojiImporter(HttpClient httpClient, ILogger log
 
     private async Task<MemoryStream> DownloadAsync(Emote source, CancellationToken ct)
     {
-        var animatedQuery = source.Animated ? "?animated=true" : string.Empty;
+        string animatedQuery = source.Animated ? "?animated=true" : string.Empty;
         Uri cdnUri = new Uri($"https://cdn.discordapp.com/emojis/{source.Id}.webp{animatedQuery}");
         MemoryStream? imageStream = null;
 
@@ -122,11 +122,11 @@ public sealed class DiscordGuildEmojiImporter(HttpClient httpClient, ILogger log
 
             await using Stream responseStream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
             imageStream = new MemoryStream(MaximumEmojiBytes);
-            var buffer = new byte[81920];
+            byte[] buffer = new byte[81920];
 
             while (true)
             {
-                var bytesRead = await responseStream.ReadAsync(buffer, ct).ConfigureAwait(false);
+                int bytesRead = await responseStream.ReadAsync(buffer, ct).ConfigureAwait(false);
 
                 if (bytesRead == 0)
                     break;

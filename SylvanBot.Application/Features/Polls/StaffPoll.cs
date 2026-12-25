@@ -40,7 +40,7 @@ public sealed class StaffPoll
         if (comment.HasValue != (Type == PollType.PublicWithComments))
             throw new BotCommandException("Use the voting buttons on this poll.");
 
-        var text = comment.ValueOrDefault?.ReplaceLineEndings(" ").Trim();
+        string? text = comment.ValueOrDefault?.ReplaceLineEndings(" ").Trim();
         PollVote? vote = Votes.SingleOrDefault(v => v.UserId == userId);
 
         if (vote is null)

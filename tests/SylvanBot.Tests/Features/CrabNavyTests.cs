@@ -22,13 +22,13 @@ public sealed class CrabNavyTests
             [5000] = 20184
         };
 
-        for (var strength = 200; strength <= 5000; strength++)
+        for (int strength = 200; strength <= 5000; strength++)
         {
             NavyRanks ranks = new NavyRanks(strength);
-            var last = 0;
-            var cp = 0;
+            int last = 0;
+            int cp = 0;
 
-            for (var grade = 10; grade >= 0; grade--)
+            for (int grade = 10; grade >= 0; grade--)
             {
                 CrabRank rank = ranks.ForPosition(last + 1);
                 rank.Grade.ShouldBe(grade);
@@ -39,7 +39,7 @@ public sealed class CrabNavyTests
 
             last.ShouldBe(strength);
 
-            if (totals.TryGetValue(strength, out var expected))
+            if (totals.TryGetValue(strength, out int expected))
                 cp.ShouldBe(expected);
         }
     }
@@ -51,10 +51,10 @@ public sealed class CrabNavyTests
         int[] population = [2801, 1644, 453, 86, 13, 2, 1];
         int[] named = [17, 10, 0, 4, 0, 1, 0];
         Crab[] officers = new Crab[Navy.Size];
-        var n = 0;
+        int n = 0;
 
-        for (var voyages = 0; voyages < population.Length; voyages++)
-        for (var i = 0; i < population[voyages]; i++)
+        for (int voyages = 0; voyages < population.Length; voyages++)
+        for (int i = 0; i < population[voyages]; i++)
         {
             Crab officer = new Crab(1, n + 1, Navy.Size - n, 10) { Expeditions = voyages };
             officers[n++] = i < named[voyages] ? Name(officer, Now) : officer;
@@ -73,7 +73,7 @@ public sealed class CrabNavyTests
 
         roster.Count(c => c is { Active: true, Name.HasValue: false }).ShouldBe(168);
 
-        for (var i = 0; i < roster.Length; i++)
+        for (int i = 0; i < roster.Length; i++)
             roster[i].ShouldBe(officers[i] with { Active = roster[i].Active });
     }
 
@@ -196,7 +196,7 @@ public sealed class CrabNavyTests
     {
         NavyRanks ranks = new NavyRanks(strength);
 
-        var crew = Enumerable.Range(0, count)
+        int[] crew = Enumerable.Range(0, count)
             .Select(i => first + (i * stride))
             .ToArray();
 
@@ -242,7 +242,7 @@ public sealed class CrabNavyTests
             })
             .AsQueryable();
 
-        var ordered = CrabBoards.Register(players)
+        ulong[] ordered = CrabBoards.Register(players)
             .Select(row => row.UserId)
             .ToArray();
 
@@ -257,7 +257,7 @@ public sealed class CrabNavyTests
     public void CancelledSamplingDiscardsTheEntireOperation()
     {
         Navy navy = Commission();
-        var trials = 0;
+        int trials = 0;
         Should.Throw<OperationCanceledException>(() => navy.Call(Call, () => ++trials < 67 ? 0 : 0.99, _ => 0, new CancellationToken(true)));
         navy.AtPosition(1).Crab.Expeditions.ShouldBe(0);
         Distinction.Calculate(2, 200, 67, 1049, 6767).ShouldBe(98986);
@@ -269,7 +269,7 @@ public sealed class CrabNavyTests
     {
         Crab[] officers = Commission().Personnel.ToArray();
 
-        for (var i = 1; i < 200; i++)
+        for (int i = 1; i < 200; i++)
             officers[i] = officers[i] with { OfferId = (ulong)i, OfferExpiresUtc = Now.AddMinutes(1) };
 
         Inspection fallback = Inspect(Navy.Reconstruct(1, officers, 1), Call);
@@ -303,7 +303,7 @@ public sealed class CrabNavyTests
     {
         Crab[] officers = Commission().Personnel.ToArray();
 
-        for (var i = 0; i < 16; i++)
+        for (int i = 0; i < 16; i++)
             officers[i] = Name(officers[i], Now);
 
         Inspection own = Inspect(Navy.Reconstruct(1, officers, 1), Call);
@@ -318,7 +318,7 @@ public sealed class CrabNavyTests
     {
         Crab first = Name(Commission().Find(2), Now);
         Crab second = Name(Commission().Find(3), Now.AddDays(1));
-        var appointments = CrabWatch.Appoint(first);
+        string appointments = CrabWatch.Appoint(first);
         CrabWatch.Current(appointments).Value.Officer.Number.ShouldBe(2);
 
         appointments = CrabWatch.Appoint(second);
@@ -339,7 +339,7 @@ public sealed class CrabNavyTests
 
     private static Expedition Draw(Navy navy, int count, int offset)
     {
-        var trials = 0;
+        int trials = 0;
         Expedition result = navy.Call(Call, () => ++trials < count ? 0 : 0.99, _ => offset).Value.ShouldBeOfType<Expedition>();
         trials.ShouldBe(Math.Min(count, Navy.Size - 1));
         return result;

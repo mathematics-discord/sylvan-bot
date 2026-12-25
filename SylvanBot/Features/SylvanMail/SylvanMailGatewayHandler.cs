@@ -92,7 +92,7 @@ public sealed class SylvanMailGatewayHandler(
                 // Only this reader touches drafts. Keep consumed IDs until expiry to reject duplicate creates.
                 DateTimeOffset now = DateTimeOffset.UtcNow;
 
-                foreach (var id in _drafts.Keys)
+                foreach (ulong id in _drafts.Keys)
                     if (ExpiresAt(id) <= now)
                         _drafts.Remove(id);
 
@@ -124,7 +124,7 @@ public sealed class SylvanMailGatewayHandler(
             .Select(item => new SylvanMailAttachment(item.Url, item.Filename, item.Size, item.IsSpoiler()))
             .ToImmutableArray();
 
-        var unsupported =
+        bool unsupported =
             source.Stickers.Count > 0
             || source.Components.Count > 0
             || source.Poll is not null
@@ -246,7 +246,7 @@ public sealed class SylvanMailGatewayHandler(
         ulong? referencedAuthor,
         CancellationToken ct)
     {
-        var botId = mail.MainId;
+        ulong botId = mail.MainId;
         SylvanMailReply? reply = SylvanMailReply.Parse(content, botId, referencedAuthor == botId, pingedReplyId.HasValue);
 
         if (reply is not null || referencedAuthor.HasValue || pingedReplyId is not { } referenceId)
@@ -259,12 +259,12 @@ public sealed class SylvanMailGatewayHandler(
     private async Task RegisterAsync(StaffPost post, CancellationToken ct)
     {
         SocketThreadChannel thread = post.Thread;
-        var mapped = await lifecycle.MarkReadAsync(thread.Guild.Id, thread.ParentChannel.Id, thread.Id, ct);
+        bool mapped = await lifecycle.MarkReadAsync(thread.Guild.Id, thread.ParentChannel.Id, thread.Id, ct);
 
         if (!mapped)
             return;
 
-        var live = SnowflakeUtils.FromSnowflake(post.Id) >= _started && DateTimeOffset.UtcNow < ExpiresAt(post.Id);
+        bool live = SnowflakeUtils.FromSnowflake(post.Id) >= _started && DateTimeOffset.UtcNow < ExpiresAt(post.Id);
 
         if (!live)
             return;
@@ -294,7 +294,7 @@ public sealed class SylvanMailGatewayHandler(
             || !configuration.IsDestination(thread.Guild.Id, thread.ParentChannel.Id))
             return;
 
-        var control = emoji.Name.Replace("\uFE0F", string.Empty, Ordinal);
+        string control = emoji.Name.Replace("\uFE0F", string.Empty, Ordinal);
 
         if (control is not (Anonymous or Signed or Cancel) || ExpiresAt(message.Id) <= DateTimeOffset.UtcNow)
             return;
@@ -331,7 +331,7 @@ public sealed class SylvanMailGatewayHandler(
         if (source is not IUserMessage message || !IsUserMessage(message) || message.Author.Id != confirmation.ActorId)
             return null;
 
-        var marked = message.Reactions.TryGetValue(new Emoji(confirmation.Control), out ReactionMetadata reaction) && reaction.IsMe;
+        bool marked = message.Reactions.TryGetValue(new Emoji(confirmation.Control), out ReactionMetadata reaction) && reaction.IsMe;
         return marked ? message : null;
     }
 
@@ -387,7 +387,7 @@ public sealed class SylvanMailGatewayHandler(
     {
         try
         {
-            var userId = await workflow.RecipientAsync(thread.GuildId, thread.ParentChannelId, thread.Id, ct);
+            ulong userId = await workflow.RecipientAsync(thread.GuildId, thread.ParentChannelId, thread.Id, ct);
 
             SylvanMailReply reply = await ParseReplyAsync(
                     thread,
@@ -397,14 +397,14 @@ public sealed class SylvanMailGatewayHandler(
                     ct)
                 ?? throw new BotCommandException("Nothing was sent. Mention Sylvan or reply to Sylvan with the ping enabled in a new post.");
 
-            var prefix = signed ? $"From {Format.Sanitize(source.Author.Username)}: " : "From staff: ";
+            string prefix = signed ? $"From {Format.Sanitize(source.Author.Username)}: " : "From staff: ";
             SylvanMailMessage message = ReadMessage(source) with { Content = reply.Content, OutboundPrefix = prefix };
             return await workflow.SendReplyAsync(message, userId, expiry, ct);
         }
         catch (Exception error)
         {
             LogFailure(logger, "reply", source.Id, error);
-            var detail = error is BotCommandException ? error.Message : "Nothing was sent. Check the draft and write a new post.";
+            string detail = error is BotCommandException ? error.Message : "Nothing was sent. Check the draft and write a new post.";
             return workflow.Unsent(detail, error);
         }
     }

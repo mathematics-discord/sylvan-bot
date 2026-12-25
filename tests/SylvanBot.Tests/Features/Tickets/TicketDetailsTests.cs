@@ -20,7 +20,7 @@ public sealed class TicketDetailsTests
         TicketDetails details = TicketDetails.ParseFields(duration, "updated comment");
 
         // Act
-        var changesDuration = details.ChangesStoredDuration(currentSeconds);
+        bool changesDuration = details.ChangesStoredDuration(currentSeconds);
 
         // Assert
         changesDuration.ShouldBe(expected);
@@ -137,7 +137,7 @@ public sealed class TicketDetailsTests
     public void ParseReply_OversizedComment_RejectsReply()
     {
         // Arrange
-        var reply = "1 hour, " + new string(c: 'a', Ticket.CommentLimit + 1);
+        string reply = "1 hour, " + new string(c: 'a', Ticket.CommentLimit + 1);
 
         // Act
         // Assert

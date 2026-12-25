@@ -54,7 +54,7 @@ public sealed class WorkingHoursWindow
 
         LocalDate date = LocalDateAt(instant);
 
-        for (var day = -1; day <= 0; day++)
+        for (int day = -1; day <= 0; day++)
         {
             (Instant start, Instant end) = Interval(date.PlusDays(day));
 
@@ -87,14 +87,14 @@ public sealed class WorkingHoursWindow
 
     private static (int Seconds, long FractionTicks) ExecutionTime(string text)
     {
-        var seconds =
+        int seconds =
             (int.Parse(text.AsSpan(start: 0, length: 2), CultureInfo.InvariantCulture) * 3600)
             + (int.Parse(text.AsSpan(start: 3, length: 2), CultureInfo.InvariantCulture) * 60)
             + int.Parse(text.AsSpan(start: 6, length: 2), CultureInfo.InvariantCulture);
 
-        var fraction = text.Length > 8 ? text[9..] : string.Empty;
-        var ticksText = fraction.PadRight(totalWidth: 7, paddingChar: '0');
-        var ticks = long.Parse(ticksText.AsSpan(start: 0, length: 7), CultureInfo.InvariantCulture);
+        string fraction = text.Length > 8 ? text[9..] : string.Empty;
+        string ticksText = fraction.PadRight(totalWidth: 7, paddingChar: '0');
+        long ticks = long.Parse(ticksText.AsSpan(start: 0, length: 7), CultureInfo.InvariantCulture);
 
         // Canonical fractions have no trailing zero; any remaining digits require rounding up.
         if (fraction.Length > 7)

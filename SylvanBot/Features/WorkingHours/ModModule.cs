@@ -1,4 +1,5 @@
 using SylvanBot.Application.Features.Crabs;
+using SylvanBot.Features.Crabs;
 using SylvanBot.Interactions;
 
 namespace SylvanBot.Features.WorkingHours;
@@ -30,12 +31,12 @@ public sealed class ModModule(WorkingHoursSchedules schedules, CrabGame crabs, I
     public async Task RemoveCrabNameAsync([Summary("service_number")] [MinValue(1)] [MaxValue(5000)] int number)
     {
         await DeferAsync(ephemeral: true);
-        var removed = await crabs.ClearNameAsync(Context.Guild.Id, number, lifetime.ApplicationStopping);
+        bool removed = await crabs.ClearNameAsync(Context.Guild.Id, number, lifetime.ApplicationStopping);
         logger.Information("Crab name removal {ServiceNumber} removed {Removed}", number, removed);
 
         await ModifyOriginalResponseAsync(message =>
         {
-            var officer = Crabs.CrabPresentation.Number(number);
+            string officer = CrabPresentation.Number(number);
             message.Content = removed ? $"Removed the name of {officer}." : $"{officer} has no name to remove.";
             message.AllowedMentions = AllowedMentions.None;
         });
@@ -44,7 +45,7 @@ public sealed class ModModule(WorkingHoursSchedules schedules, CrabGame crabs, I
     private async Task SetRoleAsync(bool add)
     {
         await DeferAsync(ephemeral: true);
-        var reply = await schedules.SetPingRoleAsync(Context.Guild, (IGuildUser)Context.User, add, lifetime.ApplicationStopping);
+        string reply = await schedules.SetPingRoleAsync(Context.Guild, (IGuildUser)Context.User, add, lifetime.ApplicationStopping);
         await WorkingHoursReply.SendAsync(Context.Interaction, reply);
     }
 }

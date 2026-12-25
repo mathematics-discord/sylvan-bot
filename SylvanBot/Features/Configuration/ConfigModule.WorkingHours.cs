@@ -1,9 +1,9 @@
-﻿namespace SylvanBot.Features.Configuration;
+﻿using SylvanBot.Features.WorkingHours;
+using SylvanBot.Interactions;
 
-using WorkingHours;
-using Interactions;
-using DotNext;
-using static WorkingHours.WorkingConditionsChange;
+namespace SylvanBot.Features.Configuration;
+
+using static WorkingConditionsChange;
 
 public sealed partial class ConfigModule
 {
@@ -22,7 +22,7 @@ public sealed partial class ConfigModule
         public async Task ShowAsync()
         {
             await DeferAsync(ephemeral: true);
-            var message = await configuration.ShowAsync(Context.Guild.Id, lifetime.ApplicationStopping);
+            string message = await configuration.ShowAsync(Context.Guild.Id, lifetime.ApplicationStopping);
 
             await WorkingHoursReply.SendAsync(Context.Interaction, message);
         }
@@ -46,10 +46,10 @@ public sealed partial class ConfigModule
                 return;
             }
 
-            var result = await coordinator.UpdateAsync(
+            string result = await coordinator.UpdateAsync(
                 Context.Guild.Id,
                 change,
-                role is null ? default : new Optional<ulong>(role.Id),
+                role is null ? default : new DotNext.Optional<ulong>(role.Id),
                 lifetime.ApplicationStopping);
 
             await WorkingHoursReply.SendAsync(Context.Interaction, result);

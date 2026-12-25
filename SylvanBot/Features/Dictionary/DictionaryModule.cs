@@ -52,13 +52,13 @@ public sealed class DictionaryModule(HttpClient http) : SlashCommandBase
 
         foreach (Entry entry in entries)
         {
-            var number = 0;
+            int number = 0;
 
             foreach (Sense sense in entry.Senses)
             {
-                var heading = number == 0 ? $"\n**{entry.PartOfSpeech}**\n" : string.Empty;
+                string heading = number == 0 ? $"\n**{entry.PartOfSpeech}**\n" : string.Empty;
                 number++;
-                var line = $"{heading}{number}. {Format.Sanitize(sense.Definition)}\n";
+                string line = $"{heading}{number}. {Format.Sanitize(sense.Definition)}\n";
 
                 if (text.Length + line.Length + more.Length > EmbedBuilder.MaxDescriptionLength)
                     return text.Append(more).ToString().Trim();
@@ -80,7 +80,7 @@ public sealed class DictionaryModule(HttpClient http) : SlashCommandBase
         Entry[] entries = await FetchAsync(word, timeout.Token);
 
         // Wiktionary distinguishes proper names from ordinary words.
-        var lower = word.ToLowerInvariant();
+        string lower = word.ToLowerInvariant();
 
         if (entries.Length == 0 && !string.Equals(word, lower, StringComparison.Ordinal))
         {
@@ -101,7 +101,7 @@ public sealed class DictionaryModule(HttpClient http) : SlashCommandBase
 
     private async Task<Entry[]> FetchAsync(string word, CancellationToken ct)
     {
-        var url = $"https://freedictionaryapi.com/api/v1/entries/en/{Uri.EscapeDataString(word)}";
+        string url = $"https://freedictionaryapi.com/api/v1/entries/en/{Uri.EscapeDataString(word)}";
         using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, url);
         request.Headers.UserAgent.ParseAdd("SylvanBot/1.5 (https://github.com/mathematics-discord/sylvan-bot)");
 

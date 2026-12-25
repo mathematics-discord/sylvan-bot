@@ -7,8 +7,6 @@ using static SylvanBot.Features.RoleReactions.RoleReactionPolicy;
 
 namespace SylvanBot.Features.RoleReactions;
 
-using DotNext;
-
 public sealed class RoleReactionCoordinator(
     DiscordSocketClient client,
     IDbContextFactory<BotDbContext> contextFactory,
@@ -30,7 +28,7 @@ public sealed class RoleReactionCoordinator(
 
         try
         {
-            var emojiKey = GetEmojiKey(emote);
+            string emojiKey = GetEmojiKey(emote);
             await using BotDbContext db = await contextFactory.CreateDbContextAsync(ct);
 
             RoleReaction? mapping = await db.RoleReactions
@@ -71,9 +69,9 @@ public sealed class RoleReactionCoordinator(
     {
         SocketRole? role = guild.GetRole(mapping.RoleId);
 
-        Optional<string> roleError = role switch
+        DotNext.Optional<string> roleError = role switch
         {
-            null => new Optional<string>("The target must be an existing, ordinary role other than @everyone."),
+            null => new DotNext.Optional<string>("The target must be an existing, ordinary role other than @everyone."),
             _ when added => ValidateRole(guild, role),
             _ => ValidateManageableRole(guild, role),
         };

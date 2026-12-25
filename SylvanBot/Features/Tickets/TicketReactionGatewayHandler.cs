@@ -31,7 +31,7 @@ public sealed class TicketReactionGatewayHandler(
 
     private async Task AddedAsync(Cacheable<IUserMessage, ulong> message, Cacheable<IMessageChannel, ulong> channel, SocketReaction reaction)
     {
-        var bot = reaction.UserId == client.CurrentUser.Id || (reaction.User.IsSpecified && reaction.User.Value.IsBot);
+        bool bot = reaction.UserId == client.CurrentUser.Id || (reaction.User.IsSpecified && reaction.User.Value.IsBot);
 
         if (bot || reaction.Channel is not IGuildChannel guildChannel || !IsApprovalEmoji(reaction.Emote.Name, reaction.Emote is Emote))
             return;

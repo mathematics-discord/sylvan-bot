@@ -6,8 +6,6 @@ using SylvanBot.Interactions;
 
 namespace SylvanBot.Features.Automod;
 
-using DotNext;
-
 [Group("automod", "Manage and view this guild's automod rules")]
 [CommandContextType(InteractionContextType.Guild)]
 [RequireContext(ContextType.Guild)]
@@ -34,7 +32,7 @@ public sealed class AutomodModule(AutomodManagement management, IHostApplication
                 Context.Guild.Id,
                 input,
                 action,
-                duration is null ? default : new Optional<string>(duration),
+                duration is null ? default : new DotNext.Optional<string>(duration),
                 lifetime.ApplicationStopping);
 
             IEnumerable<long> ids = result.Rules
@@ -78,11 +76,11 @@ public sealed class AutomodModule(AutomodManagement management, IHostApplication
 
         try
         {
-            (Optional<long> ReplacementId, bool RuntimeRefreshed) result = await management.EditAsync(
+            (DotNext.Optional<long> ReplacementId, bool RuntimeRefreshed) result = await management.EditAsync(
                 Context.Guild.Id,
                 id,
                 action,
-                duration is null ? default : new Optional<string>(duration),
+                duration is null ? default : new DotNext.Optional<string>(duration),
                 lifetime.ApplicationStopping);
 
             response = result.ReplacementId.HasValue
@@ -112,7 +110,7 @@ public sealed class AutomodModule(AutomodManagement management, IHostApplication
         await DeferAsync(ephemeral: true);
         (bool Disabled, bool RuntimeRefreshed) result = await management.DisableAsync(Context.Guild.Id, id, lifetime.ApplicationStopping);
 
-        var response = result.Disabled
+        string response = result.Disabled
             ? AutomodReply.WithRefreshStatus($"Disabled automod rule {id}.", result.RuntimeRefreshed)
             : $"No active automod rule with ID {id} exists in this guild.";
 
@@ -127,7 +125,7 @@ public sealed class AutomodModule(AutomodManagement management, IHostApplication
     {
         RequireAuditLogAccess();
         await DeferAsync(ephemeral: true);
-        Optional<AutomodRule> rule = await management.FindAsync(Context.Guild.Id, id, lifetime.ApplicationStopping);
+        DotNext.Optional<AutomodRule> rule = await management.FindAsync(Context.Guild.Id, id, lifetime.ApplicationStopping);
 
         if (!rule.TryGet(out AutomodRule? foundRule))
         {
@@ -135,7 +133,7 @@ public sealed class AutomodModule(AutomodManagement management, IHostApplication
             return;
         }
 
-        var (text, attachPattern) = AutomodReply.FormatRule(foundRule);
+        (string text, bool attachPattern) = AutomodReply.FormatRule(foundRule);
         await using MemoryStream? pattern = attachPattern ? new MemoryStream(Encoding.UTF8.GetBytes(foundRule.Pattern)) : null;
 
         await ModifyOriginalResponseAsync(properties =>
@@ -173,7 +171,7 @@ public sealed class AutomodModule(AutomodManagement management, IHostApplication
         if (Context.Interaction is not SocketMessageComponent component)
             throw new BotCommandException("This control is not an automod list.");
 
-        var validSource = guildId == Context.Guild.Id
+        bool validSource = guildId == Context.Guild.Id
             && component.Message.Author.Id == Context.Client.CurrentUser.Id
             && direction is "prev" or "next";
 
@@ -182,7 +180,7 @@ public sealed class AutomodModule(AutomodManagement management, IHostApplication
             .SelectMany(container => container.Components)
             .OfType<TextDisplayComponent>();
 
-        var isRuleList = listText
+        bool isRuleList = listText
             .Any(text => text.Content.StartsWith(AutomodRuleList.Heading, StringComparison.Ordinal));
 
         if (!validSource || !isRuleList)
@@ -202,9 +200,12 @@ public sealed class AutomodModule(AutomodManagement management, IHostApplication
     private MessageComponent BuildListComponents(ImmutableArray<AutomodRule> rules, int page)
     {
         (string Text, int Index, int Count) result = AutomodRuleList.CreatePage(rules, page);
-        var previousId = string.Create(CultureInfo.InvariantCulture, $"automod-list:{Context.Guild.Id}:{Math.Max(val1: 0, result.Index - 1)}:prev");
 
-        var nextId = string.Create(
+        string previousId = string.Create(
+            CultureInfo.InvariantCulture,
+            $"automod-list:{Context.Guild.Id}:{Math.Max(val1: 0, result.Index - 1)}:prev");
+
+        string nextId = string.Create(
             CultureInfo.InvariantCulture,
             $"automod-list:{Context.Guild.Id}:{Math.Min(result.Count - 1, result.Index + 1)}:next");
 

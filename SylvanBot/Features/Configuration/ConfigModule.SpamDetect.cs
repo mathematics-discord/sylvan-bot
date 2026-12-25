@@ -3,8 +3,6 @@ using SylvanBot.Interactions;
 
 namespace SylvanBot.Features.Configuration;
 
-using DotNext;
-
 public sealed partial class ConfigModule
 {
     [Group("spam-detect", "Configure automatic bans for spam.")]
@@ -19,9 +17,9 @@ public sealed partial class ConfigModule
             [Summary("burst-duration", "Attachment burst duration in seconds.")] [MinValue(1)]
             int? burstDuration = null)
         {
-            Optional<SpamDetectorOptions> result = await GetOrUpdateAsync(numberOfChannels, attachmentCount, burstDuration);
+            DotNext.Optional<SpamDetectorOptions> result = await GetOrUpdateAsync(numberOfChannels, attachmentCount, burstDuration);
 
-            var response = result is { HasValue: true, Value: var current }
+            string response = result is { HasValue: true, Value: var current }
                 ? $"Image burst: {current.DistinctChannelThreshold} distinct channels, "
                 + $"{current.RequiredAttachmentCount} attachments per message, within {current.Window} seconds."
                 : "Spam detect is not configured for this guild.";
@@ -36,18 +34,18 @@ public sealed partial class ConfigModule
             [Summary("edit-window-seconds", "Edit burst duration in seconds.")] [MinValue(1)]
             int? editWindowSeconds = null)
         {
-            Optional<SpamDetectorOptions> result = await GetOrUpdateAsync(
+            DotNext.Optional<SpamDetectorOptions> result = await GetOrUpdateAsync(
                 editedMessageCount: editedMessageCount,
                 editWindowSeconds: editWindowSeconds);
 
-            var response = result is { HasValue: true, Value: var current }
+            string response = result is { HasValue: true, Value: var current }
                 ? $"Edit burst: {current.EditedMessageCount} distinct messages within {current.EditWindowSeconds} seconds."
                 : "Spam detect is not configured for this guild.";
 
             await ModifyOriginalResponseAsync(message => message.Content = response);
         }
 
-        private async Task<Optional<SpamDetectorOptions>> GetOrUpdateAsync(
+        private async Task<DotNext.Optional<SpamDetectorOptions>> GetOrUpdateAsync(
             int? channels = null,
             int? attachments = null,
             int? burstDuration = null,
@@ -56,7 +54,7 @@ public sealed partial class ConfigModule
         {
             await DeferAsync(ephemeral: true);
 
-            var viewOnly = channels is null
+            bool viewOnly = channels is null
                 && attachments is null
                 && burstDuration is null
                 && editedMessageCount is null
@@ -74,7 +72,7 @@ public sealed partial class ConfigModule
                 editWindowSeconds,
                 lifetime.ApplicationStopping);
 
-            return new Optional<SpamDetectorOptions>(saved);
+            return new DotNext.Optional<SpamDetectorOptions>(saved);
         }
     }
 }

@@ -6,7 +6,8 @@ public sealed partial class Navy
 {
     internal bool CanName(ulong summonerId) =>
         _personnel
-            .Count(crab => crab.NamedBy.TryGet(out var id) && id == summonerId) < CrabOffer.Limit;
+            .Count(crab => crab.NamedBy.TryGet(out ulong id) && id == summonerId)
+        < CrabOffer.Limit;
 
     private Inspection InspectNext(NavyCall call, Func<int, int> next)
     {
@@ -21,7 +22,7 @@ public sealed partial class Navy
         else
         {
             Crab[] eligible = _personnel
-                .Where(officer => officer.NamedBy.TryGet(out var id) && id == call.SummonerId)
+                .Where(officer => officer.NamedBy.TryGet(out ulong id) && id == call.SummonerId)
                 .Where(officer => officer.ServiceNumber != Incumbent)
                 .ToArray();
 
@@ -34,7 +35,10 @@ public sealed partial class Navy
     }
 
     private bool Available(Crab officer, DateTimeOffset now) =>
-        officer.Active && officer.ServiceNumber != Incumbent && !officer.Name.HasValue && (officer.OfferExpiresUtc is null || officer.OfferExpiresUtc <= now);
+        officer.Active
+        && officer.ServiceNumber != Incumbent
+        && !officer.Name.HasValue
+        && (officer.OfferExpiresUtc is null || officer.OfferExpiresUtc <= now);
 
     private Inspection Inspect(NavyCall call, RankedCrab officer, bool offer)
     {
@@ -43,8 +47,7 @@ public sealed partial class Navy
 
         Crab inspected = original with
         {
-            Inspections = checked(original.Inspections + 1),
-            FirstSeenUtc = original.FirstSeenUtc.HasValue ? original.FirstSeenUtc : now,
+            Inspections = checked(original.Inspections + 1), FirstSeenUtc = original.FirstSeenUtc.HasValue ? original.FirstSeenUtc : now,
         };
 
         if (offer)

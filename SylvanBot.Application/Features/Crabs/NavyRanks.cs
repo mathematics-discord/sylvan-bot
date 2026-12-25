@@ -13,12 +13,13 @@ public sealed class NavyRanks
         ArgumentOutOfRangeException.ThrowIfGreaterThan(strength, Navy.Size);
 
         Strength = strength;
-        var exponent = Math.Log(strength) / Math.Log(Navy.Size);
+        double exponent = Math.Log(strength) / Math.Log(Navy.Size);
 
-        for (var i = 0; i < _ranks.Length; i++)
+        for (int i = 0; i < _ranks.Length; i++)
         {
             CrabRank rank = CrabRank.ForGrade(10 - i);
-            var last = rank.Grade switch
+
+            int last = rank.Grade switch
             {
                 10 => 1,
                 0 => strength,

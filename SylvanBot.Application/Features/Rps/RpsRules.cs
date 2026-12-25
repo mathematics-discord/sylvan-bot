@@ -20,8 +20,8 @@ public static class RpsRules
 
     public static int RatingChange(int rating, int opponentRating, int score)
     {
-        var expected = 1 / (1 + Math.Pow(x: 10, (opponentRating - rating) / 400d));
-        var actual = score / 2d;
+        double expected = 1 / (1 + Math.Pow(x: 10, (opponentRating - rating) / 400d));
+        double actual = score / 2d;
         return (int)Math.Round(24 * (actual - expected), MidpointRounding.AwayFromZero);
     }
 }

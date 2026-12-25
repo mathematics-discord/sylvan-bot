@@ -26,30 +26,30 @@ internal static class InteractionFailureResponder
             return;
         }
 
-        var sourceId = interaction switch
+        ulong? sourceId = interaction switch
         {
             IComponentInteraction component => component.Message?.Id,
             IModalInteraction modal => modal.Message?.Id,
             _ => null,
         };
 
-        var requiresOwnershipCheck = interaction is IComponentInteraction or IModalInteraction;
-        var owned = !requiresOwnershipCheck || (sourceId.HasValue && sourceId.Value != original.Id);
+        bool requiresOwnershipCheck = interaction is IComponentInteraction or IModalInteraction;
+        bool owned = !requiresOwnershipCheck || (sourceId.HasValue && sourceId.Value != original.Id);
         MessageFlags flags = original.Flags ?? MessageFlags.None;
-        var ephemeral = flags.HasFlag(MessageFlags.Ephemeral);
-        var loading = flags.HasFlag(MessageFlags.Loading);
+        bool ephemeral = flags.HasFlag(MessageFlags.Ephemeral);
+        bool loading = flags.HasFlag(MessageFlags.Loading);
 
-        var plainText =
+        bool plainText =
             !flags.HasFlag(MessageFlags.ComponentsV2)
             && original.Components.Count == 0
             && original.Embeds.Count == 0
             && original.Attachments.Count == 0;
 
-        var canEdit = owned && (loading || (ephemeral && plainText));
+        bool canEdit = owned && (loading || (ephemeral && plainText));
 
         if (canEdit)
         {
-            var content = ephemeral ? message : GenericFailureMessage;
+            string content = ephemeral ? message : GenericFailureMessage;
 
             await interaction.ModifyOriginalResponseAsync(properties =>
             {

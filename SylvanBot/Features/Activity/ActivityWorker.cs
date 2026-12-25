@@ -29,7 +29,7 @@ public sealed class ActivityWorker(DiscordSocketClient client, ActivityService a
 
     private Task ReceivedAsync(SocketMessage message)
     {
-        var eligible = message is SocketUserMessage
+        bool eligible = message is SocketUserMessage
             && message.Channel is SocketGuildChannel
             && message.Source == MessageSource.User
             && !message.Author.IsBot

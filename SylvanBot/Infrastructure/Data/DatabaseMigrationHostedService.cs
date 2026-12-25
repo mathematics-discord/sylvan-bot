@@ -5,7 +5,8 @@ using SylvanBot.Features.Crabs;
 
 namespace SylvanBot.Infrastructure.Data;
 
-public sealed class DatabaseMigrationHostedService(IServiceScopeFactory scopeFactory, CrabGame game, IConfiguration configuration, ILogger logger) : IHostedService
+public sealed class DatabaseMigrationHostedService(IServiceScopeFactory scopeFactory, CrabGame game, IConfiguration configuration, ILogger logger)
+    : IHostedService
 {
     private readonly ILogger _logger = logger.ForContext<DatabaseMigrationHostedService>();
 
@@ -21,10 +22,12 @@ public sealed class DatabaseMigrationHostedService(IServiceScopeFactory scopeFac
 
         // Hosted services start in order. Even after a schema-only restart, no gateway or publisher runs
         // until the per-guild data transactions have committed.
-        var production = OrderSignal.IsProduction(configuration["ASPNETCORE_ENVIRONMENT"], configuration["DOTNET_ENVIRONMENT"]);
+        bool production = OrderSignal.IsProduction(configuration["ASPNETCORE_ENVIRONMENT"], configuration["DOTNET_ENVIRONMENT"]);
         await game.ConvertEstablishmentsAsync(production, cancellationToken);
         _logger.Information("Crabs establishment conversion checked before gateway startup");
     }
+
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
     private async Task ApplySchemaAsync(BotDbContext dbContext, int count, CancellationToken cancellationToken)
     {
@@ -35,6 +38,4 @@ public sealed class DatabaseMigrationHostedService(IServiceScopeFactory scopeFac
         await dbContext.Database.MigrateAsync(cancellationToken);
         _logger.Information("Database migrations applied successfully");
     }
-
-    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }

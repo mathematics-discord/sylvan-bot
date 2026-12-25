@@ -44,7 +44,7 @@ public sealed class SylvanMailConfiguration(IDbContextFactory<BotDbContext> cont
         if (forumId is { HasValue: true, Value: var selectedForum })
             await forum.ValidateForumAsync(guildId, selectedForum, ct);
 
-        var destinationChanged = saved is null || (forumId.HasValue && forumId.Value != saved.ForumId);
+        bool destinationChanged = saved is null || (forumId.HasValue && forumId.Value != saved.ForumId);
 
         if (saved is null)
         {
@@ -67,7 +67,7 @@ public sealed class SylvanMailConfiguration(IDbContextFactory<BotDbContext> cont
         if (destinationChanged)
             DestinationChanged?.Invoke(this, EventArgs.Empty);
 
-        var tagsReady = await forum.EnsureStatusTagsAsync(guildId, saved.ForumId, ct);
+        bool tagsReady = await forum.EnsureStatusTagsAsync(guildId, saved.ForumId, ct);
         return (saved, tagsReady);
     }
 }

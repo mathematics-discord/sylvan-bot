@@ -52,7 +52,7 @@ internal static class SylvanMailRequests
         if (discordCode.HasValue)
             codes.Add($"Discord {discordCode}");
 
-        var label = string.Join(", ", codes);
+        string label = string.Join(", ", codes);
 
         if (string.IsNullOrWhiteSpace(reason))
             return label.Length == 0 ? default(DotNext.Optional<string>) : label;

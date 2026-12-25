@@ -20,6 +20,7 @@ public sealed record GazetteClose(DateTimeOffset EndUtc, CrabWatch? Watch, int? 
             return;
 
         DateTimeOffset end = GazetteIssue.Deadline(now);
+
         if (Read(settings.GazetteClose).EndUtc < end)
             settings.GazetteClose = Capture(end, navy, settings.Watches).Write();
     }
@@ -38,14 +39,15 @@ public sealed record GazetteClose(DateTimeOffset EndUtc, CrabWatch? Watch, int? 
     public static GazetteClose Capture(DateTimeOffset end, Navy navy, string? watches)
     {
         CrabWatch? watch = CrabWatch.Current(watches).ValueOrDefault;
+
         if (watch?.AppointedAtUtc >= end)
             throw new InvalidDataException("The closing watch was not preserved.");
 
         int? grade = watch is null ? null : navy.ByServiceNumber(watch.Officer.Number).Rank.Grade;
-        var inspections = 0L;
-        var expeditions = 0L;
-        var fleets = 0L;
-        var armadas = 0L;
+        long inspections = 0L;
+        long expeditions = 0L;
+        long fleets = 0L;
+        long armadas = 0L;
 
         // A voyage gives precisely one command but can give thousands of expedition credits.
         checked

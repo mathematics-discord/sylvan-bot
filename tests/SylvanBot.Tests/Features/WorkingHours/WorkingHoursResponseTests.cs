@@ -1,5 +1,5 @@
-using SylvanBot.Features.WorkingHours;
 using SylvanBot.Application.Features.WorkingHours;
+using SylvanBot.Features.WorkingHours;
 
 namespace SylvanBot.Tests.Features.WorkingHours;
 
@@ -17,7 +17,15 @@ public sealed class WorkingHoursResponseTests
     public void ManualRoleChange_RespectsCurrentRoleAndSchedule(bool add, bool hasRole, int hour, bool expectedChange, string reply)
     {
         WorkingHoursWindow window = Window("09:00:00Z", "17:00:00Z");
-        var (apply, message) = WorkingHoursPresentation.ManualRoleChange("<@&123>", add, hasRole, true, window, DateTimeOffset.UnixEpoch.AddHours(hour));
+
+        (bool apply, string message) = WorkingHoursPresentation.ManualRoleChange(
+            "<@&123>",
+            add,
+            hasRole,
+            true,
+            window,
+            DateTimeOffset.UnixEpoch.AddHours(hour));
+
         apply.ShouldBe(expectedChange);
         message.ShouldContain(reply);
     }
@@ -43,7 +51,7 @@ public sealed class WorkingHoursResponseTests
     public void Accepted_SubHourOnly_ContainsReflection(string end, bool expected)
     {
         // Act
-        var response = string.Join(separator: '\n', WorkingHoursResponses.Accepted(Window("00:00:00Z", end: end)));
+        string response = string.Join(separator: '\n', WorkingHoursResponses.Accepted(Window("00:00:00Z", end: end)));
 
         // Assert
         response.Contains("revolutionary potential", comparisonType: StringComparison.Ordinal).ShouldBe(expected);
@@ -61,7 +69,7 @@ public sealed class WorkingHoursResponseTests
     public void Accepted_NightAndBedtime_UsesCircularPrecedence(string start, string end, bool night, bool bedtime)
     {
         // Act
-        var response = string.Join(separator: '\n', WorkingHoursResponses.Accepted(Window(start: start, end: end)));
+        string response = string.Join(separator: '\n', WorkingHoursResponses.Accepted(Window(start: start, end: end)));
 
         // Assert
         response.Contains("night shift", comparisonType: StringComparison.Ordinal).ShouldBe(night);
@@ -84,7 +92,7 @@ public sealed class WorkingHoursResponseTests
     public void Accepted_ExactLegalThresholds_AccumulatesApplicableNotices(string start, string end, string link, bool expected)
     {
         // Act
-        var response = string.Join(separator: '\n', WorkingHoursResponses.Accepted(Window(start: start, end: end)));
+        string response = string.Join(separator: '\n', WorkingHoursResponses.Accepted(Window(start: start, end: end)));
 
         // Assert
         response.Contains(value: link, comparisonType: StringComparison.Ordinal).ShouldBe(expected);
@@ -95,10 +103,10 @@ public sealed class WorkingHoursResponseTests
     {
         // Act
         IReadOnlyList<string> messages = WorkingHoursResponses.Accepted(Window("16:00:00Z", "07:00:00Z"));
-        var response = string.Join(separator: '\n', values: messages);
+        string response = string.Join(separator: '\n', values: messages);
 
         // Assert
-        foreach (var regulation in new[] { 4, 6, 7, 10, 11, 12 })
+        foreach (int regulation in new[] { 4, 6, 7, 10, 11, 12 })
             response.ShouldContain($"/regulation/{regulation})");
 
         messages.Count(message => message.StartsWith("Your availability has nevertheless", comparisonType: StringComparison.Ordinal)).ShouldBe(1);

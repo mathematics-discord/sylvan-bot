@@ -24,8 +24,8 @@ public sealed class CrabDelivery(DiscordSocketClient client, CrabRecords records
             .ForContext("event_kind", "crab.delivery")
             .ForContext("CallId", callId);
 
-        var step = "control";
-        var sent = 0;
+        string step = "control";
+        int sent = 0;
 
         try
         {
@@ -37,11 +37,11 @@ public sealed class CrabDelivery(DiscordSocketClient client, CrabRecords records
                 Voyage expedition => expedition.Commander,
             };
 
-            var guild = lead.Crab.GuildId;
+            ulong guild = lead.Crab.GuildId;
 
-            (ActionRowBuilder? button, var notice) = await ControlAsync(channel.Id, callId, result, lead);
+            (ActionRowBuilder? button, string notice) = await ControlAsync(channel.Id, callId, result, lead);
 
-            var numbers = dispatch.Reunions
+            int[] numbers = dispatch.Reunions
                 .Select(member => member.Crab.ServiceNumber)
                 .Append(lead.Crab.ServiceNumber)
                 .Distinct()
@@ -98,10 +98,10 @@ public sealed class CrabDelivery(DiscordSocketClient client, CrabRecords records
         if (!officer.TryGet(out RankedCrab? current) || current.Crab.NameRevision != named.NameRevision || !current.Crab.Name.HasValue)
             return;
 
-        var namer = CrabBoardMembers.FromSocket(client, named.GuildId)
+        string namer = CrabBoardMembers.FromSocket(client, named.GuildId)
             .Namer(named.NamedBy.Value);
 
-        var text = $"{icons.Get(current.Rank.PortraitKey)} {namer} has named {Identity(current)}. The officer has taken the watch.";
+        string text = $"{icons.Get(current.Rank.PortraitKey)} {namer} has named {Identity(current)}. The officer has taken the watch.";
         await channel.SendMessageAsync(text, allowedMentions: AllowedMentions.None, flags: MessageFlags.SuppressNotification, options: Options(ct));
     }
 
@@ -121,7 +121,7 @@ public sealed class CrabDelivery(DiscordSocketClient client, CrabRecords records
             if (result.Deployment is Voyage voyage)
             {
                 CrabManifest manifest = CrabManifest.Freeze(channelId, callId, dispatch, voyage);
-                var token = await controls.ManifestAsync(manifest);
+                string token = await controls.ManifestAsync(manifest);
 
                 return (new ActionRowBuilder().WithButton("View expedition manifest", token), "");
             }
@@ -140,7 +140,7 @@ public sealed class CrabDelivery(DiscordSocketClient client, CrabRecords records
                 crab.NameRevision,
                 deadline);
 
-            var id = await controls.OfferAsync(offer);
+            string id = await controls.OfferAsync(offer);
 
             return (new ActionRowBuilder().WithButton("Give them a name", id), "");
         }
@@ -162,7 +162,7 @@ public sealed class CrabDelivery(DiscordSocketClient client, CrabRecords records
     {
         foreach (Honour[] batch in voyage.Honours.Chunk(3))
         {
-            var numbers = batch
+            int[] numbers = batch
                 .SelectMany(honour => honour switch
                 {
                     Honour.Succession succession => new[] { succession.Outgoing.Crab.ServiceNumber, succession.Incoming.Crab.ServiceNumber },
@@ -174,7 +174,7 @@ public sealed class CrabDelivery(DiscordSocketClient client, CrabRecords records
 
             foreach (Notice notice in Honours(batch, voyage, user, live, icons.Get, members))
             {
-                var silent = notice.Users.Length == 0;
+                bool silent = notice.Users.Length == 0;
 
                 await channel.SendMessageAsync(
                     notice.Text,

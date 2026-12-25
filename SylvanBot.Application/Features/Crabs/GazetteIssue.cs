@@ -44,7 +44,7 @@ public sealed record GazetteIssue(
     /// <returns>08:00 or 20:00 UTC, never in the future.</returns>
     public static DateTimeOffset Deadline(DateTimeOffset now)
     {
-        var hour = now.UtcDateTime.Hour;
+        int hour = now.UtcDateTime.Hour;
         return Midnight(Day(now)).AddHours(hour switch { < 8 => -4, < 20 => 8, _ => 20 });
     }
 
@@ -60,10 +60,11 @@ public sealed record GazetteIssue(
 
         DateTimeOffset start = (current?.EndUtc ?? commissioned).ToUniversalTime();
         DateTimeOffset end = current is null ? now.ToUniversalTime() : Deadline(now);
+
         if (end <= start)
             return default;
 
-        var number = checked((current?.Number ?? 0) + 1);
+        int number = checked((current?.Number ?? 0) + 1);
         DateOnly from = Day(start);
         return new GazetteIssue(number, Day(now), from, Day(end.AddTicks(-1)), (number + from.DayNumber) % 3, start, end);
     }

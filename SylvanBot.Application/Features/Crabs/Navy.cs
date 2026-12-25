@@ -21,7 +21,7 @@ public sealed partial class Navy
         _serviceNumbers = serviceNumbers;
         _positions = new int[Size];
 
-        for (var i = 0; i < Strength; i++)
+        for (int i = 0; i < Strength; i++)
             _positions[serviceNumbers[i] - 1] = i + 1;
     }
 
@@ -52,16 +52,16 @@ public sealed partial class Navy
     /// <returns>A new Navy with initial grades recorded as career highs.</returns>
     public static Navy Commission(ulong guildId, Func<int, int> next)
     {
-        var order = Enumerable.Range(start: 1, Size)
+        int[] order = Enumerable.Range(start: 1, Size)
             .ToArray();
 
         Shuffle(order, Size, next);
 
         Crab[] personnel = new Crab[Size];
 
-        for (var i = 0; i < Size; i++)
+        for (int i = 0; i < Size; i++)
         {
-            var number = order[i];
+            int number = order[i];
             personnel[number - 1] = new Crab(guildId, number, i + 1, CareerHigh: -1) { Active = number <= MinimumStrength };
         }
 
@@ -113,7 +113,7 @@ public sealed partial class Navy
     private static Crab[] IndexOfficers(ulong guildId, IEnumerable<Crab> personnel)
     {
         Crab[] officers = new Crab[Size];
-        var ties = new bool[Size];
+        bool[] ties = new bool[Size];
 
         foreach (Crab crab in personnel)
         {
@@ -126,7 +126,7 @@ public sealed partial class Navy
             if (officers[crab.ServiceNumber - 1] is not null || ties[crab.TiePosition - 1])
                 throw new ArgumentException("Duplicate service number or tie position.", nameof(personnel));
 
-            var incompleteName = crab.Name.HasValue != crab.NamedBy.HasValue || crab.Name.HasValue != crab.NamedAtUtc.HasValue;
+            bool incompleteName = crab.Name.HasValue != crab.NamedBy.HasValue || crab.Name.HasValue != crab.NamedAtUtc.HasValue;
 
             if (incompleteName)
                 throw new ArgumentException("Name, namer, and naming time must be supplied together.", nameof(personnel));
@@ -145,25 +145,25 @@ public sealed partial class Navy
     {
         Crab admiral = officers[incumbent - 1];
 
-        var overtaken = officers
+        bool overtaken = officers
             .Any(officer => officer.Seniority > admiral.Seniority);
 
         if (!admiral.Active || overtaken)
             throw new ArgumentException("The incumbent must be active and share the maximum seniority.", nameof(incumbent));
 
-        var invalidReserve = officers
+        bool invalidReserve = officers
             .Any(crab => !crab.Active && (crab.Name.HasValue || crab.Adjustment != 0));
 
         if (invalidReserve)
             throw new ArgumentException("Reservists must be unnamed and have no adjustment.", nameof(officers));
 
-        var negativeCredit = officers
+        bool negativeCredit = officers
             .Any(crab => crab.Adjustment < 0 || crab.Expeditions < 0);
 
         if (negativeCredit)
             throw new ArgumentException("Negative service credit.", nameof(officers));
 
-        var strength = officers
+        int strength = officers
             .Count(crab => crab.Active);
 
         if (strength < RequiredStrength(officers))
@@ -178,10 +178,10 @@ public sealed partial class Navy
 
     private static Navy Rank(Crab[] officers, int incumbent, NavyRanks? ranks = null)
     {
-        var maximum = officers
+        long maximum = officers
             .Max(crab => crab.Seniority);
 
-        var order = officers
+        int[] order = officers
             .Where(crab => crab.Active)
             .OrderByDescending(crab => crab.Seniority)
             .ThenByDescending(crab => crab.Seniority == maximum && crab.ServiceNumber == incumbent)
@@ -194,13 +194,13 @@ public sealed partial class Navy
 
     private static void Shuffle(int[] pool, int count, Func<int, int> next)
     {
-        for (var i = 0; i < count && i < pool.Length - 1; i++)
+        for (int i = 0; i < count && i < pool.Length - 1; i++)
         {
-            var remaining = pool.Length - i;
-            var offset = next(remaining);
+            int remaining = pool.Length - i;
+            int offset = next(remaining);
             ArgumentOutOfRangeException.ThrowIfNegative(offset);
             ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(offset, remaining);
-            var selected = i + offset;
+            int selected = i + offset;
             (pool[i], pool[selected]) = (pool[selected], pool[i]);
         }
     }

@@ -28,7 +28,7 @@ public sealed partial class ConfigModule
             await DeferAsync(ephemeral: false);
             await using BotDbContext db = await contexts.CreateDbContextAsync(lifetime.ApplicationStopping);
 
-            var ids = await db.PersistentRoles
+            ulong[] ids = await db.PersistentRoles
                 .Where(role => role.GuildId == Context.Guild.Id)
                 .Select(role => role.RoleId)
                 .OrderBy(id => id)
@@ -40,11 +40,11 @@ public sealed partial class ConfigModule
                 return;
             }
 
-            foreach (var page in ids.Chunk(15))
+            foreach (ulong[] page in ids.Chunk(15))
             {
                 List<string> rows = [];
 
-                foreach (var id in page)
+                foreach (ulong id in page)
                 {
                     SocketRole? role = Context.Guild.GetRole(id);
 
@@ -54,11 +54,11 @@ public sealed partial class ConfigModule
                         continue;
                     }
 
-                    var restorationBlocked = !PersistentRolePolicy.IsSafe(Context.Guild, role)
+                    bool restorationBlocked = !PersistentRolePolicy.IsSafe(Context.Guild, role)
                         || !Context.Guild.CurrentUser.GuildPermissions.ManageRoles
                         || Context.Guild.CurrentUser.Hierarchy <= role.Position;
 
-                    var status = restorationBlocked
+                    string status = restorationBlocked
                         ? " - restoration blocked"
                         : string.Empty;
 
@@ -112,7 +112,7 @@ public sealed partial class ConfigModule
                 return;
             }
 
-            var cannotManageRole = !guild.CurrentUser.GuildPermissions.ManageRoles || guild.CurrentUser.Hierarchy <= role.Position;
+            bool cannotManageRole = !guild.CurrentUser.GuildPermissions.ManageRoles || guild.CurrentUser.Hierarchy <= role.Position;
 
             if (cannotManageRole)
             {

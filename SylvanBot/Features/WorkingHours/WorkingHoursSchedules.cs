@@ -4,8 +4,6 @@ using SylvanBot.Application.Infrastructure.Data;
 
 namespace SylvanBot.Features.WorkingHours;
 
-using DotNext;
-
 public sealed class WorkingHoursSchedules(
     IDbContextFactory<BotDbContext> contexts,
     TimeProvider time
@@ -23,9 +21,9 @@ public sealed class WorkingHoursSchedules(
             return "Ask an administrator to configure a ping role without Timeout Members or Administrator.";
 
         IGuildUser member = guild.GetUser(caller.Id) ?? caller;
-        var hasRole = member.RoleIds.Contains(id);
-        var eligible = member.GuildPermissions.ModerateMembers;
-        var checkSchedule = hasRole != add && settings.Enabled && eligible;
+        bool hasRole = member.RoleIds.Contains(id);
+        bool eligible = member.GuildPermissions.ModerateMembers;
+        bool checkSchedule = hasRole != add && settings.Enabled && eligible;
 
         WorkingHoursPreference? preference = checkSchedule
             ? await db.WorkingHours
@@ -33,7 +31,13 @@ public sealed class WorkingHoursSchedules(
                 .SingleOrDefaultAsync(item => item.GuildId == guild.Id && item.MemberId == member.Id && item.Enabled, ct)
             : null;
 
-        var (apply, message) = WorkingHoursPresentation.ManualRoleChange(role.Mention, add, hasRole, eligible, preference?.Window, time.GetUtcNow());
+        (bool apply, string message) = WorkingHoursPresentation.ManualRoleChange(
+            role.Mention,
+            add,
+            hasRole,
+            eligible,
+            preference?.Window,
+            time.GetUtcNow());
 
         if (!apply)
             return message;
@@ -64,25 +68,25 @@ public sealed class WorkingHoursSchedules(
         if (settings is not { Enabled: true })
             throw new BotCommandException("Working Hours scheduling is disabled for this guild. No preference or role was changed.");
 
-        Optional<WorkingHoursWindow> window = ValidateSubmission(username, enable, start, end, timezone);
+        DotNext.Optional<WorkingHoursWindow> window = ValidateSubmission(username, enable, start, end, timezone);
 
         await SaveScheduleAsync(db, guildId, memberId, window, ct);
 
-        var response = window is { HasValue: true, Value: var accepted }
+        string response = window is { HasValue: true, Value: var accepted }
             ? string.Join("\n\n", WorkingHoursResponses.Accepted(accepted))
             : "Your schedule is disabled. Use `/mod on` or `/mod off` to manage your ping role.";
 
         return "Saved. " + response;
     }
 
-    private static Optional<WorkingHoursWindow> ValidateSubmission(
+    private static DotNext.Optional<WorkingHoursWindow> ValidateSubmission(
         string username,
         bool enable,
         string? start,
         string? end,
         string? timezone)
     {
-        Optional<WorkingHoursWindow> window = default;
+        DotNext.Optional<WorkingHoursWindow> window = default;
 
         if (enable)
         {
@@ -91,8 +95,8 @@ public sealed class WorkingHoursSchedules(
 
             WorkingHoursWindow parsed = WorkingHoursTimeParser.Parse(start, end, timezone);
 
-            window = new Optional<WorkingHoursWindow>(parsed);
-            var rejection = WorkingHoursResponses.Rejection(parsed, username);
+            window = new DotNext.Optional<WorkingHoursWindow>(parsed);
+            string? rejection = WorkingHoursResponses.Rejection(parsed, username);
 
             if (rejection is not null)
                 throw new BotCommandException(rejection);
@@ -107,7 +111,7 @@ public sealed class WorkingHoursSchedules(
         BotDbContext db,
         ulong guildId,
         ulong memberId,
-        Optional<WorkingHoursWindow> window,
+        DotNext.Optional<WorkingHoursWindow> window,
         CancellationToken ct)
     {
         WorkingHoursPreference? preference = await db.WorkingHours

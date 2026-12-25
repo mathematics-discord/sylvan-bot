@@ -45,13 +45,13 @@ public sealed class RoleColourOperations(BotDbContext db)
             matchingRoles = matchingRoles
                 .Where(mapping => mapping.OptionId != editingId);
 
-        var duplicate = await matchingRoles
+        bool duplicate = await matchingRoles
             .AnyAsync(ct);
 
         if (duplicate)
             throw new BotCommandException("That source already grants this colour.");
 
-        var created = option is null;
+        bool created = option is null;
 
         if (option is null)
         {

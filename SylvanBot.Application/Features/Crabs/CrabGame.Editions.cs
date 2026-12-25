@@ -16,10 +16,12 @@ public sealed partial class CrabGame
         try
         {
             await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
+
             CrabSettings settings = await db.CrabSettings
                 .SingleAsync(row => row.GuildId == observed.GuildId, ct);
 
             CrabPublication state = CrabPublication.Read(settings.Publication);
+
             if (settings.BoardChannelId != observed.BoardChannelId || !SamePublication(observed.Publication, state))
                 throw new InvalidOperationException("The publication checkpoint changed before press time.");
 
@@ -47,6 +49,7 @@ public sealed partial class CrabGame
     private static GazetteClose ClosingFacts(CrabSettings settings, Navy navy, GazetteIssue issue)
     {
         DateTimeOffset end = issue.EndUtc!.Value;
+
         if (issue.Number == 1)
         {
             if (settings.GazetteClose is not null)
@@ -56,6 +59,7 @@ public sealed partial class CrabGame
         }
 
         GazetteClose saved = GazetteClose.Read(settings.GazetteClose ?? throw new InvalidDataException("Missing closing snapshot."));
+
         if (saved.EndUtc > end)
             throw new InvalidDataException("The requested watch has already passed.");
 
@@ -74,12 +78,13 @@ public sealed partial class CrabGame
     {
         DateTimeOffset start = issue.StartUtc!.Value;
         DateTimeOffset end = closing.EndUtc;
-        var guild = settings.GuildId;
-        var first = issue.Number == 1;
+        ulong guild = settings.GuildId;
+        bool first = issue.Number == 1;
+
         if (!first && previous?.Issue.EndUtc != start)
             throw new InvalidDataException("The preceding Gazette is missing.");
 
-        (var opening, GazetteDay.Change[] changes) = await SuccessionsAsync(db, guild, start, end, first, ct);
+        (int opening, GazetteDay.Change[] changes) = await SuccessionsAsync(db, guild, start, end, first, ct);
         GazetteDay[] legacy = first ? await LegacyDaysAsync(db, settings, end, ct) : [];
 
         CrabPromotion[] promotions = await db.CrabPromotions
@@ -90,6 +95,7 @@ public sealed partial class CrabGame
         Dictionary<int, Crab> officers = navy.Personnel
             .ToArray()
             .ToDictionary(crab => crab.ServiceNumber);
+
         GazetteDay proceedings = GazetteDay.Close(start, end, changes, promotions, officers, closing.Watch, legacy);
         GazetteClose.Figures period = closing.Totals.Since(previous?.Totals);
         return new GazettePaper(issue, proceedings, first ? opening : null, closing.WatchGrade, closing.Totals, period, []);
@@ -105,14 +111,17 @@ public sealed partial class CrabGame
             .ToArrayAsync(ct);
 
         DateOnly first = GazetteIssue.Day(settings.CommissionedAtUtc!.Value);
-        var expected = settings.ClosedThrough is { } through ? through.DayNumber - first.DayNumber + 1 : 0;
+        int expected = settings.ClosedThrough is { } through ? through.DayNumber - first.DayNumber + 1 : 0;
+
         if (rows.Length != expected)
             throw new InvalidDataException("Legacy Gazette coverage is missing or pruned. Check earlier publication before founding Nº 0001.");
 
         GazetteDay[] days = new GazetteDay[rows.Length];
-        for (var i = 0; i < days.Length; i++)
+
+        for (int i = 0; i < days.Length; i++)
         {
             GazetteDay day = GazetteDay.Read(rows[i].Proceedings);
+
             if (day.Date != first.AddDays(i) || rows[i].Day != day.Date || GazetteIssue.Midnight(day.Date.AddDays(1)) > end)
                 throw new InvalidDataException("Legacy proceedings do not cover complete, consecutive reporting days.");
 
@@ -151,15 +160,18 @@ public sealed partial class CrabGame
             throw new InvalidDataException("Missing command history at the close of the Gazette.");
 
         CrabTenure opening = terms[0].Term;
-        var missingOpening = first ? opening.Sequence != 1 || opening.StartedAtUtc != start : opening.StartedAtUtc >= start;
+        bool missingOpening = first ? opening.Sequence != 1 || opening.StartedAtUtc != start : opening.StartedAtUtc >= start;
+
         if (missingOpening)
             throw new InvalidDataException("Missing opening command history for the Gazette.");
 
         GazetteDay.Change[] changes = new GazetteDay.Change[terms.Length - 1];
-        for (var i = 1; i < terms.Length; i++)
+
+        for (int i = 1; i < terms.Length; i++)
         {
             CrabTenure previous = terms[i - 1].Term;
             CrabTenure next = terms[i].Term;
+
             if (next.Sequence != previous.Sequence + 1 || previous.EndedAtUtc != next.StartedAtUtc)
                 throw new InvalidDataException("Discontinuous command history for the Gazette.");
 

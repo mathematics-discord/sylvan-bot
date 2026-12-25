@@ -8,7 +8,7 @@ public static class AutomodInputParser
     {
         ArgumentNullException.ThrowIfNull(input);
         ImmutableArray<AutomodPattern>.Builder patterns = ImmutableArray.CreateBuilder<AutomodPattern>();
-        var position = 0;
+        int position = 0;
 
         while (true)
         {
@@ -24,15 +24,15 @@ public static class AutomodInputParser
             if (input[position] == '`')
             {
                 matchType = AutomodMatchType.Regex;
-                var delimiter = input.AsSpan(position).StartsWith("```", StringComparison.Ordinal) ? "```" : "`";
-                var start = position + delimiter.Length;
-                var end = input.IndexOf(delimiter, start, StringComparison.Ordinal);
+                string delimiter = input.AsSpan(position).StartsWith("```", StringComparison.Ordinal) ? "```" : "`";
+                int start = position + delimiter.Length;
+                int end = input.IndexOf(delimiter, start, StringComparison.Ordinal);
 
                 if (end < 0)
                     throw new FormatException("Automod code delimiters must be closed.");
 
                 pattern = input[start..end];
-                var openingLineEnd = pattern.IndexOf('\n');
+                int openingLineEnd = pattern.IndexOf('\n');
 
                 if (delimiter.Length == 3 && openingLineEnd >= 0)
                 {
@@ -52,7 +52,7 @@ public static class AutomodInputParser
             }
             else
             {
-                var end = input.IndexOf(value: ',', position);
+                int end = input.IndexOf(value: ',', position);
 
                 if (end < 0)
                     end = input.Length;

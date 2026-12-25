@@ -14,13 +14,13 @@ internal static class CrabPages
     {
         Crab crab = service.Crab;
 
-        var rank = service.Officer.TryGet(out RankedCrab? member)
+        string rank = service.Officer.TryGet(out RankedCrab? member)
             ? $"{icon(member.Rank.PortraitKey)} {Identity(member)} · position {member.Position} · {member.Rank.Cp} CP"
             : $"**Naval Reserve** · {Officer(crab.ServiceNumber, crab)}";
 
-        var high = crab.CareerHigh < 0 ? "No appointment yet" : $"**{CrabRank.ForGrade(crab.CareerHigh).Title}**";
-        var attribution = crab.NamedBy.HasValue ? $"Named by {members.Namer(crab.NamedBy.Value)} {Time(crab.NamedAtUtc.Value)}" : "Unnamed";
-        var sighting = crab.FirstSeenUtc.HasValue ? Time(crab.FirstSeenUtc.Value) : "Not yet sighted";
+        string high = crab.CareerHigh < 0 ? "No appointment yet" : $"**{CrabRank.ForGrade(crab.CareerHigh).Title}**";
+        string attribution = crab.NamedBy.HasValue ? $"Named by {members.Namer(crab.NamedBy.Value)} {Time(crab.NamedAtUtc.Value)}" : "Unnamed";
+        string sighting = crab.FirstSeenUtc.HasValue ? Time(crab.FirstSeenUtc.Value) : "Not yet sighted";
 
         return $"{rank}\n{attribution}\nFirst sighting · {sighting}\nCareer high · {high}\n"
             + $"Inspections · {crab.Inspections}\nExpeditions · {crab.Expeditions}\nLargest force · {crab.LargestForce}\n"
@@ -46,8 +46,8 @@ internal static class CrabPages
         CrabBoardMembers? members = null)
     {
         members ??= new CrabBoardMembers(_ => null);
-        var formation = FormationName(manifest.Formation, manifest.Grand);
-        var header = $"{formation} · {manifest.Cp} CP\n{Time(manifest.DispatchedUtc)}";
+        string formation = FormationName(manifest.Formation, manifest.Grand);
+        string header = $"{formation} · {manifest.Cp} CP\n{Time(manifest.DispatchedUtc)}";
 
         if (manifest.Distinction is { } distinction)
             header += $" · {manifest.Rows.Length} of {manifest.NavySize} active · Distinction **{Percent(distinction)}**";
@@ -61,8 +61,8 @@ internal static class CrabPages
             {
                 CrabRank rank = CrabRank.ForGrade(row.Grade);
                 Crab? officer = Resolve(row.Number, row.Revision, live);
-                var command = row.Number == manifest.Commander ? " · 👑 In command" : "";
-                var text = $"{Identity(rank, row.Number, officer)} · {rank.Cp} CP{command}{Credit(officer, members)}";
+                string command = row.Number == manifest.Commander ? " · 👑 In command" : "";
+                string text = $"{Identity(rank, row.Number, officer)} · {rank.Cp} CP{command}{Credit(officer, members)}";
                 return (icon(rank.SleeveKey), text);
             })
             .ToArray();
@@ -86,7 +86,7 @@ internal static class CrabPages
     {
         members ??= new CrabBoardMembers(_ => null);
 
-        var header = "Supreme command · current names shown for past holders"
+        string header = "Supreme command · current names shown for past holders"
             + PageLabel(page, history.LatestAppointment, CrabRecords.History.PageSize);
 
         CrabRank rank = CrabRank.ForGrade(10);
@@ -94,9 +94,9 @@ internal static class CrabPages
         (string, string)[] lines = history.Rows
             .Select(term =>
             {
-                var holder = Identity(rank, term.Holder.ServiceNumber, term.Holder) + Credit(term.Holder, members);
-                var end = term.End.HasValue ? Time(term.End.Value) : "present";
-                var duration = Duration((term.End ?? now) - term.Start);
+                string holder = Identity(rank, term.Holder.ServiceNumber, term.Holder) + Credit(term.Holder, members);
+                string end = term.End.HasValue ? Time(term.End.Value) : "present";
+                string duration = Duration((term.End ?? now) - term.Start);
 
                 return (icon(rank.SleeveKey),
                     $"Nº {term.AppointmentSequence} {holder} · term Nº {term.HolderTermNumber} · {Time(term.Start)} – {end} · {duration}");
@@ -120,8 +120,8 @@ internal static class CrabPages
         if (token is null || view.Pages <= 1)
             return card.Build();
 
-        var last = view.Pages - 1;
-        var prefix = $"cr3:turn:{view.Kind}:{token}:{page}:";
+        int last = view.Pages - 1;
+        string prefix = $"cr3:turn:{view.Kind}:{token}:{page}:";
 
         ActionRowBuilder turns = new ActionRowBuilder()
             .WithButton("First", prefix + "first", ButtonStyle.Secondary, disabled: page == 0)
@@ -136,7 +136,7 @@ internal static class CrabPages
 
     private static string PageLabel(int page, long count, int size)
     {
-        var total = CrabControls.View.PageCount(count, size);
+        int total = CrabControls.View.PageCount(count, size);
         return total > 1 ? $" · Page {page + 1}/{total}" : "";
     }
 
@@ -145,8 +145,8 @@ internal static class CrabPages
         IEnumerable<string> decorated = rows
             .Select(row => $"{row.Lace} {row.Text}".TrimStart());
 
-        var body = string.Join(separator: '\n', decorated);
-        var full = $"## {header}\n{body}";
+        string body = string.Join(separator: '\n', decorated);
+        string full = $"## {header}\n{body}";
         // Leave room for the notice if storing the viewer's controls fails.
         const int budget = 4000 - 32;
 

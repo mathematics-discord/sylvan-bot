@@ -3,8 +3,6 @@ using SylvanBot.Features.RoleColours;
 
 namespace SylvanBot.Features.Configuration;
 
-using DotNext;
-
 public sealed partial class ConfigModule
 {
     [Group("colour", "Administrative role colour commands.")]
@@ -30,7 +28,7 @@ public sealed partial class ConfigModule
                 return;
             }
 
-            var refusal = RoleColourReconciler.MappingProblem(Context.Guild, source.Id, display.Id);
+            string? refusal = RoleColourReconciler.MappingProblem(Context.Guild, source.Id, display.Id);
 
             if (refusal is not null)
                 throw new BotCommandException(refusal);
@@ -41,19 +39,19 @@ public sealed partial class ConfigModule
                 Context.Guild.Id,
                 lifetime.ApplicationStopping);
 
-            (RoleColourOption option, var created) = await operations.UpsertMappingAsync(
+            (RoleColourOption option, bool created) = await operations.UpsertMappingAsync(
                 Context.Guild.Id,
                 id,
                 source.Id,
                 display.Id,
                 lifetime.ApplicationStopping);
 
-            var incomplete = await reconciler.ReconcileGuildAsync(
+            int incomplete = await reconciler.ReconcileGuildAsync(
                 Context.Guild,
-                new Optional<ImmutableArray<RoleColourOption>>(previous),
+                new DotNext.Optional<ImmutableArray<RoleColourOption>>(previous),
                 lifetime.ApplicationStopping);
 
-            var action = created ? "Registered" : "Updated";
+            string action = created ? "Registered" : "Updated";
 
             await FollowupAsync(
                 $"{action} colour mapping `{option.OptionId}`: {source.Mention} -> {display.Mention}.{CheckSummary(incomplete)}",
@@ -81,9 +79,9 @@ public sealed partial class ConfigModule
                 id,
                 lifetime.ApplicationStopping);
 
-            var incomplete = await reconciler.ReconcileGuildAsync(
+            int incomplete = await reconciler.ReconcileGuildAsync(
                 Context.Guild,
-                new Optional<ImmutableArray<RoleColourOption>>(previous),
+                new DotNext.Optional<ImmutableArray<RoleColourOption>>(previous),
                 lifetime.ApplicationStopping);
 
             await FollowupAsync($"Deleted colour mapping `{option.OptionId}`.{CheckSummary(incomplete)}", ephemeral: true);
@@ -111,7 +109,7 @@ public sealed partial class ConfigModule
                 return;
             }
 
-            var incomplete = await reconciler.ReconcileGuildAsync(
+            int incomplete = await reconciler.ReconcileGuildAsync(
                 Context.Guild,
                 previousMappings: default,
                 lifetime.ApplicationStopping);

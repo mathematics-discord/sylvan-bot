@@ -152,7 +152,7 @@ public sealed record GazetteDay(
         if (changes.Length >= suspendEngravingAt)
             return "Their Lordships have suspended the engraving of nameplates until further notice.";
 
-        var repeatedRestorations = changes
+        bool repeatedRestorations = changes
             .Where(change => change.Restoration)
             .GroupBy(change => change.Incoming.Number)
             .Any(returns => returns.Count() >= 3);
@@ -176,7 +176,7 @@ public sealed record GazetteDay(
 
     private static bool HasImmediateReturn(Change[] changes)
     {
-        for (var i = 1; i < changes.Length; i++)
+        for (int i = 1; i < changes.Length; i++)
             if (changes[i].Incoming.Number == changes[i - 1].Outgoing.Number)
                 return true;
 

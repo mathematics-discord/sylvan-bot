@@ -11,7 +11,7 @@ public static partial class CustomEmojiMentionParser
 
     public static Emote ParseStrict(string input)
     {
-        var candidate = input.Trim();
+        string candidate = input.Trim();
 
         return ParseMention(candidate, EmojiYoinkErrors.InvalidCustomEmoji);
     }

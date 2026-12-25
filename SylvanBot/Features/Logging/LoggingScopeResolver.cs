@@ -32,13 +32,13 @@ public sealed class LoggingScopeResolver(DiscordSocketClient discordClient, IDbC
     public async Task<IMessageChannel?> GetLogChannelAsync(ulong guildId, IChannel sourceChannel, bool forEdits, CancellationToken ct)
     {
         LoggingConfiguration? configuration = await GetConfigurationAsync(guildId, sourceChannel, ct);
-        var destinationChannelId = forEdits ? configuration?.EditLogChannelId : configuration?.DeleteLogChannelId;
+        ulong? destinationChannelId = forEdits ? configuration?.EditLogChannelId : configuration?.DeleteLogChannelId;
 
         if (destinationChannelId is null)
             return null;
 
         IMessageChannel? logChannel = discordClient.GetChannel(destinationChannelId.Value) as IMessageChannel;
-        var belongsToGuild = logChannel is IGuildChannel guildChannel && guildChannel.GuildId == guildId;
+        bool belongsToGuild = logChannel is IGuildChannel guildChannel && guildChannel.GuildId == guildId;
 
         if (belongsToGuild)
             return logChannel;
@@ -73,15 +73,15 @@ public sealed class LoggingScopeResolver(DiscordSocketClient discordClient, IDbC
             .AsNoTracking()
             .SingleOrDefaultAsync(configuration => configuration.GuildId == guildId, ct);
 
-        var enabled =
+        bool enabled =
             configuration is { Enabled: true } && (configuration.EditLogChannelId is not null || configuration.DeleteLogChannelId is not null);
 
         if (!enabled || configuration is null)
             return null;
 
-        var outputChannel = scopeIds.Contains(configuration.DeleteLogChannelId ?? 0) || scopeIds.Contains(configuration.EditLogChannelId ?? 0);
+        bool outputChannel = scopeIds.Contains(configuration.DeleteLogChannelId ?? 0) || scopeIds.Contains(configuration.EditLogChannelId ?? 0);
 
-        var excluded = await db.LoggingExcludedChannels
+        bool excluded = await db.LoggingExcludedChannels
             .AsNoTracking()
             .AnyAsync(channel => channel.GuildId == guildId && scopeIds.Contains(channel.ChannelId), ct);
 

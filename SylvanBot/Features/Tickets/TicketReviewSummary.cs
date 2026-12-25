@@ -23,7 +23,7 @@ public sealed class TicketReviewSummary(
 
     public async Task RefreshAsync(CancellationToken token)
     {
-        var reconcile = DateTimeOffset.UtcNow >= _reconcileAfter;
+        bool reconcile = DateTimeOffset.UtcNow >= _reconcileAfter;
 
         if (reconcile)
             _reconcileAfter = DateTimeOffset.UtcNow.AddMinutes(5);
@@ -47,7 +47,7 @@ public sealed class TicketReviewSummary(
 
             foreach (TicketConfiguration config in configurations)
             {
-                var dirty = _dirty.TryRemove(config.GuildId, out _);
+                bool dirty = _dirty.TryRemove(config.GuildId, out _);
 
                 if (!reconcile && !dirty)
                     continue;
@@ -75,7 +75,7 @@ public sealed class TicketReviewSummary(
 
     internal static string ReviewLine(Ticket ticket, DotNext.Optional<TicketMessage> published)
     {
-        var label = $"#{ticket.Number}";
+        string label = $"#{ticket.Number}";
 
         if (published.TryGet(out TicketMessage? target))
             label = $"[{label}]({TicketPresentation.Link(ticket.GuildId, target.ChannelId, target.MessageId)})";
@@ -93,13 +93,13 @@ public sealed class TicketReviewSummary(
     private static async Task<string> DescribeAsync(BotDbContext db, TicketConfiguration config, CancellationToken token)
     {
         IQueryable<Ticket> pending = TicketCoordinator.AwaitingApproval(db.Tickets.AsNoTracking(), config.GuildId);
-        var count = await pending.CountAsync(token);
+        int count = await pending.CountAsync(token);
 
         StringBuilder text = new StringBuilder(Heading)
             .AppendLine()
             .AppendLine(count == 0 ? "No tickets are awaiting approval." : $"**{count}** tickets awaiting approval.");
 
-        var shown = 0;
+        int shown = 0;
 
         await foreach (Ticket ticket in pending.OrderBy(ticket => ticket.Number).AsAsyncEnumerable().WithCancellation(token))
         {
@@ -109,7 +109,7 @@ public sealed class TicketReviewSummary(
                 ? DotNext.Optional<TicketMessage>.None
                 : publication.Message();
 
-            var line = ReviewLine(ticket, published);
+            string line = ReviewLine(ticket, published);
 
             if (text.Length + line.Length + 1 > 3950)
                 break;
@@ -126,7 +126,7 @@ public sealed class TicketReviewSummary(
 
     private async Task RefreshGuildAsync(BotDbContext db, TicketConfiguration config, CancellationToken token)
     {
-        var destination = config.Enabled ? config.DestinationChannelId : null;
+        ulong? destination = config.Enabled ? config.DestinationChannelId : null;
         RequestOptions options = TicketBoundary.Options(token);
         IGuild guild = (IGuild?)client.GetGuild(config.GuildId) ?? await client.Rest.GetGuildAsync(config.GuildId, options);
 
@@ -150,7 +150,7 @@ public sealed class TicketReviewSummary(
             ?? throw new InvalidOperationException("The tickets channel is unavailable.");
 
         IUserMessage? summary = await FindSummaryAtBottomAsync(channel, config.ReviewSummaryMessageId, token);
-        var text = await DescribeAsync(db, config, token);
+        string text = await DescribeAsync(db, config, token);
 
         ActionRowBuilder row = new ActionRowBuilder()
             .WithButton("Review tickets", ReviewButtonId);

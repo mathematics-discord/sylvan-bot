@@ -26,7 +26,7 @@ public sealed class SealHuntWorker(
         DateTimeOffset ideal = posted.ToUniversalTime().AddHours(6);
         DateTimeOffset firstSlot = new DateTimeOffset(ideal.UtcDateTime.Date, TimeSpan.Zero).AddHours(2);
 
-        var slotIndex = Math.Floor(((ideal - firstSlot).TotalHours + 3) / 6);
+        double slotIndex = Math.Floor(((ideal - firstSlot).TotalHours + 3) / 6);
         DateTimeOffset slot = firstSlot.AddHours(6 * slotIndex);
 
         // calculate where the UTC slot window overlaps the allowed interval since last seal hunt
@@ -41,8 +41,8 @@ public sealed class SealHuntWorker(
 
         do
         {
-            var radius = Math.Sqrt(-2 * Math.Log(1 - random.NextDouble()));
-            var normal = radius * Math.Cos(Math.Tau * random.NextDouble());
+            double radius = Math.Sqrt(-2 * Math.Log(1 - random.NextDouble()));
+            double normal = radius * Math.Cos(Math.Tau * random.NextDouble());
             exponent = 3 + (0.5 * normal);
         } while (exponent is < 2 or > 4);
 
@@ -135,39 +135,6 @@ public sealed class SealHuntWorker(
         return "You claimed him! You are now Sealed.";
     }
 
-    private static async Task GrantSealAsync(SocketGuildUser member, ulong roleId, CancellationToken ct)
-    {
-        SocketRole? role = member.Guild.GetRole(roleId);
-        if (role is not null && RoleReactionPolicy.ValidateRolePermissions(member.Guild, role).HasValue)
-            throw new BotCommandException("Sylvan cannot safely grant the Sealed role.");
-
-        await member.AddRoleAsync(roleId, new RequestOptions { CancelToken = ct, AuditLogReason = "Claimed the seal" });
-    }
-
-    private async Task ExpireClaimedSealAsync(GuildHunt hunt, string key, ulong messageId, DateTimeOffset deadline, CancellationToken ct)
-    {
-        TimeSpan remaining = deadline - DateTimeOffset.UtcNow;
-
-        if (remaining > TimeSpan.Zero)
-            await Task.Delay(remaining, ct);
-
-        await hunt.Gate.WaitAsync(ct);
-
-        try
-        {
-            if (string.Equals(hunt.Active?.Key, key, StringComparison.Ordinal))
-                await RemovePostAsync(hunt, ct);
-        }
-        catch (HttpException ex)
-        {
-            logger.Warning(ex, "Could not remove expired seal {MessageId}; will retry", messageId);
-        }
-        finally
-        {
-            hunt.Gate.Release();
-        }
-    }
-
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         while (!stoppingToken.IsCancellationRequested)
@@ -189,6 +156,16 @@ public sealed class SealHuntWorker(
 
             await Task.Delay(TimeSpan.FromSeconds(15), stoppingToken);
         }
+    }
+
+    private static async Task GrantSealAsync(SocketGuildUser member, ulong roleId, CancellationToken ct)
+    {
+        SocketRole? role = member.Guild.GetRole(roleId);
+
+        if (role is not null && RoleReactionPolicy.ValidateRolePermissions(member.Guild, role).HasValue)
+            throw new BotCommandException("Sylvan cannot safely grant the Sealed role.");
+
+        await member.AddRoleAsync(roleId, new RequestOptions { CancelToken = ct, AuditLogReason = "Claimed the seal" });
     }
 
     private static T[] ReadAsset<T>(string file) =>
@@ -229,8 +206,32 @@ public sealed class SealHuntWorker(
             parent = thread.ParentChannel;
         }
 
-        var categoryId = (parent as INestedChannel)?.CategoryId;
+        ulong? categoryId = (parent as INestedChannel)?.CategoryId;
         return IncludesDestination(allowed, channel.Id, parent.Id, categoryId);
+    }
+
+    private async Task ExpireClaimedSealAsync(GuildHunt hunt, string key, ulong messageId, DateTimeOffset deadline, CancellationToken ct)
+    {
+        TimeSpan remaining = deadline - DateTimeOffset.UtcNow;
+
+        if (remaining > TimeSpan.Zero)
+            await Task.Delay(remaining, ct);
+
+        await hunt.Gate.WaitAsync(ct);
+
+        try
+        {
+            if (string.Equals(hunt.Active?.Key, key, StringComparison.Ordinal))
+                await RemovePostAsync(hunt, ct);
+        }
+        catch (HttpException ex)
+        {
+            logger.Warning(ex, "Could not remove expired seal {MessageId}; will retry", messageId);
+        }
+        finally
+        {
+            hunt.Gate.Release();
+        }
     }
 
     private async Task TickAsync(SocketGuild guild, CancellationToken ct)
@@ -245,8 +246,8 @@ public sealed class SealHuntWorker(
         try
         {
             DateTimeOffset now = DateTimeOffset.UtcNow;
-            var due = now >= hunt.NextAt;
-            var expired = hunt.Active?.ExpiresAt <= now;
+            bool due = now >= hunt.NextAt;
+            bool expired = hunt.Active?.ExpiresAt <= now;
 
             if (due || expired)
                 await RemovePostAsync(hunt, ct);
@@ -265,13 +266,13 @@ public sealed class SealHuntWorker(
                 return;
 
             RequestOptions options = new RequestOptions { CancelToken = ct };
-            var roleId = await ResolveRoleAsync(guild, options, ct);
+            ulong roleId = await ResolveRoleAsync(guild, options, ct);
 
             IMessageChannel destination = candidates[Random.Shared.Next(candidates.Length)];
 
             SealPhoto photo = _photos[Random.Shared.Next(_photos.Length)];
 
-            var key = Guid.NewGuid().ToString("N");
+            string key = Guid.NewGuid().ToString("N");
 
             IUserMessage message = await destination.SendFileAsync(
                 Path.Combine(AssetDirectory, photo.File),

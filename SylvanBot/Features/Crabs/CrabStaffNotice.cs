@@ -28,7 +28,7 @@ internal static class CrabStaffNotice
         // A deny on everyone applies after base role permissions. Any explicit allow can reopen the channel.
         IReadOnlyCollection<Overwrite> overwrites = channel.PermissionOverwrites;
 
-        var denied = overwrites
+        bool denied = overwrites
             .Any(o => o.TargetType == PermissionTarget.Role && o.TargetId == guildId && o.Permissions.ViewChannel == PermValue.Deny);
 
         IEnumerable<Viewer> grants = overwrites
@@ -43,7 +43,7 @@ internal static class CrabStaffNotice
         if (!everyoneDenied)
             return false;
 
-        var staff = false;
+        bool staff = false;
 
         foreach (Viewer viewer in grants)
         {
@@ -62,7 +62,7 @@ internal static class CrabStaffNotice
             return grant.TargetId == botId ? Viewer.Bot : Viewer.Unverified;
 
         GuildPermissions? permissions = guild.GetRole(grant.TargetId)?.Permissions;
-        var staff = permissions is { Administrator: true } or { ModerateMembers: true } or { BanMembers: true } or { ViewAuditLog: true };
+        bool staff = permissions is { Administrator: true } or { ModerateMembers: true } or { BanMembers: true } or { ViewAuditLog: true };
         return staff ? Viewer.Staff : Viewer.Unverified;
     }
 }

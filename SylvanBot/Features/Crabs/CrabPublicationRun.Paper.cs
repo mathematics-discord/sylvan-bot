@@ -9,7 +9,7 @@ internal sealed partial class CrabPublicationRun
     // The final receipt is fresh. Recheck the rest before releasing the previous issue for deletion.
     private async Task VerifyEarlierPartsAsync(ITextChannel channel)
     {
-        var last = _state.InPrint.Length - 1;
+        int last = _state.InPrint.Length - 1;
 
         foreach (Post post in _state.InPrint)
         {
@@ -42,7 +42,7 @@ internal sealed partial class CrabPublicationRun
             await SaveAsync(_state with { Prepared = paper });
         }
 
-        for (var part = 0; part < paper.Pages.Length; part++)
+        for (int part = 0; part < paper.Pages.Length; part++)
         {
             CrabBoardMessage desired = Compose(paper, press, part);
             prefix = await MaintainAsync(channel, Slot.Gazette, desired, prefix, reuse: false);
@@ -51,7 +51,7 @@ internal sealed partial class CrabPublicationRun
 
     private async Task<GazettePress> PressAsync(GazettePaper paper)
     {
-        var numbers = paper.Proceedings.ServiceNumbers()
+        int[] numbers = paper.Proceedings.ServiceNumbers()
             .Distinct()
             .ToArray();
 
@@ -61,9 +61,9 @@ internal sealed partial class CrabPublicationRun
 
     private CrabBoardMessage Compose(GazettePaper paper, GazettePress press, int part)
     {
-        var last = part == paper.Pages.Length - 1;
-        var supplement = last && part > 0 ? press.Supplement() : null;
-        var announce = _state.FirstPublication(paper.Issue, part);
+        bool last = part == paper.Pages.Length - 1;
+        string? supplement = last && part > 0 ? press.Supplement() : null;
+        bool announce = _state.FirstPublication(paper.Issue, part);
         Post? existing = _state.Page(Slot.Gazette, paper.Issue, part);
         Proof? original = null;
 
@@ -91,7 +91,7 @@ internal sealed partial class CrabPublicationRun
         ITextChannel channel = await ChannelAsync(attempt.Channel);
         IUserMessage? copy = await ReadAsync(channel, id, attempt);
 
-        var reason = copy is not null && Matches(copy, attempt.Proof, attempt.Issue)
+        string reason = copy is not null && Matches(copy, attempt.Proof, attempt.Issue)
             ? $"verified daily copy {id} conflicts with founding Nº 0001"
             : $"uncertain daily copy {id} requires reconciliation before founding Nº 0001";
 
@@ -104,7 +104,7 @@ internal sealed partial class CrabPublicationRun
         ITextChannel channel = await ChannelAsync(_destination);
         CrabBoards boards = await records.BoardsAsync(Guild, ct);
         CrabBoardText text = new CrabBoardText(boards, client, Guild);
-        var navy = text.NavyPages(_icon);
+        string[] navy = text.NavyPages(_icon);
 
         foreach (Post post in _state.Active)
         {
@@ -152,7 +152,7 @@ internal sealed partial class CrabPublicationRun
     {
         GazetteDay[] days = await records.ProceedingsAsync(Guild, issue, ct);
 
-        var numbers = days
+        int[] numbers = days
             .SelectMany(day => day.ServiceNumbers())
             .Distinct()
             .ToArray();

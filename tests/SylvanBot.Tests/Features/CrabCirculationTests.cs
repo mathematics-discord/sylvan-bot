@@ -75,7 +75,7 @@ public sealed class CrabCirculationTests
             .Select(row => row.Observe(Role, true, true, false).Value)
             .ToArray();
 
-        for (var i = 0; i < 20; i++)
+        for (int i = 0; i < 20; i++)
             choices[i] = choices[i].Observe(Role + 1, true, true, false).Value;
 
         choices[20] = choices[20].Observe(Role + 1, false, false, true).Value;
@@ -103,13 +103,16 @@ public sealed class CrabCirculationTests
 
         CrabPublication found = pending.SearchPage([13, 11, 10], [11])
             .Confirm(Channel, 11, file, true);
+
         found.FirstPublication(Issue).ShouldBeFalse();
         found.FirstPublication(Issue with { Number = 2 }).ShouldBeTrue();
 
         Should.Throw<InvalidOperationException>(() => pending.RepairMissingPost());
         Should.Throw<InvalidOperationException>(() => pending.SearchPage([13, 11, 10], [13, 11]).RepairMissingPost());
+
         CrabPublication missing = pending.SearchPage([10], [])
             .RepairMissingPost();
+
         missing.Reserved.ShouldBe(Issue);
         missing.FirstPublication(Issue).ShouldBeFalse();
         missing.FirstPublication(Issue with { Number = 2 }).ShouldBeFalse();
@@ -120,15 +123,18 @@ public sealed class CrabCirculationTests
     public void MissingRegisterRecoversAfterTheSavedHistoryBoundary()
     {
         Attempt lower = new Attempt(Channel, Slot.LowerRegister, 123, 100, null, Plain);
+
         CrabPublication partial = Read(null)
             .Begin(lower)
             .SearchPage([120, 119], []);
+
         partial.Search!.Finished.ShouldBeFalse();
         Should.Throw<InvalidOperationException>(() => partial.RepairMissingPost());
 
         CrabPublication absent = Read(partial.Write())
             .SearchPage([105, 100], [])
             .RepairMissingPost();
+
         absent.Begin(lower).Sending.ShouldBe(lower);
 
         CrabPublication found = partial.SearchPage([105, 100], [105]);
@@ -144,14 +150,15 @@ public sealed class CrabCirculationTests
     public void RestartDuringLayoutRepairKeepsTheOriginalIssueAndTheVerifiedPrefix(Slot missing)
     {
         const string legacy = """
-            {"Active":[
-             {"Identity":{"Channel":5,"Slot":0,"Component":10,"After":0,"Proof":{"TextHash":"old"}},"Id":10},
-             {"Identity":{"Channel":5,"Slot":1,"Component":11,"After":10,"Proof":{"TextHash":"old"}},"Id":11},
-             {"Identity":{"Channel":5,"Slot":2,"Component":12,"After":11,"Proof":{"TextHash":"old"}},"Id":12},
-             {"Identity":{"Channel":5,"Slot":3,"Component":13,"After":12,"Proof":{"TextHash":"old"},
-             "Issue":{"Number":1,"Published":"2026-12-21","From":"2026-12-19","Through":"2026-12-20","Copy":0}},"Id":13}
-             ],"Retiring":[],"Sending":null,"Reserved":null}
-            """;
+                              {"Active":[
+                               {"Identity":{"Channel":5,"Slot":0,"Component":10,"After":0,"Proof":{"TextHash":"old"}},"Id":10},
+                               {"Identity":{"Channel":5,"Slot":1,"Component":11,"After":10,"Proof":{"TextHash":"old"}},"Id":11},
+                               {"Identity":{"Channel":5,"Slot":2,"Component":12,"After":11,"Proof":{"TextHash":"old"}},"Id":12},
+                               {"Identity":{"Channel":5,"Slot":3,"Component":13,"After":12,"Proof":{"TextHash":"old"},
+                               "Issue":{"Number":1,"Published":"2026-12-21","From":"2026-12-19","Through":"2026-12-20","Copy":0}},"Id":13}
+                               ],"Retiring":[],"Sending":null,"Reserved":null}
+                              """;
+
         CrabPublication state = Read(legacy);
         state.Current.ShouldBe(Issue);
         state.Find(Slot.Office)!.Id.ShouldBe(11UL);
@@ -173,8 +180,10 @@ public sealed class CrabCirculationTests
             GazetteIssue? issue = slot == Slot.Gazette ? Issue : null;
             state.FirstPublication(Issue).ShouldBeFalse();
             Attempt replacement = new Attempt(Channel, slot, (int)id, id - 1, issue, Plain);
+
             state = state.Begin(replacement)
                 .Confirm(Channel, id++, null, true);
+
             state = Read(state.Write());
             state.BoardsInOrder(Channel).ShouldBe(slot == Slot.Gazette);
         }

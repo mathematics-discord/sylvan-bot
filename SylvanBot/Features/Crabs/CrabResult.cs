@@ -19,20 +19,20 @@ internal sealed record CrabResult(string Text, bool Grand)
         members ??= new CrabBoardMembers(_ => null);
         Dispatch dispatch = call.Dispatch;
         CrabScore score = dispatch.Score;
-        var caller = $"<@{dispatch.SummonerId}>";
-        var closing = Reunion(dispatch.Reunions, live, members) + Best(call) + notice;
+        string caller = $"<@{dispatch.SummonerId}>";
+        string closing = Reunion(dispatch.Reunions, live, members) + Best(call) + notice;
 
         if (call.Deployment is RankedCrab inspection)
         {
-            var line = $"## Service Inspection · {caller} · 1 crab\n{Portrait(inspection.Rank, icon)} {Identity(inspection, live, members)}";
+            string line = $"## Service Inspection · {caller} · 1 crab\n{Portrait(inspection.Rank, icon)} {Identity(inspection, live, members)}";
             return new CrabResult($"{line}\n{score.Cp} CP{closing}", Grand: false);
         }
 
         Voyage voyage = (Voyage)call.Deployment.Value;
-        var title = FormationName(voyage.Formation, voyage.IsGrand);
-        var flag = voyage.IsGrand ? "🚩 " : "";
+        string title = FormationName(voyage.Formation, voyage.IsGrand);
+        string flag = voyage.IsGrand ? "🚩 " : "";
 
-        var heading = $"## {flag}{title} · {caller} · {score.Count} crabs\n"
+        string heading = $"## {flag}{title} · {caller} · {score.Count} crabs\n"
             + $"**{score.Cp} CP** · Distinction **{Percent(score.Distinction.Value)}**\n"
             + $"In command · {Identity(voyage.Commander, live, members)}";
 
@@ -44,12 +44,12 @@ internal sealed record CrabResult(string Text, bool Grand)
             .Select(group => new Run(group.Key, Portrait(group.Key, icon), group.Count()))
             .ToArray();
 
-        var available = CrabBoardText.Limit - heading.Length - closing.Length;
-        var crew = Crew(runs, available);
+        int available = CrabBoardText.Limit - heading.Length - closing.Length;
+        string crew = Crew(runs, available);
 
         if (voyage.IsGrand)
         {
-            var ceremony = $"\n\n*{Salute(voyage.Formation)}*";
+            string ceremony = $"\n\n*{Salute(voyage.Formation)}*";
 
             if (crew.Length + ceremony.Length <= available)
                 closing += ceremony;
@@ -74,7 +74,7 @@ internal sealed record CrabResult(string Text, bool Grand)
 
     private static string Reunion(RankedCrab[] officers, IReadOnlyDictionary<int, Crab> live, CrabBoardMembers members)
     {
-        var names = officers
+        string[] names = officers
             .Select(member => Identity(member, live, members))
             .ToArray();
 
@@ -109,12 +109,12 @@ internal sealed record CrabResult(string Text, bool Grand)
 
         text.Append("\n\n");
 
-        var portraits = runs
+        int portraits = runs
             .Sum(run => run.Length);
 
-        var required = text.Length + portraits;
+        int required = text.Length + portraits;
 
-        for (var i = runs.Length - 1; i >= 0 && required > available; i--)
+        for (int i = runs.Length - 1; i >= 0 && required > available; i--)
         {
             Run run = runs[i];
 
@@ -128,7 +128,7 @@ internal sealed record CrabResult(string Text, bool Grand)
         // A full Navy needs at most eleven rank totals. Preserve all sixteen possible reunions first.
         if (required > available)
         {
-            var totals = text.ToString().TrimEnd();
+            string totals = text.ToString().TrimEnd();
             text.Clear();
 
             foreach (Run run in runs)
@@ -158,7 +158,7 @@ internal sealed record CrabResult(string Text, bool Grand)
                 return;
             }
 
-            for (var i = 0; i < Count; i++)
+            for (int i = 0; i < Count; i++)
                 text.Append(Portrait);
         }
     }

@@ -41,7 +41,8 @@ public sealed partial class CrabGame
         try
         {
             await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
-            var configured = await db.CrabSettings
+
+            bool configured = await db.CrabSettings
                 .AnyAsync(settings => settings.GuildId == guild, ct);
 
             if (!configured)

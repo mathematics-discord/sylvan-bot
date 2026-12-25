@@ -46,7 +46,7 @@ public sealed class TicketApprovalValidationTests
         // Arrange
         Ticket ticket = TicketTests.Create(TicketAction.Timeout);
         ticket.Initialise(string.Empty, seconds: 3600);
-        var version = ticket.Version;
+        int version = ticket.Version;
         ticket.End(TicketStatus.Expired);
         TicketActor reviewer = new TicketActor(GuildId: 1, UserId: 4, IsAdministrator: true, CanTimeoutMembers: false);
 

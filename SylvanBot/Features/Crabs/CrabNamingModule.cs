@@ -136,7 +136,7 @@ public sealed class CrabNamingModule(
     {
         logger.Information("Crab name declined for call {CallId} {Outcome}", offer.CallId, refusal);
 
-        var message = refusal switch
+        string message = refusal switch
         {
             CrabNaming.Refusal.Format => "Use 1–32 letters A–Z or a–z, with a single space or hyphen between words.",
             CrabNaming.Refusal.Inconclusive => "I could not complete the AutoMod check. No penalty was applied.",
@@ -149,7 +149,7 @@ public sealed class CrabNamingModule(
         if (refusal is CrabNaming.Refusal.Format or CrabNaming.Refusal.Inconclusive)
             try
             {
-                var token = await controls.OfferAsync(offer);
+                string token = await controls.OfferAsync(offer);
 
                 button = new ComponentBuilder()
                     .WithButton("Try again", token)
@@ -174,8 +174,8 @@ public sealed class CrabNamingModule(
 
     private async Task EnforceAsync(AutomodRule rule, CrabOffer offer)
     {
-        var id = Context.Interaction.Id;
-        var reason = CrabNameModal.AuditReason(rule.Id, id);
+        ulong id = Context.Interaction.Id;
+        string reason = CrabNameModal.AuditReason(rule.Id, id);
         AutomodOutcome outcome;
 
         try
@@ -215,7 +215,7 @@ public sealed class CrabNamingModule(
         {
             DotNext.Optional<ulong> destination = await records.StaffDestinationAsync(offer.GuildId, Stopping);
 
-            if (!destination.TryGet(out var channelId) || channelId == offer.ChannelId)
+            if (!destination.TryGet(out ulong channelId) || channelId == offer.ChannelId)
             {
                 log.Error("Crab AutoMod notice undelivered. No eligible staff tickets destination");
                 return;
@@ -240,11 +240,11 @@ public sealed class CrabNamingModule(
                 return;
             }
 
-            var status = rule.Action == AutomodAction.Ban ? "ban" : "timeout";
+            string status = rule.Action == AutomodAction.Ban ? "ban" : "timeout";
 
-            var account = CrabBoardMembers.Profile(offer.SummonerId, Context.User.Username);
+            string account = CrabBoardMembers.Profile(offer.SummonerId, Context.User.Username);
 
-            var notice = $"**Crab naming AutoMod requires review** · {rule.Action} · {outcome}\n"
+            string notice = $"**Crab naming AutoMod requires review** · {rule.Action} · {outcome}\n"
                 + $"Guild {offer.GuildId} · user {account} · rule {rule.Id} · interaction {id} · call {offer.CallId}\n"
                 + $"Verify the member’s current {status} status and check the Discord audit log for this interaction before intervening.";
 

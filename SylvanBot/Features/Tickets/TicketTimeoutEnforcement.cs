@@ -85,7 +85,7 @@ public sealed class TicketTimeoutEnforcement(DiscordSocketClient client, TicketB
         if (!auditCurrent)
             return;
 
-        var enforcementStopped = !ticket.IsActiveTimeout
+        bool enforcementStopped = !ticket.IsActiveTimeout
             || (ticket.ExpirySuspended && ticket.Pending?.RequestedBy is null);
 
         if (enforcementStopped)
@@ -110,9 +110,9 @@ public sealed class TicketTimeoutEnforcement(DiscordSocketClient client, TicketB
             if (member is not null && ticket.IsActiveTimeout)
             {
                 // An unexplained live change must be captured before we overwrite it.
-                var unexpected = liveExpiry > now && liveExpiry != ticket.AppliedTimeoutUntilUtc;
-                var clearedEarly = liveExpiry is null && ticket.AppliedTimeoutUntilUtc > now;
-                var rejoined = member.JoinedAt > ticket.CreatedAtUtc;
+                bool unexpected = liveExpiry > now && liveExpiry != ticket.AppliedTimeoutUntilUtc;
+                bool clearedEarly = liveExpiry is null && ticket.AppliedTimeoutUntilUtc > now;
+                bool rejoined = member.JoinedAt > ticket.CreatedAtUtc;
 
                 if (unexpected || (clearedEarly && !rejoined))
                 {
@@ -155,8 +155,8 @@ public sealed class TicketTimeoutEnforcement(DiscordSocketClient client, TicketB
         {
             DateTimeOffset expiry = pending.ExpiryUtc!.Value;
             DateTimeOffset nativeExpiry = pending.NativeExpiryUtc ?? expiry;
-            var ended = liveExpiry is null || liveExpiry <= now;
-            var confirmed = expiry > now ? member is not null && liveExpiry == nativeExpiry : ended;
+            bool ended = liveExpiry is null || liveExpiry <= now;
+            bool confirmed = expiry > now ? member is not null && liveExpiry == nativeExpiry : ended;
 
             if (confirmed)
 
@@ -199,7 +199,7 @@ public sealed class TicketTimeoutEnforcement(DiscordSocketClient client, TicketB
                         from.AddMinutes(-10),
                         cancellationToken);
 
-                    var newer = observations
+                    bool newer = observations
                         .Any(value => value.Action == TicketAction.Timeout
                             && value.SubjectUserId == ticket.SubjectUserId
                             && value.AuditId > ticket.LastAuditId
@@ -208,7 +208,7 @@ public sealed class TicketTimeoutEnforcement(DiscordSocketClient client, TicketB
                     if (newer)
                         return string.Empty;
 
-                    var unexpected = liveExpiry > now && liveExpiry != ticket.AppliedTimeoutUntilUtc;
+                    bool unexpected = liveExpiry > now && liveExpiry != ticket.AppliedTimeoutUntilUtc;
 
                     if (unexpected)
                         return string.Empty;

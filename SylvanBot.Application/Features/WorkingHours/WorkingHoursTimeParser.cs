@@ -37,20 +37,20 @@ public static partial class WorkingHoursTimeParser
         if (!match.Success)
             return null;
 
-        var hour = int.Parse(match.Groups["hour"].Value, CultureInfo.InvariantCulture);
-        var minute = int.Parse(match.Groups["minute"].Value, CultureInfo.InvariantCulture);
-        var second = int.Parse(match.Groups["second"].Value, CultureInfo.InvariantCulture);
+        int hour = int.Parse(match.Groups["hour"].Value, CultureInfo.InvariantCulture);
+        int minute = int.Parse(match.Groups["minute"].Value, CultureInfo.InvariantCulture);
+        int second = int.Parse(match.Groups["second"].Value, CultureInfo.InvariantCulture);
 
         if (hour > 23 || minute > 59 || second > 59)
             return null;
 
         int? offsetMinutes = null;
-        var offset = match.Groups["offset"].Value;
+        string offset = match.Groups["offset"].Value;
 
         if (offset.Length > 1)
         {
-            var offsetHour = int.Parse(offset.AsSpan(start: 1, length: 2), CultureInfo.InvariantCulture);
-            var offsetMinute = int.Parse(offset.AsSpan(start: 4, length: 2), CultureInfo.InvariantCulture);
+            int offsetHour = int.Parse(offset.AsSpan(start: 1, length: 2), CultureInfo.InvariantCulture);
+            int offsetMinute = int.Parse(offset.AsSpan(start: 4, length: 2), CultureInfo.InvariantCulture);
 
             if (offsetHour > 23 || offsetMinute > 59 || string.Equals(offset, "-00:00", StringComparison.Ordinal))
                 return null;
@@ -61,8 +61,8 @@ public static partial class WorkingHoursTimeParser
 
             offsetMinutes = 0;
 
-        var fraction = match.Groups["fraction"].Value.TrimEnd('0');
-        var clock = input[..8];
+        string fraction = match.Groups["fraction"].Value.TrimEnd('0');
+        string clock = input[..8];
 
         return (fraction.Length == 0 ? clock : clock + "." + fraction, offsetMinutes);
     }

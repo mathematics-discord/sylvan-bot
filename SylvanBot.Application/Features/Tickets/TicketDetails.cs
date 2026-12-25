@@ -44,7 +44,7 @@ public sealed partial record TicketDetails
         if (permanent.Success)
             return new TicketDetails(new TicketDurationEdit.Permanent(), ReadComment(text[permanent.Length..]));
 
-        var offset = 0;
+        int offset = 0;
         long seconds = 0;
 
         try
@@ -56,14 +56,14 @@ public sealed partial record TicketDetails
                 if (!match.Success)
                     break;
 
-                var amount = long.Parse(match.Groups["amount"].Value, CultureInfo.InvariantCulture);
+                long amount = long.Parse(match.Groups["amount"].Value, CultureInfo.InvariantCulture);
 
                 if (amount <= 0)
                     throw new BotCommandException("Duration items must be positive. Nothing was changed.");
 
-                var unit = match.Groups["unit"].Value;
+                string unit = match.Groups["unit"].Value;
 
-                var multiplier = string.Equals(unit, "M", StringComparison.Ordinal)
+                int multiplier = string.Equals(unit, "M", StringComparison.Ordinal)
                     ? 2592000
                     : unit.ToLowerInvariant() switch
                     {
@@ -86,13 +86,13 @@ public sealed partial record TicketDetails
             throw new BotCommandException("That duration is too large. Nothing was changed.", exception);
         }
 
-        var remainder = text[offset..].Trim();
-        var startsWithNumber = remainder.Length > 0 && (char.IsDigit(remainder[0]) || remainder[0] is '+' or '-');
+        string remainder = text[offset..].Trim();
+        bool startsWithNumber = remainder.Length > 0 && (char.IsDigit(remainder[0]) || remainder[0] is '+' or '-');
 
         if (startsWithNumber)
             throw new BotCommandException("Use a duration such as '1 day 8 hours, breaking rules'. Nothing was changed.");
 
-        var comment = ReadComment(remainder);
+        string? comment = ReadComment(remainder);
 
         if (offset == 0 && comment is null)
             throw new BotCommandException("Supply a duration or a nonblank comment. Nothing was changed.");
@@ -142,7 +142,7 @@ public sealed partial record TicketDetails
 
     private static string RequireComment(string text)
     {
-        var comment = text.Trim();
+        string comment = text.Trim();
 
         return comment.Length is 0 or > Ticket.CommentLimit
             ? throw new BotCommandException($"Comments must contain 1 to {Ticket.CommentLimit:N0} characters. Nothing was changed.")

@@ -58,7 +58,7 @@ public sealed partial class CrabPublisher
 
             if (File.Exists(OrderSignal.Path))
             {
-                var signal = await File.ReadAllTextAsync(OrderSignal.Path, ct);
+                string signal = await File.ReadAllTextAsync(OrderSignal.Path, ct);
 
                 if (signal.StartsWith("verify ", StringComparison.Ordinal))
                 {
@@ -98,7 +98,7 @@ public sealed partial class CrabPublisher
     private async Task<Proclamation> ApplySignalAsync(Proclamation order, ulong gameplay, string signal, CancellationToken ct)
     {
         if (!signal.StartsWith("release ", StringComparison.Ordinal)
-            || !ulong.TryParse(signal.AsSpan(8), NumberStyles.None, CultureInfo.InvariantCulture, out var channel))
+            || !ulong.TryParse(signal.AsSpan(8), NumberStyles.None, CultureInfo.InvariantCulture, out ulong channel))
             return order;
 
         Proclamation released = order.Release(channel, gameplay);

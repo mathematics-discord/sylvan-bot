@@ -29,14 +29,14 @@ public sealed class TicketApprovalTests
         // Arrange
         Ticket ticket = TicketTests.Create(TicketAction.Timeout, canReview: previouslyApproved);
         DateTimeOffset? approvedAt = ticket.ApprovedAtUtc;
-        var approvedBy = ticket.ApprovedByUserId;
+        ulong? approvedBy = ticket.ApprovedByUserId;
         DateTimeOffset timestamp = ticket.CreatedAtUtc.AddMinutes(1);
 
         // Act
         ticket.CompleteStaffReversal(moderatorId: 42, timestamp);
-        var reversalVersion = ticket.Version;
+        int reversalVersion = ticket.Version;
         ticket.CompleteStaffReversal(moderatorId: 99, timestamp.AddMinutes(1));
-        var repeatedVersion = ticket.Version;
+        int repeatedVersion = ticket.Version;
 
         ticket.SetDuration(seconds: 60, moderatorId: 3);
         ticket.SetComment("Corrected reason", moderatorId: 3);
@@ -47,7 +47,7 @@ public sealed class TicketApprovalTests
         ticket.ApprovedAtUtc.ShouldBe(approvedAt);
         ticket.ApprovedByUserId.ShouldBe(approvedBy);
 
-        var reversalCount = ticket.ModificationHistory
+        int reversalCount = ticket.ModificationHistory
             .Count(entry => entry.Action == TicketHistoryAction.StaffReverted);
 
         reversalCount.ShouldBe(1);
@@ -60,7 +60,7 @@ public sealed class TicketApprovalTests
         // Arrange
         Ticket ticket = new Ticket { GuildId = 1, Action = TicketAction.Ban };
         ticket.End(TicketStatus.Reverted);
-        var version = ticket.Version;
+        int version = ticket.Version;
         TicketActor reviewer = new TicketActor(GuildId: 1, UserId: 4, IsAdministrator: true, CanTimeoutMembers: false);
 
         // Act
@@ -82,11 +82,11 @@ public sealed class TicketApprovalTests
         Ticket ticket = TicketTests.Create(TicketAction.Ban);
         ticket.End(TicketStatus.Reverted);
         ticket.Publications.Add(new TicketPublication { ChannelId = 10, MessageId = 20, Current = true, Revision = ticket.Version });
-        var version = ticket.Version;
+        int version = ticket.Version;
         TicketActor reviewer = new TicketActor(GuildId: 1, UserId: 4, IsAdministrator: true, CanTimeoutMembers: false);
 
         // Act
-        var approved = ticket.TryApproveReaction(reviewer, channelId: 10, messageId: 20);
+        bool approved = ticket.TryApproveReaction(reviewer, channelId: 10, messageId: 20);
 
         // Assert
         approved.ShouldBeFalse();
@@ -177,7 +177,7 @@ public sealed class TicketApprovalTests
     {
         // Arrange
         // Act
-        var accepted = TicketReactionGatewayHandler.IsApprovalEmoji(name, custom);
+        bool accepted = TicketReactionGatewayHandler.IsApprovalEmoji(name, custom);
 
         // Assert
         accepted.ShouldBe(expected);
@@ -192,7 +192,7 @@ public sealed class TicketApprovalTests
         TicketActor first = new TicketActor(GuildId: 1, UserId: 4, IsAdministrator: false, CanTimeoutMembers: false, CanViewAuditLog: true);
 
         // Act
-        var approved = ticket.TryApproveReaction(first, channelId: 10, messageId: 20);
+        bool approved = ticket.TryApproveReaction(first, channelId: 10, messageId: 20);
 
         // Assert
         approved.ShouldBeTrue();
@@ -213,7 +213,7 @@ public sealed class TicketApprovalTests
         TicketActor reviewer = new TicketActor(GuildId: 1, UserId: 4, IsAdministrator: true, CanTimeoutMembers: false);
 
         // Act
-        var approved = ticket.TryApproveReaction(reviewer, channel, message);
+        bool approved = ticket.TryApproveReaction(reviewer, channel, message);
 
         // Assert
         approved.ShouldBeFalse();
@@ -389,9 +389,9 @@ public sealed class TicketApprovalTests
 
         DateTimeOffset? approvedAt = ticket.ApprovedAtUtc;
 
-        var version = ticket.Version;
-        var comment = append ? "reason\nAdditional detail" : "Changed";
-        var action = append ? TicketHistoryAction.AppendedComment : TicketHistoryAction.SetComment;
+        int version = ticket.Version;
+        string comment = append ? "reason\nAdditional detail" : "Changed";
+        string action = append ? TicketHistoryAction.AppendedComment : TicketHistoryAction.SetComment;
 
         // Act
         if (append)
@@ -423,7 +423,7 @@ public sealed class TicketApprovalTests
         ticket.Approve(new TicketActor(GuildId: 1, UserId: 4, IsAdministrator: true, CanTimeoutMembers: false), ticket.Version);
         DateTimeOffset? approvedAt = ticket.ApprovedAtUtc;
 
-        var version = ticket.Version;
+        int version = ticket.Version;
 
         // Act
         ticket.SetDuration(seconds: 60, moderatorId: 3, canReview: canReview);
@@ -446,7 +446,7 @@ public sealed class TicketApprovalTests
         ticket.Approve(new TicketActor(GuildId: 1, UserId: 4, IsAdministrator: true, CanTimeoutMembers: false), ticket.Version);
         DateTimeOffset? approvedAt = ticket.ApprovedAtUtc;
 
-        var version = ticket.Version;
+        int version = ticket.Version;
 
         TicketOperation operation = new TicketOperation
         {
@@ -500,7 +500,7 @@ public sealed class TicketApprovalTests
         DateTimeOffset approvalHistoryTimestamp = ticket.ModificationHistory[0].Timestamp.ShouldNotBeNull();
         ticket.SetComment("Changed", moderatorId: 3);
 
-        var version = ticket.Version;
+        int version = ticket.Version;
         TicketActor reviewer = new TicketActor(GuildId: 1, anotherReviewer ? 5UL : 4UL, IsAdministrator: true, CanTimeoutMembers: false);
 
         // Act
@@ -573,7 +573,7 @@ public sealed class TicketApprovalTests
         Ticket ticket = TicketTests.Create(action);
 
         // Act
-        var allowed = ticket.CanCorrect(
+        bool allowed = ticket.CanCorrect(
             new TicketActor(GuildId: 1, UserId: 4, IsAdministrator: false, CanTimeoutMembers: false, CanViewAuditLog: true));
 
         // Assert

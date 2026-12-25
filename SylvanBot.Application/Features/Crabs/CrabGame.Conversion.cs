@@ -19,12 +19,13 @@ public sealed partial class CrabGame
         try
         {
             await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
-            var pending = await db.CrabSettings
+
+            ulong[] pending = await db.CrabSettings
                 .Where(settings => settings.ActVersion != 2)
                 .Select(settings => settings.GuildId)
                 .ToArrayAsync(ct);
 
-            foreach (var guild in pending)
+            foreach (ulong guild in pending)
                 await ConvertGuildAsync(guild, production, ct);
         }
         finally
@@ -39,6 +40,7 @@ public sealed partial class CrabGame
         {
             ValidateHistory(settings, roster, terms);
             roster = Activate(db, settings.GuildId, roster, terms);
+
             if (production && settings.GuildId == Proclamation.Guild)
                 settings.Proclamation = Proclamation.Pending.Write();
         }
@@ -53,25 +55,29 @@ public sealed partial class CrabGame
         if (terms.Length == 0 || terms[0].Start != settings.CommissionedAtUtc || terms[^1].End.HasValue)
             throw new InvalidDataException("The original appointment or open term is missing.");
 
-        for (var i = 0; i < terms.Length; i++)
+        for (int i = 0; i < terms.Length; i++)
         {
             TermSnapshot term = terms[i];
+
             if (term.Sequence != i + 1 || term.End < term.Start || (i > 0 && terms[i - 1].End != term.Start))
                 throw new InvalidDataException("Discontinuous command history.");
         }
 
         // In the old Navy only accession or the incumbent sailing raised the maximum.
-        var grand = roster
+        long grand = roster
             .Sum(officer => checked(officer.GrandFleetCommands + officer.GrandArmadaCommands));
-        var maximum = roster
+
+        long maximum = roster
             .Max(officer => officer.Expeditions);
+
         if (maximum != checked(terms.LongLength - 1 + grand))
             throw new InvalidDataException("The original service and command totals disagree.");
     }
 
     private static Crab[] Activate(BotDbContext db, ulong guild, Crab[] roster, TermSnapshot[] terms)
     {
-        var incumbent = terms[^1].Holder;
+        int incumbent = terms[^1].Holder;
+
         IEnumerable<int> holders = terms
             .Select(term => term.Holder)
             .Distinct();
@@ -118,7 +124,7 @@ public sealed partial class CrabGame
     private static async Task<PlayerSnapshot[]> RegisterAsync(BotDbContext db, ulong guild, CancellationToken ct)
     {
         // All Distinctions are null on the first pass, reducing Order to the pre-Act ordering.
-        var order = await CrabBoards.Order(CrabRecords.Standings(db, guild))
+        ulong[] order = await CrabBoards.Order(CrabRecords.Standings(db, guild))
             .Select(row => row.UserId)
             .ToArrayAsync(ct);
 
@@ -144,6 +150,7 @@ public sealed partial class CrabGame
     {
         await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
         await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(ct);
+
         CrabSettings settings = await db.CrabSettings
             .SingleAsync(row => row.GuildId == guild, ct);
 
@@ -171,6 +178,7 @@ public sealed partial class CrabGame
         PlayerSnapshot[] after = await RegisterAsync(db, guild, ct);
         Crab[] saved = await PersonnelAsync(db, guild, ct);
         TermSnapshot[] history = await TermsAsync(db, guild, ct);
+
         if (!before.SequenceEqual(after) || !roster.SequenceEqual(saved) || !terms.SequenceEqual(history))
             throw new InvalidDataException("The Crabs conversion changed historical records.");
 
@@ -188,6 +196,7 @@ public sealed partial class CrabGame
             using CancellationTokenSource timeout = new CancellationTokenSource(VerificationTimeout);
             await using BotDbContext check = await contexts.CreateDbContextAsync(timeout.Token);
             CrabSettings? saved = await check.CrabSettings.FindAsync([guild], timeout.Token);
+
             if (saved?.ActVersion != 2)
                 throw;
         }

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using SylvanBot.Application.Features.SylvanMail;
 
 namespace SylvanBot.Tests.Features.SylvanMail;
@@ -66,7 +67,7 @@ public sealed class SylvanMailReplyTests
         SylvanMailMessage message = Message(reply.Content);
 
         SylvanMailContent.ValidationError(message).Value.ShouldContain("no supported text");
-        SylvanMailContent.ValidationError(message with { Attachments = [File] }).HasValue.ShouldBeFalse();
+        SylvanMailContent.ValidationError(message with { Attachments = ImmutableArray.Create(File) }).HasValue.ShouldBeFalse();
     }
 
     [Test]
@@ -85,7 +86,7 @@ public sealed class SylvanMailReplyTests
     {
         SylvanMailMessage message = Message(new string('a', length)) with
         {
-            Attachments = [.. Enumerable.Repeat(File with { Size = bytes }, count)],
+            Attachments = ImmutableArray.Create(Enumerable.Repeat(File with { Size = bytes }, count) as SylvanMailAttachment[]),
         };
 
         SylvanMailContent.ValidationError(message).HasValue.ShouldBe(rejected);

@@ -93,7 +93,7 @@ public sealed class DiscordInteractionHandler(
             return;
 
         ILogger interactionLogger = _logger;
-        var redact = InteractionDiagnostics.IsCrabInteraction(context.Interaction);
+        bool redact = InteractionDiagnostics.IsCrabInteraction(context.Interaction);
 
         try
         {
@@ -116,7 +116,7 @@ public sealed class DiscordInteractionHandler(
                 return;
             }
 
-            var message = InteractionFailureResponder.DescribeFailure(result, interactionLogger, redact);
+            string message = InteractionFailureResponder.DescribeFailure(result, interactionLogger, redact);
 
             await InteractionFailureResponder.RespondToFailureAsync(context.Interaction, message);
         }

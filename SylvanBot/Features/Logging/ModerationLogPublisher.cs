@@ -1,9 +1,9 @@
-﻿using SylvanBot.Application.Features.MessageCache;
+﻿using System.Globalization;
 using SylvanBot.Application.Features.Logging;
+using SylvanBot.Application.Features.MessageCache;
 
 namespace SylvanBot.Features.Logging;
 
-using DotNext;
 using DownloadedAttachment = ModerationLogComponents.DownloadedAttachment;
 
 public sealed class ModerationLogPublisher(
@@ -65,7 +65,7 @@ public sealed class ModerationLogPublisher(
         CachedMessageSnapshot deletedMessage,
         CancellationToken ct)
     {
-        var messageId = deletedMessage.MessageId;
+        ulong messageId = deletedMessage.MessageId;
 
         ct.ThrowIfCancellationRequested();
         IMessageChannel? logChannel = await scope.GetLogChannelAsync(guildId, sourceChannel, forEdits: false, ct);
@@ -74,7 +74,7 @@ public sealed class ModerationLogPublisher(
             return false;
 
         List<DownloadedAttachment> attachments = [];
-        var precedingMessageJumpUrl = await TryGetPrecedingMessageJumpUrlAsync(sourceChannel, messageId, ct);
+        string? precedingMessageJumpUrl = await TryGetPrecedingMessageJumpUrlAsync(sourceChannel, messageId, ct);
         int omittedAttachmentCount;
 
         using (CancellationTokenSource downloadTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct))
@@ -127,7 +127,7 @@ public sealed class ModerationLogPublisher(
         if (logChannel is null)
             return false;
 
-        var moderatorId = await audit.TryGetBulkDeleteModeratorAsync(
+        ulong? moderatorId = await audit.TryGetBulkDeleteModeratorAsync(
             guildChannel.GuildId,
             sourceChannel.Id,
             originalMessageCount,
@@ -135,9 +135,9 @@ public sealed class ModerationLogPublisher(
             deletedAt,
             ct);
 
-        var timestamp = ModerationLogComponents.FormatTimestamp(deletedAt);
+        string timestamp = ModerationLogComponents.FormatTimestamp(deletedAt);
 
-        var text = moderatorId is { } actorId
+        string text = moderatorId is { } actorId
             ? $"Bulk delete in <#{sourceChannel.Id}> by <@{actorId}> at {timestamp}."
             : $"Bulk delete in <#{sourceChannel.Id}> at {timestamp}. Moderator could not be determined.";
 
@@ -152,7 +152,7 @@ public sealed class ModerationLogPublisher(
 
         Dictionary<ulong, string> usernames = new Dictionary<ulong, string>();
 
-        var authors = retained
+        ulong[] authors = retained
             .Select(message => message.AuthorId)
             .Distinct()
             .ToArray();
@@ -160,7 +160,7 @@ public sealed class ModerationLogPublisher(
         using CancellationTokenSource usernameTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         usernameTimeout.CancelAfter(TimeSpan.FromSeconds(10));
 
-        foreach (var authorId in authors)
+        foreach (ulong authorId in authors)
         {
             IUser? author = client.GetUser(authorId);
 
@@ -182,7 +182,7 @@ public sealed class ModerationLogPublisher(
                 }
 
 
-            usernames[authorId] = author?.Username ?? authorId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            usernames[authorId] = author?.Username ?? authorId.ToString(CultureInfo.InvariantCulture);
         }
 
         CachedMessageSnapshot[] included = retained
@@ -202,13 +202,13 @@ public sealed class ModerationLogPublisher(
             .Select(message => message.AuthorId)
             .Distinct();
 
-        var heading = $"{text}\nAffected:";
-        var summary = heading;
+        string heading = $"{text}\nAffected:";
+        string summary = heading;
         IReadOnlyCollection<DownloadedAttachment> attachments = [transcript];
 
-        foreach (var authorId in affected)
+        foreach (ulong authorId in affected)
         {
-            var mention = $" <@{authorId}>";
+            string mention = $" <@{authorId}>";
 
             if (summary.Length + mention.Length > DiscordConfig.MaxMessageSize)
             {
@@ -277,32 +277,32 @@ public sealed class ModerationLogPublisher(
         List<DownloadedAttachment> attachments,
         CancellationToken ct)
     {
-        var initialAttachmentCount = attachments.Count;
+        int initialAttachmentCount = attachments.Count;
 
-        var uploadedBytes = attachments.Sum(attachment => attachment.Bytes.LongLength);
+        long uploadedBytes = attachments.Sum(attachment => attachment.Bytes.LongLength);
 
-        var remainingBytes = MaxUploadAttachmentBytes - uploadedBytes;
+        long remainingBytes = MaxUploadAttachmentBytes - uploadedBytes;
 
         IEnumerable<MessageAttachment> candidates = deletedMessage.Attachments
             .Take(_options.MaxAttachmentCountPerMessage);
 
         foreach (MessageAttachment attachment in candidates)
         {
-            var uploadLimitReached = attachments.Count >= MaxUploadAttachmentCount || remainingBytes <= 0 || ct.IsCancellationRequested;
+            bool uploadLimitReached = attachments.Count >= MaxUploadAttachmentCount || remainingBytes <= 0 || ct.IsCancellationRequested;
 
             if (uploadLimitReached)
                 break;
 
-            var maxBytes = Math.Min(_options.MaxAttachmentBytesPerAttachment, remainingBytes);
-            var url = string.IsNullOrWhiteSpace(attachment.Url) ? attachment.ProxyUrl : attachment.Url;
-            var cannotDownload = attachment.Size > maxBytes || string.IsNullOrWhiteSpace(url);
+            long maxBytes = Math.Min(_options.MaxAttachmentBytesPerAttachment, remainingBytes);
+            string? url = string.IsNullOrWhiteSpace(attachment.Url) ? attachment.ProxyUrl : attachment.Url;
+            bool cannotDownload = attachment.Size > maxBytes || string.IsNullOrWhiteSpace(url);
 
             if (cannotDownload || string.IsNullOrWhiteSpace(url))
                 continue;
 
             try
             {
-                Optional<byte[]> downloadResult = await AttachmentEvidenceDownloader.TryDownloadAsync(
+                DotNext.Optional<byte[]> downloadResult = await AttachmentEvidenceDownloader.TryDownloadAsync(
                     httpClient,
                     url,
                     maxBytes,
@@ -311,8 +311,8 @@ public sealed class ModerationLogPublisher(
 
                 if (downloadResult is { HasValue: true, Value: var bytes })
                 {
-                    var contentType = attachment.ContentType ?? "application/octet-stream";
-                    var fileName = ModerationLogComponents.GetAttachmentFileName(attachments.Count + 1, contentType);
+                    string contentType = attachment.ContentType ?? "application/octet-stream";
+                    string fileName = ModerationLogComponents.GetAttachmentFileName(attachments.Count + 1, contentType);
                     attachments.Add(new DownloadedAttachment(fileName, contentType, bytes));
                     remainingBytes -= bytes.LongLength;
                 }

@@ -157,13 +157,13 @@ public sealed class ModerationLoggingGatewayHandler(
     private Task DispatchUserUpdatedAsync(SocketUser before, SocketUser after)
     {
         DateTimeOffset receivedAtUtc = DateTimeOffset.UtcNow;
-        var userId = after.Id;
-        var username = after.Username;
-        var previousUsername = before.Username;
-        var previousDisplayName = before.GlobalName ?? string.Empty;
-        var displayName = after.GlobalName ?? string.Empty;
+        ulong userId = after.Id;
+        string username = after.Username;
+        string previousUsername = before.Username;
+        string previousDisplayName = before.GlobalName ?? string.Empty;
+        string displayName = after.GlobalName ?? string.Empty;
 
-        var namesUnchanged = string.Equals(previousUsername, username, StringComparison.Ordinal)
+        bool namesUnchanged = string.Equals(previousUsername, username, StringComparison.Ordinal)
             && string.Equals(previousDisplayName, displayName, StringComparison.Ordinal);
 
         if (namesUnchanged)
@@ -224,7 +224,7 @@ public sealed class ModerationLoggingGatewayHandler(
                 attachment.Size))
             .ToImmutableArray();
 
-        var valid = attachments
+        bool valid = attachments
             .All(attachment => !string.IsNullOrWhiteSpace(attachment.Url) && attachment.Size >= 0);
 
         if (!valid || message.Content is not { } content)
@@ -262,7 +262,7 @@ public sealed class ModerationLoggingGatewayHandler(
         if (observation is not { HasValue: true, Value: var payload })
             return Task.CompletedTask;
 
-        var matchesEvent = payload.MessageId == after.Id && payload.ChannelId == channel.Id && payload.GuildId == guildChannel.GuildId;
+        bool matchesEvent = payload.MessageId == after.Id && payload.ChannelId == channel.Id && payload.GuildId == guildChannel.GuildId;
 
         if (!matchesEvent)
         {
@@ -368,9 +368,9 @@ public sealed class ModerationLoggingGatewayHandler(
             return;
 
         CachedMessageSnapshot after = change.After;
-        var beforeContent = change.Before is { HasValue: true, Value: var before } ? before.Content : null;
+        string? beforeContent = change.Before is { HasValue: true, Value: var before } ? before.Content : null;
 
-        var contentChanged = edited.Content is { HasValue: true }
+        bool contentChanged = edited.Content is { HasValue: true }
             && !string.Equals(beforeContent, after.Content, StringComparison.Ordinal);
 
         if (contentChanged)
@@ -400,14 +400,14 @@ public sealed class ModerationLoggingGatewayHandler(
 
         if (work.Bulk)
         {
-            var authors = snapshots
+            ulong[] authors = snapshots
                 .Select(message => message.AuthorId)
                 .Distinct()
                 .Take(2)
                 .ToArray();
 
             // Uncached IDs may belong to another author, including an excluded bot or webhook.
-            var soleAuthorKnown = authors.Length == 1 && snapshots.Length == work.DeletedMessageIds.Length;
+            bool soleAuthorKnown = authors.Length == 1 && snapshots.Length == work.DeletedMessageIds.Length;
 
             published = await publisher.PublishBulkDeletionAsync(
                 snapshots,

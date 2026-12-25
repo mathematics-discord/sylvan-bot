@@ -30,7 +30,7 @@ public sealed class CrabControls(IServiceProvider services, IHostEnvironment env
     /// <returns>Custom ID of the naming button.</returns>
     public async Task<string> OfferAsync(CrabOffer offer)
     {
-        var token = await StoreAsync(offer.GuildId, "offer", offer, offer.ExpiresUtc);
+        string token = await StoreAsync(offer.GuildId, "offer", offer, offer.ExpiresUtc);
         return $"cr3:name:{token}";
     }
 
@@ -67,7 +67,7 @@ public sealed class CrabControls(IServiceProvider services, IHostEnvironment env
     /// <returns>Custom ID for opening a private copy.</returns>
     public async Task<string> ManifestAsync(CrabManifest manifest)
     {
-        var token = await StoreAsync(manifest.GuildId, "manifest", manifest, manifest.ExpiresUtc);
+        string token = await StoreAsync(manifest.GuildId, "manifest", manifest, manifest.ExpiresUtc);
         return $"cr3:open:{token}";
     }
 
@@ -109,7 +109,7 @@ public sealed class CrabControls(IServiceProvider services, IHostEnvironment env
             throw new BotCommandException(Forbidden);
 
         RedisValue value = await Cache.StringGetAsync(Key(guild, kind, token));
-        var expired = string.Equals(kind, "history", StringComparison.Ordinal) ? Expired : Eaten;
+        string expired = string.Equals(kind, "history", StringComparison.Ordinal) ? Expired : Eaten;
         View view = Read<View>(value, expired);
 
         if (view.ExpiresUtc <= clock.GetUtcNow())
@@ -139,7 +139,7 @@ public sealed class CrabControls(IServiceProvider services, IHostEnvironment env
 
         // The random token is the opaque reference to this call or its viewer-specific page session.
         // Pre-Act offers lack a reservation. Let them expire without consuming them or invalidating private pages.
-        var version = string.Equals(kind, "offer", StringComparison.Ordinal) ? 4 : 3;
+        int version = string.Equals(kind, "offer", StringComparison.Ordinal) ? 4 : 3;
         return $"{environment.EnvironmentName}:{guild}:crabs:v{version}:{token}:{kind}";
     }
 
@@ -148,9 +148,9 @@ public sealed class CrabControls(IServiceProvider services, IHostEnvironment env
         if (deadline <= clock.GetUtcNow())
             throw new BotCommandException(Expired);
 
-        var token = Guid.NewGuid().ToString("N");
+        string token = Guid.NewGuid().ToString("N");
 
-        var saved = await Cache.StringSetAsync(
+        bool saved = await Cache.StringSetAsync(
             Key(guild, kind, token),
             JsonSerializer.Serialize(data),
             deadline.UtcDateTime,

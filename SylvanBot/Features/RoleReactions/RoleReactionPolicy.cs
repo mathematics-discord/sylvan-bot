@@ -36,7 +36,7 @@ internal static class RoleReactionPolicy
             .Where(channel => channel is not SocketThreadChannel)
             .Select(channel => channel.GetPermissionOverwrite(role));
 
-        var grantsStaffPermissions = overwrites
+        bool grantsStaffPermissions = overwrites
             .Any(overwrite => overwrite.HasValue && (overwrite.Value.AllowValue & (ulong)PersistentRolePolicy.StaffPermissions) != 0);
 
         return grantsStaffPermissions

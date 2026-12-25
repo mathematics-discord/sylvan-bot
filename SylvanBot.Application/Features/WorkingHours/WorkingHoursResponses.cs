@@ -14,9 +14,9 @@ public static class WorkingHoursResponses
     private static (string? Rejection, IReadOnlyList<string> Messages) Evaluate(WorkingHoursWindow window, string username, bool includeAccepted)
     {
         // Exact decimal arithmetic belongs to response policy, not scheduler execution.
-        var startFraction = window.StartText.Length > 8 ? window.StartText[9..] : string.Empty;
-        var endFraction = window.EndText.Length > 8 ? window.EndText[9..] : string.Empty;
-        var digits = Math.Max(startFraction.Length, endFraction.Length);
+        string startFraction = window.StartText.Length > 8 ? window.StartText[9..] : string.Empty;
+        string endFraction = window.EndText.Length > 8 ? window.EndText[9..] : string.Empty;
+        int digits = Math.Max(startFraction.Length, endFraction.Length);
         BigInteger scale = BigInteger.Pow(value: 10, digits);
         BigInteger start = Units(window.StartText, startFraction, digits, scale);
         BigInteger end = Units(window.EndText, endFraction, digits, scale);
@@ -28,7 +28,7 @@ public static class WorkingHoursResponses
         if (duration < 60 * scale)
         {
             // Usernames are text, never mentions or code-block delimiters.
-            var plain = username
+            string plain = username
                 .Replace("`", string.Empty, StringComparison.Ordinal)
                 .Replace("\r", string.Empty, StringComparison.Ordinal)
                 .Replace("\n", string.Empty, StringComparison.Ordinal);
@@ -47,7 +47,7 @@ public static class WorkingHoursResponses
 
         BigInteger overlap = BigInteger.Zero;
 
-        for (var day = -1; day <= 1; day++)
+        for (int day = -1; day <= 1; day++)
         {
             BigInteger from = BigInteger.Max(start, ((day * 86400) + (22 * 3600)) * scale);
             BigInteger to = BigInteger.Min(start + duration, (((day + 1) * 86400) + (7 * 3600)) * scale);
@@ -74,7 +74,7 @@ public static class WorkingHoursResponses
 
             messages.Add("Your availability declaration has been accepted.");
 
-        var fullNight = duration > 0 && overlap == duration && duration <= 9 * 3600 * scale;
+        bool fullNight = duration > 0 && overlap == duration && duration <= 9 * 3600 * scale;
 
         if (fullNight)
 
@@ -113,7 +113,7 @@ public static class WorkingHoursResponses
         messages.Add(
             "HR charges your seven-day roster with omitting uninterrupted weekly rest: 24 hours per seven days, or the fortnightly alternatives of two uninterrupted 24-hour periods or one uninterrupted 48-hour period, under [regulation 11(1), (2)](https://www.legislation.gov.uk/uksi/1998/1833/regulation/11) of the Working Time Regulations 1998 (SI 1998/1833).");
 
-        var regularNightWorker = overlap >= 3 * 3600 * scale;
+        bool regularNightWorker = overlap >= 3 * 3600 * scale;
 
         if (regularNightWorker)
         {
@@ -132,7 +132,7 @@ public static class WorkingHoursResponses
 
     private static BigInteger Units(string clock, string fraction, int digits, BigInteger scale)
     {
-        var seconds =
+        int seconds =
             (int.Parse(clock.AsSpan(start: 0, length: 2), CultureInfo.InvariantCulture) * 3600)
             + (int.Parse(clock.AsSpan(start: 3, length: 2), CultureInfo.InvariantCulture) * 60)
             + int.Parse(clock.AsSpan(start: 6, length: 2), CultureInfo.InvariantCulture);

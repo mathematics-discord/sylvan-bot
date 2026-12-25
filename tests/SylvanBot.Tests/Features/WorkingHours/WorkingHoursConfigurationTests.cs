@@ -33,7 +33,7 @@ public sealed class WorkingHoursConfigurationTests
         WorkingHoursPreference preference = new WorkingHoursPreference(guildId: 123, memberId: 456);
         preference.EnableSchedule(WorkingHoursTimeParser.Parse("09:00:00Z", "17:00:00Z", timezone: null));
         DateTimeOffset now = new DateTimeOffset(year: 2026, month: 10, day: 28, hour: 18, minute: 0, second: 0, offset: TimeSpan.Zero);
-        var active = preference.Window!.IsActive(now);
+        bool active = preference.Window!.IsActive(now);
 
         // Act / Assert
         settings.DesiredPingRole(eligible: true, scheduleEnabled: preference.Enabled, active: active)

@@ -12,7 +12,7 @@ public sealed partial class ConfigModule
 
         await DeferAsync(ephemeral: true);
 
-        var roleId = await announcements.ConfigureAsync(Context.Guild, channel, lifetime.ApplicationStopping);
+        ulong roleId = await announcements.ConfigureAsync(Context.Guild, channel, lifetime.ApplicationStopping);
 
         await FollowupAsync(
             $"Announcements configured in <#{channel.Id}>. Subscribers receive <@&{roleId}>.\n"

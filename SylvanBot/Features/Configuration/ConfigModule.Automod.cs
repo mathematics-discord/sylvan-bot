@@ -43,14 +43,14 @@ public sealed partial class ConfigModule
                 return;
             }
 
-            var refreshed = await automod.SetEnabledAsync(Context.Guild.Id, selectedAction, enabled, lifetime.ApplicationStopping);
-            var target = selectedAction.HasValue ? selectedAction.Value.ToString() : "all actions";
-            var state = enabled ? "enabled" : "disabled";
+            bool refreshed = await automod.SetEnabledAsync(Context.Guild.Id, selectedAction, enabled, lifetime.ApplicationStopping);
+            string target = selectedAction.HasValue ? selectedAction.Value.ToString() : "all actions";
+            string state = enabled ? "enabled" : "disabled";
 
-            var response = $"Automod {target} {state}. Shared system: {(runtime.IsEnabled(Context.Guild.Id) ? "enabled" : "disabled")
+            string response = $"Automod {target} {state}. Shared system: {(runtime.IsEnabled(Context.Guild.Id) ? "enabled" : "disabled")
             }. Saved rules and exemptions are retained.";
 
-            var includesStoredOnly = !selectedAction.HasValue || selectedAction.Value == AutomodAction.Note;
+            bool includesStoredOnly = !selectedAction.HasValue || selectedAction.Value == AutomodAction.Note;
 
             if (enabled && includesStoredOnly)
                 response += " Note actions are stored but are not executed yet.";
@@ -67,9 +67,9 @@ public sealed partial class ConfigModule
                 throw new BotCommandException("Choose a role from this guild. No exemptions changed.");
 
             await DeferAsync(ephemeral: false);
-            var refreshed = await automod.SetExemptAsync(Context.Guild.Id, role.Id, enabled, lifetime.ApplicationStopping);
+            bool refreshed = await automod.SetExemptAsync(Context.Guild.Id, role.Id, enabled, lifetime.ApplicationStopping);
 
-            var response = enabled
+            string response = enabled
                 ? $"Role {role.Id} is exempt from automod."
                 : $"Role {role.Id} is not exempt from automod.";
 
@@ -90,9 +90,9 @@ public sealed partial class ConfigModule
             IEnumerable<string> rows = ids
                 .Select(id => Context.Guild.GetRole(id) is { } role ? $"{role.Name} ({id})" : $"Deleted role ({id})");
 
-            var exemptions = ids.IsEmpty ? "No automod exempt roles in this guild." : "Exempt roles:\n" + string.Join("\n", rows);
+            string exemptions = ids.IsEmpty ? "No automod exempt roles in this guild." : "Exempt roles:\n" + string.Join("\n", rows);
 
-            var response = $"Ticket capture and Automod: {(runtime.IsEnabled(Context.Guild.Id) ? "enabled" : "disabled")}\n"
+            string response = $"Ticket capture and Automod: {(runtime.IsEnabled(Context.Guild.Id) ? "enabled" : "disabled")}\n"
                 + string.Join("\n", statuses)
                 + "\nNote actions are stored but are not executed yet.\n\n"
                 + exemptions;

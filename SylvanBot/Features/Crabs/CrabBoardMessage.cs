@@ -43,7 +43,7 @@ internal sealed class CrabBoardMessage(
             || display.Id != attempt.Component)
             return false;
 
-        var heading = display.Content.Split(separator: '\n', count: 2)[0];
+        string heading = display.Content.Split(separator: '\n', count: 2)[0];
 
         return attempt.Slot switch
         {
@@ -95,7 +95,7 @@ internal sealed class CrabBoardMessage(
         if (uri.AbsolutePath.Split('/') is not ["", "attachments", var channel, var id, var name]
             || !string.Equals(channel, message.Channel.Id.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)
             || !string.Equals(name, file.Name, StringComparison.Ordinal)
-            || !ulong.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out var attachment)
+            || !ulong.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out ulong attachment)
             || attachment == 0)
             return null;
 
@@ -124,7 +124,7 @@ internal sealed class CrabBoardMessage(
 
     internal async Task<IUserMessage> SendAsync(ITextChannel channel, MessageComponent components, RequestOptions options, ulong? notifyRole)
     {
-        var notify = notifyRole.HasValue || users is { Length: > 0 };
+        bool notify = notifyRole.HasValue || users is { Length: > 0 };
 
         AllowedMentions mentions = notify
             ? new AllowedMentions { UserIds = users is null ? [] : [.. users], RoleIds = notifyRole is { } id ? [id] : [] }
@@ -174,7 +174,7 @@ internal sealed class CrabBoardMessage(
 
     private static bool CorrectLayout(IMessage message, Proof proof)
     {
-        var expected = 1 + (proof.HasFile ? 1 : 0) + (proof.Controls ? 1 : 0);
+        int expected = 1 + (proof.HasFile ? 1 : 0) + (proof.Controls ? 1 : 0);
 
         return message.Components.Count == expected
             && (!proof.Controls || (message.Components.Last() is ActionRowComponent row && ValidControls(row)));

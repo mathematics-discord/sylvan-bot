@@ -118,7 +118,7 @@ public sealed class Ticket
         if (details.Duration.Value is null)
             throw new BotCommandException("A duration edit choice is required.");
 
-        var comment = details.Comment ?? Comment;
+        string comment = details.Comment ?? Comment;
 
         if (details.Comment is not null)
             ValidateComment(comment);
@@ -139,7 +139,7 @@ public sealed class Ticket
     public void AppendComment(string addition, ulong moderatorId)
     {
         ValidateComment(addition);
-        var comment = Comment.Length == 0 ? addition : Comment + "\n" + addition;
+        string comment = Comment.Length == 0 ? addition : Comment + "\n" + addition;
         ValidateComment(comment);
         Comment = comment;
         AppendHistory(TicketHistoryAction.AppendedComment, moderatorId);
@@ -168,9 +168,9 @@ public sealed class Ticket
         if (DurationSeconds == seconds && ExpiresAtUtc == expiry && !ExpirySuspended)
             return;
 
-        var durationChanged = DurationSeconds != seconds || ExpiresAtUtc != expiry;
+        bool durationChanged = DurationSeconds != seconds || ExpiresAtUtc != expiry;
 
-        var needsReview = !string.Equals(Status, TicketStatus.Reverted, Ordinal)
+        bool needsReview = !string.Equals(Status, TicketStatus.Reverted, Ordinal)
             && durationChanged
             && (requiresApproval || (moderatorId is not null && !canReview));
 
@@ -192,7 +192,7 @@ public sealed class Ticket
 
     public void RequireVisibilityChange(TicketActor actor, int version)
     {
-        var senior = actor.IsAdministrator || actor.CanViewAuditLog;
+        bool senior = actor.IsAdministrator || actor.CanViewAuditLog;
 
         if (!CanCorrect(actor) || (Action != TicketAction.Note && !senior) || (Hidden && !senior))
             throw new BotCommandException("You cannot change this ticket's visibility.");
@@ -205,7 +205,7 @@ public sealed class Ticket
     {
         RequireVisibilityChange(actor, version);
 
-        var restrictionUnresolved = Action is not (TicketAction.Note or TicketAction.Kick)
+        bool restrictionUnresolved = Action is not (TicketAction.Note or TicketAction.Kick)
             && (Status == TicketStatus.Active || Pending is not null);
 
         if (hidden && restrictionUnresolved)

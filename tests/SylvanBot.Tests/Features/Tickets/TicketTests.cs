@@ -22,7 +22,7 @@ public sealed class TicketTests
         DateTimeOffset timestamp = DateTimeOffset.UtcNow;
 
         // Act
-        var previousVersion = ticket.Version;
+        int previousVersion = ticket.Version;
         ticket.CompleteStaffReversal(moderatorId: 42, timestamp);
         ticket.CompleteStaffReversal(moderatorId: 99, timestamp.AddMinutes(1));
         ticket.End(TicketStatus.Reverted);
@@ -41,7 +41,7 @@ public sealed class TicketTests
         Ticket ticket = Create(TicketAction.Ban);
         TicketActor first = new TicketActor(GuildId: 1, UserId: 3, IsAdministrator: true, CanTimeoutMembers: false);
         TicketActor second = first with { UserId = 4 };
-        var version = ticket.Version;
+        int version = ticket.Version;
         ticket.RequireEdit(first, version);
         ticket.RequireEdit(second, version);
 
@@ -68,7 +68,7 @@ public sealed class TicketTests
     {
         // Arrange
         Ticket ticket = Create(TicketAction.Note);
-        var comment = new string(c: 'a', Ticket.CommentLimit);
+        string comment = new string(c: 'a', Ticket.CommentLimit);
 
         // Act
         ticket.Initialise(comment, seconds: null);
@@ -100,7 +100,7 @@ public sealed class TicketTests
 
         ticket.Pending = pending;
         DateTimeOffset? expiry = ticket.ExpiresAtUtc;
-        var version = ticket.Version;
+        int version = ticket.Version;
         TicketActor actor = new TicketActor(GuildId: 1, UserId: 3, IsAdministrator: true, CanTimeoutMembers: false);
 
         // Act
@@ -169,7 +169,7 @@ public sealed class TicketTests
         // Arrange
         Ticket ticket = Create(TicketAction.Timeout);
         TicketDetails details = TicketDetails.ParseFields(duration, comment);
-        var version = ticket.Version;
+        int version = ticket.Version;
 
         // Act
         void Act()
@@ -196,7 +196,7 @@ public sealed class TicketTests
         TicketDetails details = new TicketDetails(new TicketDurationEdit.Set(seconds), null);
 
         // Act
-        var comment = ticket.ValidateEdit(details);
+        string comment = ticket.ValidateEdit(details);
 
         // Assert
         comment.ShouldBe("reason");
@@ -277,7 +277,7 @@ public sealed class TicketTests
     {
         // Arrange
         Ticket ticket = Create(TicketAction.Timeout);
-        var version = ticket.Version;
+        int version = ticket.Version;
 
         // Act
         ticket.End(status);
@@ -293,7 +293,7 @@ public sealed class TicketTests
     {
         // Arrange
         Ticket ticket = Create(TicketAction.Timeout);
-        var version = ticket.Version;
+        int version = ticket.Version;
 
         // Act
         ticket.AdvanceVersion();
@@ -324,7 +324,7 @@ public sealed class TicketTests
         // Arrange
         Ticket ticket = Create(TicketAction.Timeout);
         ticket.SetDuration(seconds: 600, moderatorId: 4);
-        var version = ticket.Version;
+        int version = ticket.Version;
         TicketHistoryEntry history = ticket.ModificationHistory.ShouldHaveSingleItem();
 
         // Act
@@ -364,8 +364,8 @@ public sealed class TicketTests
         Ticket ticket = Create(action);
 
         // Act
-        var finite = ticket.ValidateEdit(TicketDetails.ParseFields("1 hour", comment: null));
-        var permanent = ticket.ValidateEdit(TicketDetails.ParseFields("permanent", comment: null));
+        string finite = ticket.ValidateEdit(TicketDetails.ParseFields("1 hour", comment: null));
+        string permanent = ticket.ValidateEdit(TicketDetails.ParseFields("permanent", comment: null));
 
         // Assert
         finite.ShouldBe("reason");

@@ -142,13 +142,13 @@ public sealed class MessageCacheSamplingWorker(
 
     private void LogSnapshot(Queue<ChannelMeasurement> channels, long cachedGuildMembers, CancellationToken cancellationToken)
     {
-        var populatedChannels = channels.Count(channel => channel.CachedMessageCount > 0);
-        var totalCachedMessages = channels.Sum(channel => (long)channel.CachedMessageCount);
+        int populatedChannels = channels.Count(channel => channel.CachedMessageCount > 0);
+        long totalCachedMessages = channels.Sum(channel => (long)channel.CachedMessageCount);
 
         using Process process = Process.GetCurrentProcess();
-        var workingSetBytes = process.WorkingSet64;
+        long workingSetBytes = process.WorkingSet64;
         TimeSpan uptime = DateTime.UtcNow - process.StartTime.ToUniversalTime();
-        var collectedAtUtc = DateTimeOffset.UtcNow.ToString("u", CultureInfo.InvariantCulture);
+        string collectedAtUtc = DateTimeOffset.UtcNow.ToString("u", CultureInfo.InvariantCulture);
 
         cancellationToken.ThrowIfCancellationRequested();
 

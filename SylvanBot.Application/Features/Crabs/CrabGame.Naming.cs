@@ -22,7 +22,7 @@ public sealed partial class CrabGame
     /// </returns>
     public async Task<CrabNaming> NameAsync(CrabOffer offer, ulong summonerId, string input, Optional<ulong[]> roles, CancellationToken ct)
     {
-        var writeStarted = false;
+        bool writeStarted = false;
         await _writer.WaitAsync(ct);
 
         try
@@ -114,7 +114,7 @@ public sealed partial class CrabGame
 
     private static async Task<AutomodConfiguration> NamingPolicyAsync(BotDbContext db, ulong guildId, CancellationToken ct)
     {
-        var enabled = await db.TicketConfigurations
+        bool enabled = await db.TicketConfigurations
             .AnyAsync(row => row.GuildId == guildId && row.Enabled, ct);
 
         if (!enabled)
@@ -131,13 +131,13 @@ public sealed partial class CrabGame
             .Select(row => row.Action)
             .ToArrayAsync(ct);
 
-        var allDisabled = rules
+        bool allDisabled = rules
             .All(rule => disabled.Contains(rule.Action));
 
         if (allDisabled)
             return AutomodConfiguration.Empty;
 
-        var exemptions = await db.AutomodExemptRoles
+        ulong[] exemptions = await db.AutomodExemptRoles
             .Where(role => role.GuildId == guildId)
             .Select(role => role.RoleId)
             .ToArrayAsync(ct);

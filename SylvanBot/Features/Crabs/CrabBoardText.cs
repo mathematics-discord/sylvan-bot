@@ -23,10 +23,10 @@ internal sealed class CrabBoardText(CrabBoards boards, CrabBoardMembers members)
 
     internal string Register(bool lower)
     {
-        var title = lower ? LowerTitle : UpperTitle;
+        string title = lower ? LowerTitle : UpperTitle;
         StringBuilder text = new StringBuilder($"## {title}");
-        var start = lower ? 25 : 0;
-        var end = Math.Min(start + 25, boards.Players.Length);
+        int start = lower ? 25 : 0;
+        int end = Math.Min(start + 25, boards.Players.Length);
 
         if (end <= start)
             text.Append(
@@ -34,7 +34,7 @@ internal sealed class CrabBoardText(CrabBoards boards, CrabBoardMembers members)
                     ? "\nAppointments to the remaining places are invited."
                     : "\nThe Admiralty awaits the return of the first expedition.");
 
-        for (var i = start; i < end; i++)
+        for (int i = start; i < end; i++)
             text.Append(Standing(i + 1, boards.Players[i]));
 
         if (lower)
@@ -52,13 +52,13 @@ internal sealed class CrabBoardText(CrabBoards boards, CrabBoardMembers members)
 
         Crab? previous = office.PreviousIdentity.ValueOrDefault;
 
-        var predecessor = office.Predecessor.TryGet(out var number)
+        string predecessor = office.Predecessor.TryGet(out int number)
             ? $"Succeeded {Officer(number, previous)}{Credit(previous, members)}"
             : "Inaugural appointment";
 
-        var since = office.Appointed.ToUnixTimeSeconds();
+        long since = office.Appointed.ToUnixTimeSeconds();
 
-        var closing = (office.Sequence % 3) switch
+        string closing = (office.Sequence % 3) switch
         {
             0 => "The Admiralty wishes to categorically deny rumours of an impending change of leadership.",
             1 => "All correspondence is to be addressed to the holder of the office. Leave the name in pencil.",
@@ -66,7 +66,7 @@ internal sealed class CrabBoardText(CrabBoards boards, CrabBoardMembers members)
         };
 
         CrabRank rank = CrabRank.ForGrade(10);
-        var portrait = icon(rank.PortraitKey);
+        string portrait = icon(rank.PortraitKey);
 
         return $"## {OfficeTitle}\n{portrait} {Identity(rank, holder.ServiceNumber, holder)}{Credit(holder, members)}\n"
             + $"Appointed <t:{since}:f> (<t:{since}:R>) · Term Nº {office.Time.Terms} · {predecessor}\n\n"
@@ -80,7 +80,7 @@ internal sealed class CrabBoardText(CrabBoards boards, CrabBoardMembers members)
 
     internal string[] NavyPages(Func<string, string> icon)
     {
-        var full = NavyList(icon);
+        string full = NavyList(icon);
 
         if (full.Length <= Limit)
             return [full];
@@ -95,7 +95,7 @@ internal sealed class CrabBoardText(CrabBoards boards, CrabBoardMembers members)
     internal string NavyList(Func<string, string> icon, RankedCrab[]? page = null)
     {
         StringBuilder text = new StringBuilder($"## {ListTitle}\n-# Position · Officer · Effective seniority · Named by");
-        var grade = -1;
+        int grade = -1;
 
         foreach (RankedCrab officer in page ?? boards.Seniority)
         {
@@ -104,7 +104,7 @@ internal sealed class CrabBoardText(CrabBoards boards, CrabBoardMembers members)
             if (grade != rank.Grade)
             {
                 grade = rank.Grade;
-                var title = $"{icon(rank.SleeveKey)} **{rank.Title}**".TrimStart();
+                string title = $"{icon(rank.SleeveKey)} **{rank.Title}**".TrimStart();
                 text.Append($"\n### {title}");
             }
 
@@ -123,11 +123,11 @@ internal sealed class CrabBoardText(CrabBoards boards, CrabBoardMembers members)
 
     private string Standing(int number, CrabBoards.Standing player)
     {
-        var place = number switch { 1 => "🥇", 2 => "🥈", 3 => "🥉", _ => $"{number}." };
-        var noun = player.Count == 1 ? "crab" : "crabs";
-        var power = player.Cp == 0 ? "—" : $"{player.Cp} CP";
-        var distinction = player.Distinction is { } score ? Percent(score) : "—";
-        var count = $"**{player.Count} {noun}**";
+        string place = number switch { 1 => "🥇", 2 => "🥈", 3 => "🥉", _ => $"{number}." };
+        string noun = player.Count == 1 ? "crab" : "crabs";
+        string power = player.Cp == 0 ? "—" : $"{player.Cp} CP";
+        string distinction = player.Distinction is { } score ? Percent(score) : "—";
+        string count = $"**{player.Count} {noun}**";
         return $"\n{place} {members.Profile(player.UserId)} · {count} · {power} · {distinction}";
     }
 

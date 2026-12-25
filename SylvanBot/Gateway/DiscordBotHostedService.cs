@@ -64,11 +64,11 @@ public sealed class DiscordBotHostedService : IHostedService
                 .Rest.GetGuildSummariesAsync(options: new RequestOptions { CancelToken = cancellationToken })
                 .FlattenAsync();
 
-            var guildIds = guilds.Select(guild => guild.Id).ToArray();
+            ulong[] guildIds = guilds.Select(guild => guild.Id).ToArray();
 
             await using BotDbContext db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
 
-            var configuredGuilds = await db
+            ulong[] configuredGuilds = await db
                 .LoggingConfigurations.AsNoTracking()
                 .Where(configuration => configuration.Enabled
                     && (configuration.EditLogChannelId != null || configuration.DeleteLogChannelId != null)
@@ -125,7 +125,7 @@ public sealed class DiscordBotHostedService : IHostedService
             _ => LogEventLevel.Debug,
         };
 
-        var source = string.IsNullOrWhiteSpace(message.Source) ? "Unknown" : message.Source;
+        string source = string.IsNullOrWhiteSpace(message.Source) ? "Unknown" : message.Source;
 
         if (message.Exception is not null)
         {

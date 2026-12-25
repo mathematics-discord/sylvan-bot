@@ -20,11 +20,11 @@ internal static class OrderSignal
     {
         if (!Production
             || args is not [_, "release" or "verify", var destination]
-            || !ulong.TryParse(destination, NumberStyles.None, CultureInfo.InvariantCulture, out var channel)
+            || !ulong.TryParse(destination, NumberStyles.None, CultureInfo.InvariantCulture, out ulong channel)
             || channel == 0)
             return 2;
 
-        var temporary = Path + Guid.NewGuid().ToString("N");
+        string temporary = Path + Guid.NewGuid().ToString("N");
         File.WriteAllText(temporary, args[1] + " " + destination);
 
         try

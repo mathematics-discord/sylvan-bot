@@ -41,15 +41,15 @@ internal sealed class GazettePress
 
         List<GazettePaper.Page> pages = [];
         List<GazettePaper.Credit> credits = [];
-        var masthead = Masthead(int.MaxValue, int.MaxValue, ulong.MaxValue);
-        var budget = CrabBoardText.Limit - masthead.Length - (InsigniaWidth - _icon("crab_seal").Length) - GazetteText.Printer.Length - 2;
-        var space = budget;
-        var heading = "";
+        string masthead = Masthead(int.MaxValue, int.MaxValue, ulong.MaxValue);
+        int budget = CrabBoardText.Limit - masthead.Length - (InsigniaWidth - _icon("crab_seal").Length) - GazetteText.Printer.Length - 2;
+        int space = budget;
+        string heading = string.Empty;
 
-        for (var i = 0; i < _entries.Length; i++)
+        for (int i = 0; i < _entries.Length; i++)
         {
             Entry entry = _entries[i];
-            var notifying = assignments.TryGetValue(i, out var user);
+            bool notifying = assignments.TryGetValue(i, out ulong user);
 
             if (entry.Width(heading) > space || (notifying && credits.Count == UserLimit))
             {
@@ -77,19 +77,19 @@ internal sealed class GazettePress
     internal Notice Render(GazettePaper.Page[] pages, int part, bool announce, ulong? role)
     {
         GazettePaper.Page page = pages[part];
-        var start = part == 0 ? 0 : pages[part - 1].End;
-        var last = part == pages.Length - 1;
+        int start = part == 0 ? 0 : pages[part - 1].End;
+        bool last = part == pages.Length - 1;
         StringBuilder text = new StringBuilder(Masthead(part + 1, pages.Length, announce && last ? role : null));
         List<ulong> users = [];
-        var heading = "";
+        string heading = "";
 
-        for (var i = start; i < page.End; i++)
+        for (int i = start; i < page.End; i++)
         {
             Entry entry = _entries[i];
             AppendHeading(text, entry, heading, _icon);
             heading = entry.Heading;
 
-            var notify = entry.CanNotify(page, i, announce);
+            bool notify = entry.CanNotify(page, i, announce);
 
             if (notify)
                 users.Add(entry.User!.Value);
@@ -110,7 +110,7 @@ internal sealed class GazettePress
     internal string Supplement()
     {
         StringBuilder text = new StringBuilder($"{GazetteText.Title}\n{GazetteText.Masthead(_issue)}");
-        var heading = "";
+        string heading = "";
 
         foreach (Entry entry in _entries)
         {
@@ -130,7 +130,7 @@ internal sealed class GazettePress
         if (entry.Heading.Length == 0 || string.Equals(entry.Heading, previous, StringComparison.Ordinal))
             return;
 
-        var lace = entry.Insignia is null ? "" : icon(entry.Insignia);
+        string lace = entry.Insignia is null ? "" : icon(entry.Insignia);
         text.Append("\n\n### ");
 
         if (lace.Length > 0)
@@ -151,10 +151,10 @@ internal sealed class GazettePress
         {
             Crab? incoming = Resolve(change.Incoming.Number, change.Incoming.Revision, live);
             Crab? outgoing = Resolve(change.Outgoing.Number, change.Outgoing.Revision, live);
-            var time = change.Start.UtcDateTime.ToString("d MMM yyyy HH:mm:ss", CultureInfo.InvariantCulture);
-            var verb = change.Restoration ? "returned to office, succeeding" : "succeeded";
-            var before = $"{time} — {Officer(change.Incoming.Number, incoming)}";
-            var after = $" {verb} {Officer(change.Outgoing.Number, outgoing)}{Credit(outgoing, members)}.";
+            string time = change.Start.UtcDateTime.ToString("d MMM yyyy HH:mm:ss", CultureInfo.InvariantCulture);
+            string verb = change.Restoration ? "returned to office, succeeding" : "succeeded";
+            string before = $"{time} — {Officer(change.Incoming.Number, incoming)}";
+            string after = $" {verb} {Officer(change.Outgoing.Number, outgoing)}{Credit(outgoing, members)}.";
             yield return Credited(command, admiral.SleeveKey, before, incoming, after, members, Priority.Accession, Reserve(outgoing, members));
         }
 
@@ -173,13 +173,13 @@ internal sealed class GazettePress
         foreach (GazetteDay.Grade grade in news.Grades)
         {
             CrabRank rank = CrabRank.ForGrade(grade.Rank);
-            var title = $"Promoted to **{rank.Title}**";
+            string title = $"Promoted to **{rank.Title}**";
 
-            for (var i = 0; i < grade.Officers.Length; i++)
+            for (int i = 0; i < grade.Officers.Length; i++)
             {
                 GazetteDay.Officer officer = grade.Officers[i];
                 Crab? named = Resolve(officer.Number, officer.Revision, live);
-                var citation = i == grade.Officers.Length - 1 ? $"\n*{GazetteCopy.Citation(paper.Issue, grade.Rank)}*" : "";
+                string citation = i == grade.Officers.Length - 1 ? $"\n*{GazetteCopy.Citation(paper.Issue, grade.Rank)}*" : "";
                 yield return Credited(title, rank.SleeveKey, Officer(officer.Number, named), named, citation, members, Priority.Promotion);
             }
         }
@@ -190,9 +190,9 @@ internal sealed class GazettePress
 
     private static string Lead(GazettePaper paper)
     {
-        var changes = paper.Proceedings.Changes.Length;
+        int changes = paper.Proceedings.Changes.Length;
 
-        var introduction = paper.Founder is { } founder
+        string introduction = paper.Founder is { } founder
             ? $"At commissioning, {Number(founder)} took office as the first **Admiral of the Fleet**. "
             : "";
 
@@ -214,7 +214,7 @@ internal sealed class GazettePress
 
         CrabRank rank = CrabRank.ForGrade(paper.WatchGrade!.Value);
         Crab? officer = Resolve(watch.Officer.Number, watch.Officer.Revision, live);
-        var appointment = watch.AppointedAtUtc.UtcDateTime.ToString("d MMM yyyy HH:mm", CultureInfo.InvariantCulture);
+        string appointment = watch.AppointedAtUtc.UtcDateTime.ToString("d MMM yyyy HH:mm", CultureInfo.InvariantCulture);
 
         return Credited(
             heading,
@@ -236,9 +236,9 @@ internal sealed class GazettePress
         Priority priority,
         int extra = 0)
     {
-        var text = before + Credit(officer, members) + after;
+        string text = before + Credit(officer, members) + after;
 
-        if (officer is null || !officer.NamedBy.TryGet(out var user) || user == Proclamation.Sylvan)
+        if (officer is null || !officer.NamedBy.TryGet(out ulong user) || user == Proclamation.Sylvan)
             return new Entry(heading, text, lace, Extra: extra);
 
         return new Entry(heading, text, lace, before + $" · <@{user}>" + after, user, priority, extra + Reserve(officer, members));
@@ -246,14 +246,14 @@ internal sealed class GazettePress
 
     // A later cache hit, account rename, or restoration of artwork must fit the original page breaks.
     private static int Reserve(Crab? officer, CrabBoardMembers members) =>
-        officer is not null && officer.NamedBy.TryGet(out var id) && id != Proclamation.Sylvan
+        officer is not null && officer.NamedBy.TryGet(out ulong id) && id != Proclamation.Sylvan
             ? CrabBoardMembers.MaxLabelWidth - members.Profile(id).Length
             : 0;
 
     private string Masthead(int part, int count, ulong? role)
     {
-        var seal = _icon("crab_seal");
-        var header = $"## {(seal.Length == 0 ? "" : seal + " ")}{GazetteText.Title}\n{GazetteText.Masthead(_issue)}";
+        string seal = _icon("crab_seal");
+        string header = $"## {(seal.Length == 0 ? "" : seal + " ")}{GazetteText.Title}\n{GazetteText.Masthead(_issue)}";
 
         if (count > 1)
             header += $"\n-# Part {part} of {count}";
@@ -278,7 +278,7 @@ internal sealed class GazettePress
 
         internal int Width(string previous)
         {
-            var header = string.Equals(Heading, previous, StringComparison.Ordinal) ? 0 : 6 + Heading.Length + (Insignia is null ? 0 : InsigniaWidth);
+            int header = string.Equals(Heading, previous, StringComparison.Ordinal) ? 0 : 6 + Heading.Length + (Insignia is null ? 0 : InsigniaWidth);
             return header + 1 + Text.Length + Extra;
         }
     }

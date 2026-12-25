@@ -16,9 +16,9 @@ public sealed partial class CrabGame
         if (now < outgoing.StartedAtUtc)
             throw new InvalidOperationException("A tenure cannot end before it starts.");
 
-        var incoming = navy.Incumbent;
+        int incoming = navy.Incumbent;
 
-        var previousTerms = await db.CrabTenures
+        long previousTerms = await db.CrabTenures
             .LongCountAsync(term => term.GuildId == outgoing.GuildId && term.Holder == incoming, ct);
 
         // The inaugural term can still be awaiting insertion when the first Ship deposes its holder.
@@ -58,12 +58,12 @@ public sealed partial class CrabGame
         DateTimeOffset now,
         CancellationToken ct)
     {
-        var guildId = settings.GuildId;
+        ulong guildId = settings.GuildId;
 
-        var hasHistory = await db.CrabTenures
+        bool hasHistory = await db.CrabTenures
             .AnyAsync(term => term.GuildId == guildId, ct);
 
-        var hasPersonnel = await db.Crabs
+        bool hasPersonnel = await db.Crabs
             .AnyAsync(crab => crab.GuildId == guildId, ct);
 
         if (hasHistory || hasPersonnel)

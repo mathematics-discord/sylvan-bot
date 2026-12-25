@@ -18,7 +18,7 @@ public sealed class WorkingHoursModule(WorkingHoursSchedules coordinator, IHostA
     {
         await DeferAsync(ephemeral: true);
 
-        var result = await coordinator.SetScheduleAsync(
+        string result = await coordinator.SetScheduleAsync(
             Context.Guild.Id,
             Context.User.Id,
             Context.User.Username,

@@ -95,14 +95,14 @@ public sealed class AutomodRuleListTests
         // Arrange
         AutomodRule rule = new AutomodRule { Id = 1, Pattern = new string('x', 10000) };
         (string Text, int Index, int Count) first = AutomodRuleList.CreatePage([rule], 0);
-        StringBuilder content = new System.Text.StringBuilder();
+        StringBuilder content = new StringBuilder();
 
         // Act
-        for (var index = 0; index < first.Count; index++)
+        for (int index = 0; index < first.Count; index++)
         {
             (string Text, int Index, int Count) page = AutomodRuleList.CreatePage([rule], index);
-            var start = page.Text.IndexOf("||`", StringComparison.Ordinal) + 3;
-            var end = page.Text.IndexOf("`||", start, StringComparison.Ordinal);
+            int start = page.Text.IndexOf("||`", StringComparison.Ordinal) + 3;
+            int end = page.Text.IndexOf("`||", start, StringComparison.Ordinal);
             content.Append(page.Text[start..end]);
 
             // Assert
@@ -121,15 +121,15 @@ public sealed class AutomodRuleListTests
         // Arrange
         AutomodRule rule = new AutomodRule { Id = 1, Pattern = string.Concat(Enumerable.Repeat("??|", 2000)) };
         (string Text, int Index, int Count) first = AutomodRuleList.CreatePage([rule], 0);
-        StringBuilder content = new System.Text.StringBuilder();
+        StringBuilder content = new StringBuilder();
 
         // Act
-        for (var index = 0; index < first.Count; index++)
+        for (int index = 0; index < first.Count; index++)
         {
             (string Text, int Index, int Count) page = AutomodRuleList.CreatePage([rule], index);
-            var start = page.Text.IndexOf("||`", StringComparison.Ordinal) + 3;
-            var end = page.Text.IndexOf("`||", start, StringComparison.Ordinal);
-            var part = page.Text[start..end];
+            int start = page.Text.IndexOf("||`", StringComparison.Ordinal) + 3;
+            int end = page.Text.IndexOf("`||", start, StringComparison.Ordinal);
+            string part = page.Text[start..end];
             content.Append(part);
 
             // Assert

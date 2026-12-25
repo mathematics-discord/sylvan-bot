@@ -123,7 +123,7 @@ public sealed class MemberLogTests
                 MemberLogEvent.DisplayNameChange)
             .Value;
 
-        var line = MemberLogFormatter.Format(entry);
+        string line = MemberLogFormatter.Format(entry);
 
         line.ShouldNotContain('\r');
         line.ShouldNotContain('\n');

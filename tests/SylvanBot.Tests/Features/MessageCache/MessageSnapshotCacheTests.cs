@@ -195,7 +195,7 @@ public sealed class MessageSnapshotCacheTests
         Task create = cache.ReceiveAsync(Received("evidence"), ct: CancellationToken.None);
         await persistence.SaveStarted.Task;
         Task<ImmutableArray<CachedMessageSnapshot>> delete = cache.BeginDeleteAsync(guildId: 10, [Id], ct: CancellationToken.None);
-        var waiting = !delete.IsCompleted;
+        bool waiting = !delete.IsCompleted;
         persistence.SaveRelease.SetResult();
         await create;
         ImmutableArray<CachedMessageSnapshot> deleted = await delete;
@@ -277,7 +277,7 @@ public sealed class MessageSnapshotCacheTests
             ct: CancellationToken.None
         );
 
-        var waiting = !edit.IsCompleted && !restarted.Ready;
+        bool waiting = !edit.IsCompleted && !restarted.Ready;
         persistence.LoadRelease.SetResult();
         await initialize;
         Optional<MessageEdit> result = await edit;
@@ -305,7 +305,7 @@ public sealed class MessageSnapshotCacheTests
 
         // Act
         await Should.ThrowAsync<InvalidOperationException>(() => restarted.InitializeAsync(botId: 2, [10], ct: CancellationToken.None));
-        var failedReadiness = restarted.Ready;
+        bool failedReadiness = restarted.Ready;
         await Should.ThrowAsync<InvalidOperationException>(() => restarted.ReceiveAsync(Received("not ready"), ct: CancellationToken.None));
         persistence.FailLoad = false;
         await restarted.InitializeAsync(botId: 2, [20], ct: CancellationToken.None);

@@ -30,7 +30,7 @@ public sealed class ActivityScoreTests
             weights[30] = categoryWeight.Value;
 
         // Act
-        var actual = ActivityService.ResolveWeight(weights, channelId: 10, parentId: 20, categoryId: 30);
+        decimal actual = ActivityService.ResolveWeight(weights, channelId: 10, parentId: 20, categoryId: 30);
 
         // Assert
         actual.ShouldBe(expected);
@@ -44,7 +44,7 @@ public sealed class ActivityScoreTests
         weights.Remove(10);
 
         // Act
-        var actual = ActivityService.ResolveWeight(weights, channelId: 10, parentId: 20, categoryId: null);
+        decimal actual = ActivityService.ResolveWeight(weights, channelId: 10, parentId: 20, categoryId: null);
 
         // Assert
         actual.ShouldBe(2m);
@@ -57,7 +57,7 @@ public sealed class ActivityScoreTests
         Dictionary<ulong, decimal> weights = new Dictionary<ulong, decimal>();
 
         // Act
-        var actual = ActivityService.ResolveWeight(weights, channelId: 20, parentId: 20, categoryId: null);
+        decimal actual = ActivityService.ResolveWeight(weights, channelId: 20, parentId: 20, categoryId: null);
 
         // Assert
         actual.ShouldBe(1m);
@@ -71,7 +71,7 @@ public sealed class ActivityScoreTests
     public void Award_RemainingAllowance_PreservesFractionsAndHonoursCap(decimal weight, decimal recent, long cap, decimal expected)
     {
         // Act
-        var actual = ActivityService.Award(weight, recent, cap);
+        decimal actual = ActivityService.Award(weight, recent, cap);
 
         // Assert
         actual.ShouldBe(expected);

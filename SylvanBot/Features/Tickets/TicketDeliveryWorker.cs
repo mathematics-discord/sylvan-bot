@@ -158,7 +158,7 @@ public sealed class TicketDeliveryWorker(
         {
             await using BotDbContext db = await contextFactory.CreateDbContextAsync(token);
 
-            var start = after;
+            long start = after;
 
             var pending =
                 from ticket in db.Tickets.AsNoTracking()
@@ -229,7 +229,7 @@ public sealed class TicketDeliveryWorker(
             if (users.Count == 0)
                 return;
 
-            foreach (var user in users)
+            foreach (ulong user in users)
                 try
                 {
                     await reminders.RemindAsync(user, token);

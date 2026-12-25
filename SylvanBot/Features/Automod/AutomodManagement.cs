@@ -1,12 +1,10 @@
 ﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 using SylvanBot.Application.Features.Automod;
 using SylvanBot.Application.Infrastructure.Data;
 
 namespace SylvanBot.Features.Automod;
-
-using DotNext;
-using Microsoft.EntityFrameworkCore.Storage;
 
 public sealed class AutomodManagement(IDbContextFactory<BotDbContext> contexts, AutomodRuntime runtime, TimeProvider clock)
 {
@@ -14,11 +12,11 @@ public sealed class AutomodManagement(IDbContextFactory<BotDbContext> contexts, 
         ulong guildId,
         string input,
         AutomodAction action,
-        Optional<string> duration,
+        DotNext.Optional<string> duration,
         CancellationToken ct)
     {
         ImmutableArray<AutomodPattern> patterns = AutomodInputParser.Parse(input);
-        Optional<long> seconds = AutomodDuration.ResolveSeconds(action, duration, clock.GetUtcNow());
+        DotNext.Optional<long> seconds = AutomodDuration.ResolveSeconds(action, duration, clock.GetUtcNow());
 
         ImmutableArray<AutomodRule> rules = patterns
             .Select(pattern => new AutomodRule
@@ -37,19 +35,19 @@ public sealed class AutomodManagement(IDbContextFactory<BotDbContext> contexts, 
             await db.SaveChangesAsync(ct);
         }
 
-        var refreshed = await runtime.RefreshAsync(guildId, ct);
+        bool refreshed = await runtime.RefreshAsync(guildId, ct);
 
         return (rules, refreshed);
     }
 
-    public async Task<(Optional<long> ReplacementId, bool RuntimeRefreshed)> EditAsync(
+    public async Task<(DotNext.Optional<long> ReplacementId, bool RuntimeRefreshed)> EditAsync(
         ulong guildId,
         long id,
         AutomodAction action,
-        Optional<string> duration,
+        DotNext.Optional<string> duration,
         CancellationToken ct)
     {
-        Optional<long> seconds = AutomodDuration.ResolveSeconds(action, duration, clock.GetUtcNow());
+        DotNext.Optional<long> seconds = AutomodDuration.ResolveSeconds(action, duration, clock.GetUtcNow());
         AutomodRule replacement;
 
         await using (BotDbContext db = await contexts.CreateDbContextAsync(ct))
@@ -77,8 +75,8 @@ public sealed class AutomodManagement(IDbContextFactory<BotDbContext> contexts, 
             await transaction.CommitAsync(ct);
         }
 
-        var refreshed = await runtime.RefreshAsync(guildId, ct);
-        return (new Optional<long>(replacement.Id), refreshed);
+        bool refreshed = await runtime.RefreshAsync(guildId, ct);
+        return (new DotNext.Optional<long>(replacement.Id), refreshed);
     }
 
     public async Task<(bool Disabled, bool RuntimeRefreshed)> DisableAsync(ulong guildId, long id, CancellationToken ct)
@@ -89,11 +87,11 @@ public sealed class AutomodManagement(IDbContextFactory<BotDbContext> contexts, 
             disabled = await DisableActiveRuleAsync(db, guildId, id, ct);
 
         // A repeated disable can recover a stale runtime configuration.
-        var refreshed = await runtime.RefreshAsync(guildId, ct);
+        bool refreshed = await runtime.RefreshAsync(guildId, ct);
         return (disabled, refreshed);
     }
 
-    public async Task<Optional<AutomodRule>> FindAsync(ulong guildId, long id, CancellationToken ct)
+    public async Task<DotNext.Optional<AutomodRule>> FindAsync(ulong guildId, long id, CancellationToken ct)
     {
         await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
 
@@ -101,7 +99,7 @@ public sealed class AutomodManagement(IDbContextFactory<BotDbContext> contexts, 
             .AsNoTracking()
             .SingleOrDefaultAsync(rule => rule.GuildId == guildId && rule.Id == id, ct);
 
-        return rule is null ? default : new Optional<AutomodRule>(rule);
+        return rule is null ? default : new DotNext.Optional<AutomodRule>(rule);
     }
 
     public async Task<ImmutableArray<AutomodRule>> ListAsync(ulong guildId, CancellationToken ct)
@@ -130,7 +128,7 @@ public sealed class AutomodManagement(IDbContextFactory<BotDbContext> contexts, 
         return actions.ToImmutableArray();
     }
 
-    public async Task<bool> SetEnabledAsync(ulong guildId, Optional<AutomodAction> action, bool enabled, CancellationToken ct)
+    public async Task<bool> SetEnabledAsync(ulong guildId, DotNext.Optional<AutomodAction> action, bool enabled, CancellationToken ct)
     {
         if (action.HasValue && !Enum.IsDefined(action.Value))
             throw new ArgumentOutOfRangeException(nameof(action));
@@ -198,7 +196,7 @@ public sealed class AutomodManagement(IDbContextFactory<BotDbContext> contexts, 
     {
         await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
 
-        var ids = await db.AutomodExemptRoles
+        ulong[] ids = await db.AutomodExemptRoles
             .AsNoTracking()
             .Where(role => role.GuildId == guildId)
             .OrderBy(role => role.RoleId)
@@ -210,7 +208,7 @@ public sealed class AutomodManagement(IDbContextFactory<BotDbContext> contexts, 
 
     private static async Task<bool> DisableActiveRuleAsync(BotDbContext db, ulong guildId, long id, CancellationToken ct)
     {
-        var updated = await db.AutomodRules
+        int updated = await db.AutomodRules
             .Where(rule => rule.GuildId == guildId && rule.Id == id && !rule.Disabled)
             .ExecuteUpdateAsync(update => update.SetProperty(rule => rule.Disabled, valueExpression: true), ct);
 

@@ -6,14 +6,6 @@ public sealed class InteractionDiagnostics(ILogger logger)
     private readonly ILogger _logger = logger.ForContext<DiscordInteractionHandler>();
     private readonly string _serviceInstanceId = Environment.MachineName;
 
-    internal static bool IsCrabInteraction(IDiscordInteraction interaction) => interaction switch
-    {
-        SocketSlashCommand slash => slash.Data.Name is "crab" or "crab2" || GetSlashCommandName(slash) is "mod crab2" or "config crabs2",
-        SocketMessageComponent component => component.Data.CustomId.StartsWith("cr3:", StringComparison.Ordinal),
-        SocketModal modal => modal.Data.CustomId.StartsWith("cr3:", StringComparison.Ordinal),
-        _ => false,
-    };
-
     /// <summary>Identifies command usage while withholding private Navy query targets and opaque component IDs.</summary>
     /// <param name="interaction">Incoming gateway interaction.</param>
     /// <returns>Command identity and permitted target metadata.</returns>
@@ -77,6 +69,14 @@ public sealed class InteractionDiagnostics(ILogger logger)
             context.Channel?.Id,
             interaction.Type == InteractionType.ApplicationCommand ? usage.CommandName : null);
 
+    internal static bool IsCrabInteraction(IDiscordInteraction interaction) => interaction switch
+    {
+        SocketSlashCommand slash => slash.Data.Name is "crab" or "crab2" || GetSlashCommandName(slash) is "mod crab2" or "config crabs2",
+        SocketMessageComponent component => component.Data.CustomId.StartsWith("cr3:", StringComparison.Ordinal),
+        SocketModal modal => modal.Data.CustomId.StartsWith("cr3:", StringComparison.Ordinal),
+        _ => false,
+    };
+
     private static IEnumerable<SocketSlashCommandDataOption> EnumerateSlashOptions(IReadOnlyCollection<SocketSlashCommandDataOption> options)
     {
         foreach (SocketSlashCommandDataOption option in options)
@@ -137,7 +137,7 @@ public sealed class InteractionDiagnostics(ILogger logger)
 
     private static CommandUsageDetails GetSlashUsageDetails(SocketSlashCommand slashCommand)
     {
-        var commandName = GetSlashCommandName(slashCommand);
+        string commandName = GetSlashCommandName(slashCommand);
 
         if (slashCommand.Data.Name is "crab" or "crab2")
             return new CommandUsageDetails(commandName, InvokeeUserId: null, InvokeeUsername: null, InvokeeSource: null);

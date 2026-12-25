@@ -34,7 +34,7 @@ public sealed partial class CrabGame
     {
         Dictionary<ulong, RefreshScope> changes = [];
 
-        foreach (var guildId in _dirty.Keys)
+        foreach (ulong guildId in _dirty.Keys)
             if (_dirty.TryRemove(guildId, out RefreshScope scope))
                 changes.Add(guildId, scope);
 
@@ -67,7 +67,7 @@ public sealed partial class CrabGame
                 throw new InvalidOperationException("The crab destination or coverage changed during publication.");
 
             CrabPublication previous = CrabPublication.Read(settings.Publication);
-            var moved = settings.BoardChannelId != observed.BoardChannelId;
+            bool moved = settings.BoardChannelId != observed.BoardChannelId;
 
             CrabPublication next = update switch
             {
@@ -120,7 +120,7 @@ public sealed partial class CrabGame
         if (settings.GazetteRoleId != role || next.Sending.Issue is not { } issue || !previous.FirstPublication(issue, next.Sending.Part))
             throw new InvalidOperationException("Only an unissued Gazette can notify the current role.");
 
-        var pending = await db.GazetteSubscribers
+        bool pending = await db.GazetteSubscribers
             .Where(row => row.GuildId == settings.GuildId && !row.Absent)
             .AnyAsync(row => !row.Subscribed || row.AppliedRoleId != role, ct);
 
@@ -144,6 +144,7 @@ public sealed partial class CrabGame
         if (next.Current != previous.Current)
         {
             CrabPublication completed = previous.FinishIssue(observed.BoardChannelId!.Value);
+
             if (!string.Equals(completed.Write(), next.Write(), StringComparison.Ordinal))
                 throw new InvalidOperationException("The issue does not match the completed delivery.");
         }

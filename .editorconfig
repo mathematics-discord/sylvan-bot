@@ -1036,8 +1036,9 @@ dotnet_diagnostic.ide0008.severity = error
 
 roslynator_use_var = never
 dotnet_diagnostic.rcs1264.severity = error
-roslynator_object_creation_type_style = explicit
-dotnet_diagnostic.rcs1250.severity = error
+
+# RCS1250 also rejects collection expressions such as []. Rider enforces explicit constructors below.
+dotnet_diagnostic.rcs1250.severity = none
 
 resharper_csharp_for_built_in_types = use_explicit_type
 resharper_csharp_for_simple_types = use_explicit_type

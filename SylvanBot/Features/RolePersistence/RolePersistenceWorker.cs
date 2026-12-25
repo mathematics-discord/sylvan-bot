@@ -92,7 +92,7 @@ public sealed class RolePersistenceWorker(DiscordSocketClient client, IDbContext
             .Where(x => x.GuildId == guildId && x.UserId == userId)
             .ToListAsync(ct);
 
-        var configured = await db.PersistentRoles
+        ulong[] configured = await db.PersistentRoles
             .Where(x => x.GuildId == guildId)
             .Select(x => x.RoleId)
             .ToArrayAsync(ct);
@@ -122,7 +122,7 @@ public sealed class RolePersistenceWorker(DiscordSocketClient client, IDbContext
 
             db.PendingRoles.RemoveRange(pending.Where(x => !selected.Contains(x.RoleId)));
 
-            foreach (var id in selected.Except(pending.Select(x => x.RoleId)))
+            foreach (ulong id in selected.Except(pending.Select(x => x.RoleId)))
                 db.PendingRoles.Add(new PendingRole { GuildId = guildId, UserId = userId, RoleId = id });
 
             await db.SaveChangesAsync(ct);
@@ -136,7 +136,7 @@ public sealed class RolePersistenceWorker(DiscordSocketClient client, IDbContext
         if (member is null)
             return;
 
-        var sources = await db.RoleColourOptions
+        ulong[] sources = await db.RoleColourOptions
             .Where(x => x.GuildId == guildId)
             .Select(x => x.SourceRoleId)
             .ToArrayAsync(ct);

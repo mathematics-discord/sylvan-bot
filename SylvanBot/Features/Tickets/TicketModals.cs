@@ -8,9 +8,9 @@ internal static class TicketModals
     internal static Task OpenAsync(TicketEditors editors, IInteractionContext context, Ticket ticket, bool review = false)
     {
         IDiscordInteraction interaction = context.Interaction;
-        var suffix = $"{ticket.GuildId}:{interaction.Id}:{ticket.Number}:{ticket.Version}";
-        var title = $"Edit Ticket #{ticket.Number}";
-        var dm = context.Guild is null;
+        string suffix = $"{ticket.GuildId}:{interaction.Id}:{ticket.Number}:{ticket.Version}";
+        string title = $"Edit Ticket #{ticket.Number}";
+        bool dm = context.Guild is null;
 
         return editors.OpenAsync(ticket.GuildId, ticket.Number, context.User.Id, interaction.Id, Show);
 
@@ -24,7 +24,7 @@ internal static class TicketModals
                         new TicketEditModal { Title = title, Comment = ticket.Comment, Hidden = ticket.Hidden });
                 case TicketAction.Note or TicketAction.Kick:
                 {
-                    var prefix = dm ? "ticket-dm-kick-save" : "ticket-kick-edit";
+                    string prefix = dm ? "ticket-dm-kick-save" : "ticket-kick-edit";
 
                     return interaction.RespondWithModalAsync(
                         $"{prefix}:{suffix}",
@@ -32,7 +32,7 @@ internal static class TicketModals
                 }
                 default:
                 {
-                    var action = dm ? "ticket-dm-save" : review ? "ticket-review-edit" : "ticket-moderation-edit";
+                    string action = dm ? "ticket-dm-save" : review ? "ticket-review-edit" : "ticket-moderation-edit";
 
                     return interaction.RespondWithModalAsync(
                         $"{action}:{suffix}",

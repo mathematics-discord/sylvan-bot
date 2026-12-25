@@ -43,7 +43,7 @@ public sealed class TicketDmModule(
             session,
             async () =>
             {
-                var ownerId = Context.User.Id;
+                ulong ownerId = Context.User.Id;
 
                 if (Context.Interaction is not IModalInteraction interaction
                     || interaction.Message?.Author.Id != Context.Client.CurrentUser.Id)
@@ -65,7 +65,7 @@ public sealed class TicketDmModule(
 
                 timing.Next("save");
 
-                (Ticket ticket, var result) = await coordinator.EditAsync(actor, number, version, modal.ReadDetails(), cancellationToken);
+                (Ticket ticket, string result) = await coordinator.EditAsync(actor, number, version, modal.ReadDetails(), cancellationToken);
 
                 timing.Next("response");
 

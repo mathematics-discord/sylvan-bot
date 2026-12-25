@@ -4,13 +4,11 @@ using SylvanBot.Application.Features.Logging;
 
 namespace SylvanBot.Features.Logging;
 
-using DotNext;
-
 public static class MemberLogFormatter
 {
     public static string Format(MemberLogEntry entry)
     {
-        var label = entry.Event switch
+        string label = entry.Event switch
         {
             MemberLogEvent.Join => "Member Join",
             MemberLogEvent.Leave => "Member Leave",
@@ -20,7 +18,7 @@ public static class MemberLogFormatter
             _ => throw new ArgumentOutOfRangeException(nameof(entry)),
         };
 
-        var header = string.Create(
+        string header = string.Create(
             CultureInfo.InvariantCulture,
             $"**{label}** [{entry.OccurredAtUtc.UtcDateTime:yyyyMMdd'T'HH:mm:ss}] - <@{entry.UserId}> (`{entry.UserId}`, {Code(entry.Username)})");
 
@@ -29,18 +27,18 @@ public static class MemberLogFormatter
             : $"{header}: {FormatName(entry.PreviousName)} \u2192 {FormatName(entry.Name)}";
     }
 
-    private static string FormatName(Optional<string> name) =>
+    private static string FormatName(DotNext.Optional<string> name) =>
         !name.HasValue ? "unavailable" : name.Value.Length == 0 ? "unset" : Code(name.Value);
 
     private static string Code(string value)
     {
         StringBuilder result = new StringBuilder("`");
 
-        foreach (var character in value)
+        foreach (char character in value)
         {
             UnicodeCategory category = char.GetUnicodeCategory(character);
 
-            var unsafeCharacter = char.IsControl(character)
+            bool unsafeCharacter = char.IsControl(character)
                 || character == '`'
                 || category is UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator or UnicodeCategory.Format;
 

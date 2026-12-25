@@ -51,10 +51,10 @@ public sealed class SylvanMailForum(DiscordSocketClient client, SylvanMailClient
                 .Select(tag => new ForumTagBuilder(tag.Name, tag.Id, tag.IsModerated, tag.Emoji))
                 .ToList();
 
-            var changed = false;
-            var complete = true;
+            bool changed = false;
+            bool complete = true;
 
-            foreach ((SylvanMailStatus status, var emoji) in StatusTags)
+            foreach ((SylvanMailStatus status, string emoji) in StatusTags)
             {
                 ForumTagBuilder? tag = tags.Find(item => string.Equals(item.Name, status.ToString(), Ordinal));
 
@@ -181,7 +181,7 @@ public sealed class SylvanMailForum(DiscordSocketClient client, SylvanMailClient
 
         mail.RequireMainReady();
 
-        var (ping, mentions) = StaffMention(post.GuildId, roleId);
+        (string ping, AllowedMentions mentions) = StaffMention(post.GuildId, roleId);
         Embed starter = embed.Build();
         ct.ThrowIfCancellationRequested();
 
@@ -211,7 +211,7 @@ public sealed class SylvanMailForum(DiscordSocketClient client, SylvanMailClient
             IMessageChannel thread = client.GetChannel(threadId) as SocketThreadChannel
                 ?? await MessageChannelAsync(client, threadId, timeout.Token);
 
-            var (ping, mentions) = StaffMention(settings.GuildId, settings.RoleId);
+            (string ping, AllowedMentions mentions) = StaffMention(settings.GuildId, settings.RoleId);
             await thread.SendMessageAsync(ping, options: Options(timeout.Token), allowedMentions: mentions);
         }
         catch (Exception error)
@@ -222,7 +222,7 @@ public sealed class SylvanMailForum(DiscordSocketClient client, SylvanMailClient
 
     public async Task<PostUpdateOutcome> SyncPostAsync(SylvanMailConversation conversation, bool close, bool refresh, CancellationToken ct)
     {
-        var threadId = conversation.ThreadId.GetValueOrDefault();
+        ulong threadId = conversation.ThreadId.GetValueOrDefault();
         DotNext.Optional<DateTimeOffset> deadline = conversation.ClosesAt.ToOptional();
 
         try
@@ -249,7 +249,7 @@ public sealed class SylvanMailForum(DiscordSocketClient client, SylvanMailClient
                     },
                     Options(ct));
 
-            var statusApplied = await ApplyStatusAsync(thread, conversation.Status.GetValueOrDefault(), close, ct);
+            bool statusApplied = await ApplyStatusAsync(thread, conversation.Status.GetValueOrDefault(), close, ct);
 
             PostUpdateOutcome outcome = statusApplied
                 ? new Updated { Deadline = deadline }
@@ -303,7 +303,7 @@ public sealed class SylvanMailForum(DiscordSocketClient client, SylvanMailClient
                 .Select(item => item.Id)
                 .ToHashSet();
 
-            var tags = thread.AppliedTags
+            ulong[] tags = thread.AppliedTags
                 .Where(id => !statusIds.Contains(id))
                 .Append(tag.Id)
                 .ToArray();
@@ -336,7 +336,7 @@ public sealed class SylvanMailForum(DiscordSocketClient client, SylvanMailClient
         IEnumerable<IThreadChannel> ownPosts = posts
             .Where(post => post.OwnerId == mail.MainId);
 
-        var caseReference = $"Case #{number}";
+        string caseReference = $"Case #{number}";
 
         foreach (IThreadChannel post in ownPosts)
         {
@@ -346,10 +346,10 @@ public sealed class SylvanMailForum(DiscordSocketClient client, SylvanMailClient
             if (starter?.Author.Id != mail.MainId)
                 continue;
 
-            var matchesEmbed = starter.Embeds
+            bool matchesEmbed = starter.Embeds
                 .Any(embed => string.Equals(embed.Title, caseReference, Ordinal));
 
-            var matches = matchesEmbed || starter.Content.EndsWith($"\n{caseReference}", Ordinal);
+            bool matches = matchesEmbed || starter.Content.EndsWith($"\n{caseReference}", Ordinal);
 
             if (matches)
                 return post.Id;

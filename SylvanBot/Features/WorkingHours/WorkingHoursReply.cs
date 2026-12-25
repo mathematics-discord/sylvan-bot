@@ -4,21 +4,21 @@ internal static class WorkingHoursReply
 {
     public static async Task SendAsync(IDiscordInteraction interaction, string message)
     {
-        var first = true;
+        bool first = true;
 
         while (message.Length > 0)
         {
-            var length = Math.Min(message.Length, val2: 2000);
+            int length = Math.Min(message.Length, val2: 2000);
 
             if (length < message.Length)
             {
-                var boundary = message.LastIndexOf(value: '\n', length - 1, length);
+                int boundary = message.LastIndexOf(value: '\n', length - 1, length);
 
                 if (boundary > 0)
                     length = boundary;
             }
 
-            var content = message[..length];
+            string content = message[..length];
 
             if (first)
             {

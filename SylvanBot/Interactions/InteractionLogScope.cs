@@ -33,7 +33,7 @@ public sealed class InteractionLogScope : IDisposable
 
     public void Dispose()
     {
-        for (var i = _properties.Count - 1; i >= 0; i--)
+        for (int i = _properties.Count - 1; i >= 0; i--)
             _properties[i].Dispose();
     }
 }

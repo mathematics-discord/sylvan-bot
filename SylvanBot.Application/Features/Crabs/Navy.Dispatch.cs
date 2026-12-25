@@ -30,9 +30,9 @@ public sealed partial class Navy
             return cooldown;
 
         ValidateNumber(serviceNumbers.Length);
-        var seen = new bool[Size];
+        bool[] seen = new bool[Size];
 
-        foreach (var number in serviceNumbers)
+        foreach (int number in serviceNumbers)
         {
             ValidateNumber(number);
 
@@ -49,19 +49,19 @@ public sealed partial class Navy
             return Sail(call, serviceNumbers, this, CancellationToken.None);
 
         RankedCrab inspected = ByServiceNumber(serviceNumbers[0]);
-        var offer = Available(inspected.Crab, call.NowUtc) && CanName(call.SummonerId);
+        bool offer = Available(inspected.Crab, call.NowUtc) && CanName(call.SummonerId);
         return Inspect(call, inspected, offer);
     }
 
     internal NavyResult DrawEligibleCrew(NavyCall call, Func<double> nextDouble, Func<int, int> next, CancellationToken ct)
     {
-        var count = DrawCount(nextDouble);
+        int count = DrawCount(nextDouble);
 
         if (count == 1)
             return InspectNext(call, next);
 
         Navy dispatch = Mobilise(count, next);
-        var pool = (int[])dispatch._serviceNumbers.Clone();
+        int[] pool = (int[])dispatch._serviceNumbers.Clone();
 
         if (count < dispatch.Strength)
             Shuffle(pool, count, next);
@@ -71,11 +71,11 @@ public sealed partial class Navy
 
     private static int DrawCount(Func<double> nextDouble)
     {
-        var count = 1;
+        int count = 1;
 
         while (count < Size)
         {
-            var draw = nextDouble();
+            double draw = nextDouble();
 
             if (draw is not (>= 0 and < 1))
                 throw new ArgumentOutOfRangeException(nameof(nextDouble));
@@ -105,7 +105,7 @@ public sealed partial class Navy
     {
         RankedCrab[] crew = new RankedCrab[numbers.Length];
 
-        for (var i = 0; i < numbers.Length; i++)
+        for (int i = 0; i < numbers.Length; i++)
             crew[i] = ByServiceNumber(numbers[i]);
 
         DateTimeOffset now = call.NowUtc.ToUniversalTime();
@@ -154,7 +154,7 @@ public sealed partial class Navy
             };
         }
 
-        var index = commander.Crab.ServiceNumber - 1;
+        int index = commander.Crab.ServiceNumber - 1;
         Crab leader = officers[index];
         leader = leader with { Commands = checked(leader.Commands + 1) };
         officers[index] = commander.Position == 1 ? RecordGrandCommand(leader, formation) : leader;
@@ -170,17 +170,17 @@ public sealed partial class Navy
             honours.Add(new Honour.Succession(AtPosition(1), ByServiceNumber(credited.Incumbent), now));
 
         // Loss of incumbent precedence can promote an absentee. Visit the whole new list in seniority order.
-        for (var position = 1; position <= Strength; position++)
+        for (int position = 1; position <= Strength; position++)
         {
-            var index = credited._serviceNumbers[position - 1] - 1;
+            int index = credited._serviceNumbers[position - 1] - 1;
             Crab original = _personnel[index];
             Crab final = credited._personnel[index];
-            var grade = _ranks.ForPosition(position).Grade;
+            int grade = _ranks.ForPosition(position).Grade;
 
             if (grade > original.CareerHigh)
                 credited._personnel[index] = final with { CareerHigh = grade };
 
-            var namedPromotion = position > 1 && original.Name.HasValue && grade > _ranks.ForPosition(_positions[index]).Grade;
+            bool namedPromotion = position > 1 && original.Name.HasValue && grade > _ranks.ForPosition(_positions[index]).Grade;
 
             if (!namedPromotion)
                 continue;

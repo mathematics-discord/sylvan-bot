@@ -58,7 +58,7 @@ public sealed partial class CrabRecords
         CrabTenure open = await db.CrabTenures
             .SingleAsync(term => term.GuildId == guildId && term.EndedAtUtc == null, ct);
 
-        var predecessor = await db.CrabTenures
+        int? predecessor = await db.CrabTenures
             .Where(term => term.GuildId == guildId && term.Sequence == open.Sequence - 1)
             .Select(term => (int?)term.Holder)
             .SingleOrDefaultAsync(ct);
@@ -76,16 +76,18 @@ public sealed partial class CrabRecords
 
         ServiceTime time = await TimeInOfficeAsync(db, guildId, open.Holder, clock.GetUtcNow(), longest: true, ct);
 
-        var watches = await db.CrabSettings
+        string? watches = await db.CrabSettings
             .Where(settings => settings.GuildId == guildId)
             .Select(settings => settings.Watches)
             .SingleAsync(ct);
 
         Optional<CrabBoards.Watch> watch = default;
+
         if (CrabWatch.Current(watches).TryGet(out CrabWatch? appointment))
             watch = new CrabBoards.Watch(navy.ByServiceNumber(appointment.Officer.Number), appointment.AppointedAtUtc);
 
         Optional<Crab> previous = default;
+
         if (predecessor is { } number && navy.Find(number).NameRevision == open.OutgoingRevision)
             previous = navy.Find(number);
 
@@ -110,7 +112,7 @@ public sealed partial class CrabRecords
     {
         await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
 
-        var days = await db.CrabEditions
+        string[] days = await db.CrabEditions
             .Where(row => row.GuildId == guildId && row.Day >= issue.From && row.Day <= issue.Through)
             .OrderBy(row => row.Day)
             .Select(row => row.Proceedings)

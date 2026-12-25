@@ -23,7 +23,7 @@ public sealed class TicketModerator
 
     public void ClearDelivery()
     {
-        var hasDelivery = ActiveTicketId is not null
+        bool hasDelivery = ActiveTicketId is not null
             || PromptMessageId is not null
             || NextDeliveryUtc is not null
             || PromptRevision is not null;

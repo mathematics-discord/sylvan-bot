@@ -32,7 +32,7 @@ public sealed class AstreaModule(IServiceProvider services) : SlashCommandBase
         RedisKey pending = $"astrea:pending:{interaction.Id}";
         RedisKey response = $"astrea:response:{interaction.Id}";
 
-        var metadata = JsonSerializer.Serialize(
+        string metadata = JsonSerializer.Serialize(
             new
             {
                 interactionId = interaction.Id.ToString(CultureInfo.InvariantCulture),
@@ -47,13 +47,13 @@ public sealed class AstreaModule(IServiceProvider services) : SlashCommandBase
         do
         {
             await Task.Delay(TimeSpan.FromSeconds(1));
-            var reply = (string?)await database.StringGetDeleteAsync(response);
+            string? reply = (string?)await database.StringGetDeleteAsync(response);
 
             if (string.IsNullOrWhiteSpace(reply))
                 continue;
 
             await database.KeyDeleteAsync(pending);
-            var chunks = MessageChunker.SplitMessageIntoChunks(reply);
+            string[] chunks = MessageChunker.SplitMessageIntoChunks(reply);
 
             await interaction.ModifyOriginalResponseAsync(properties =>
             {
@@ -61,7 +61,7 @@ public sealed class AstreaModule(IServiceProvider services) : SlashCommandBase
                 properties.AllowedMentions = AllowedMentions.None;
             });
 
-            for (var i = 1; i < chunks.Length; i++)
+            for (int i = 1; i < chunks.Length; i++)
                 await FollowupAsync(chunks[i], ephemeral: false, allowedMentions: AllowedMentions.None);
 
             return;

@@ -14,12 +14,12 @@ public union TicketReference(long, TicketMessage)
 
     public static ulong ParseUser(string value)
     {
-        var digits = value.Trim();
+        string digits = value.Trim();
 
         if (digits.StartsWith("<@", StringComparison.Ordinal) && digits.EndsWith('>'))
             digits = digits[2..^1].TrimStart('!');
 
-        if (ulong.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && id != 0)
+        if (ulong.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out ulong id) && id != 0)
             return id;
 
         throw new BotCommandException("Provide a user mention or a nonzero Discord user ID.");
@@ -28,30 +28,30 @@ public union TicketReference(long, TicketMessage)
     internal static bool TryParseMessageLink(string value, ulong guildId, [NotNullWhen(true)] out TicketMessage? message)
     {
         message = null;
-        var normalized = value.Trim();
+        string normalized = value.Trim();
 
         if (Uri.TryCreate(normalized, UriKind.Absolute, out Uri? uri))
         {
-            var validHost = uri.Host is "discord.com"
+            bool validHost = uri.Host is "discord.com"
                 or "discordapp.com"
                 or "www.discord.com"
                 or "ptb.discord.com"
                 or "canary.discord.com";
 
-            var parts = uri.AbsolutePath.Split(separator: '/', StringSplitOptions.RemoveEmptyEntries);
+            string[] parts = uri.AbsolutePath.Split(separator: '/', StringSplitOptions.RemoveEmptyEntries);
 
-            var validLink = validHost
+            bool validLink = validHost
                 && string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.Ordinal)
                 && parts.Length == 4
                 && string.Equals(parts[0], "channels", StringComparison.Ordinal)
-                && ulong.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var linkGuild)
+                && ulong.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out ulong linkGuild)
                 && linkGuild == guildId;
 
             if (validLink)
             {
-                var channelValid = ulong.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out var channelId);
-                var messageValid = ulong.TryParse(parts[3], NumberStyles.None, CultureInfo.InvariantCulture, out var msgId);
-                var validMessage = channelValid && messageValid && channelId != 0 && msgId != 0;
+                bool channelValid = ulong.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out ulong channelId);
+                bool messageValid = ulong.TryParse(parts[3], NumberStyles.None, CultureInfo.InvariantCulture, out ulong msgId);
+                bool validMessage = channelValid && messageValid && channelId != 0 && msgId != 0;
 
                 if (validMessage)
                 {

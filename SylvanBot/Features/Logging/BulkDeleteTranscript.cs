@@ -11,18 +11,18 @@ internal static class BulkDeleteTranscript
 
         foreach ((DateTimeOffset Timestamp, string Channel, string Username, string Content) message in messages)
         {
-            var timestamp = message.Timestamp.UtcDateTime.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
-            var channel = string.Join(" ", message.Channel.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-            var username = string.Join(" ", message.Username.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+            string timestamp = message.Timestamp.UtcDateTime.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
+            string channel = string.Join(" ", message.Channel.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+            string username = string.Join(" ", message.Username.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
-            var lines = message.Content
+            string[] lines = message.Content
                 .Replace("\r\n", "\n", StringComparison.Ordinal)
                 .Replace(oldChar: '\r', newChar: '\n')
                 .Replace(oldChar: '\u2028', newChar: '\n')
                 .Replace(oldChar: '\u2029', newChar: '\n')
                 .Split('\n');
 
-            foreach (var line in lines)
+            foreach (string line in lines)
                 transcript.Append(CultureInfo.InvariantCulture, $"[{timestamp}] #{channel} {username}: {line}\n");
         }
 

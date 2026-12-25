@@ -37,7 +37,7 @@ public sealed class SealHuntModule(SealHuntWorker hunts, IHostApplicationLifetim
             throw new BotCommandException("Use a button on the seal post.");
 
         await click.DeferLoadingAsync(ephemeral: true);
-        var confirmation = await hunts.ChooseAsync(click, member, key, claim, lifetime.ApplicationStopping);
+        string confirmation = await hunts.ChooseAsync(click, member, key, claim, lifetime.ApplicationStopping);
 
         await ModifyOriginalResponseAsync(message =>
         {

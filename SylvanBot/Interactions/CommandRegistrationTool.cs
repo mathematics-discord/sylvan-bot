@@ -27,9 +27,9 @@ internal static class CommandRegistrationTool
 
         List<ulong> ids = [];
 
-        foreach (var argument in args[2..])
+        foreach (string argument in args[2..])
         {
-            if (!ulong.TryParse(argument, out var id) || id == 0 || ids.Contains(id))
+            if (!ulong.TryParse(argument, out ulong id) || id == 0 || ids.Contains(id))
                 return false;
 
             ids.Add(id);
@@ -42,14 +42,14 @@ internal static class CommandRegistrationTool
 
     internal static async Task<int> RunAsync(string[] args)
     {
-        if (!TryParse(args, out var action, out var global, out var guildIds))
+        if (!TryParse(args, out string action, out bool global, out ulong[] guildIds))
         {
             await Console.Error.WriteLineAsync("Usage: commands <inspect|clear> global | commands <inspect|clear> guild <guild-id> [guild-id ...]");
 
             return 2;
         }
 
-        var token = Environment.GetEnvironmentVariable("DISCORD__TOKEN");
+        string? token = Environment.GetEnvironmentVariable("DISCORD__TOKEN");
 
         if (string.IsNullOrWhiteSpace(token))
         {
@@ -94,9 +94,9 @@ internal static class CommandRegistrationTool
                 }
 
 
-            var failed = false;
+            bool failed = false;
 
-            foreach (var guildId in guildIds)
+            foreach (ulong guildId in guildIds)
 
                 try
                 {

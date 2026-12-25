@@ -8,8 +8,6 @@ using static SylvanBot.Features.RoleReactions.RoleReactionPolicy;
 
 namespace SylvanBot.Features.RoleReactions;
 
-using DotNext;
-
 public sealed class RoleReactionConfiguration(
     DiscordSocketClient client,
     IDbContextFactory<BotDbContext> contextFactory,
@@ -25,12 +23,12 @@ public sealed class RoleReactionConfiguration(
         string emoji,
         CancellationToken ct)
     {
-        Optional<MessageLink> parsedLink = ParseMessageLink(messageLink, guild.Id);
+        DotNext.Optional<MessageLink> parsedLink = ParseMessageLink(messageLink, guild.Id);
 
         if (parsedLink is not { HasValue: true, Value: var link })
             return "Provide a Discord message link from this server, not a message ID.";
 
-        Optional<IEmote> parsedEmoji = ParseEmoji(emoji);
+        DotNext.Optional<IEmote> parsedEmoji = ParseEmoji(emoji);
 
         if (parsedEmoji is not { HasValue: true, Value: var emote })
             return "Provide one Unicode emoji or a custom emoji mention.";
@@ -45,7 +43,7 @@ public sealed class RoleReactionConfiguration(
             if (role is null)
                 return "The target must be an existing, ordinary role other than @everyone.";
 
-            Optional<string> roleError = ValidateRole(guild, role);
+            DotNext.Optional<string> roleError = ValidateRole(guild, role);
 
             if (roleError is { HasValue: true, Value: var reason })
                 return reason;
@@ -59,7 +57,7 @@ public sealed class RoleReactionConfiguration(
             if (channel is not IGuildChannel guildChannel)
                 return "The linked channel is unavailable or does not belong to this server.";
 
-            Optional<string> channelError = ValidateChannelAccess(guild, moderator, guildChannel);
+            DotNext.Optional<string> channelError = ValidateChannelAccess(guild, moderator, guildChannel);
 
             if (channelError is { HasValue: true, Value: var channelReason })
                 return channelReason;
@@ -89,12 +87,12 @@ public sealed class RoleReactionConfiguration(
 
     public async Task<string> RemoveAsync(SocketGuild guild, string messageLink, string emoji, CancellationToken ct)
     {
-        Optional<MessageLink> parsedLink = ParseMessageLink(messageLink, guild.Id);
+        DotNext.Optional<MessageLink> parsedLink = ParseMessageLink(messageLink, guild.Id);
 
         if (parsedLink is not { HasValue: true, Value: var link })
             return "Provide a Discord message link from this server, not a message ID.";
 
-        Optional<IEmote> parsedEmoji = ParseEmoji(emoji);
+        DotNext.Optional<IEmote> parsedEmoji = ParseEmoji(emoji);
 
         if (parsedEmoji is not { HasValue: true, Value: var emote })
             return "Provide one Unicode emoji or a custom emoji mention.";
@@ -104,7 +102,7 @@ public sealed class RoleReactionConfiguration(
 
         try
         {
-            var emojiKey = GetEmojiKey(emote);
+            string emojiKey = GetEmojiKey(emote);
             await using BotDbContext db = await contextFactory.CreateDbContextAsync(ct);
 
             RoleReaction? mapping = await db.RoleReactions
@@ -177,7 +175,7 @@ public sealed class RoleReactionConfiguration(
         RequestOptions request,
         CancellationToken ct)
     {
-        var emojiKey = GetEmojiKey(emote);
+        string emojiKey = GetEmojiKey(emote);
         await using BotDbContext db = await contextFactory.CreateDbContextAsync(ct);
 
         RoleReaction? mapping = await db.RoleReactions
@@ -185,7 +183,7 @@ public sealed class RoleReactionConfiguration(
                 mapping => mapping.GuildId == guildId && mapping.MessageId == message.Id && mapping.EmojiKey == emojiKey,
                 ct);
 
-        var conflicts = mapping is not null && (mapping.RoleId != roleId || mapping.ChannelId != message.Channel.Id);
+        bool conflicts = mapping is not null && (mapping.RoleId != roleId || mapping.ChannelId != message.Channel.Id);
 
         if (conflicts)
             return "That message and emoji already grant a different role. Remove the mapping first.";

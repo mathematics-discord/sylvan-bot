@@ -80,7 +80,7 @@ public sealed class TicketModule(
         string? comment = null) => ExecuteAsync(
         async (actor, token) =>
         {
-            var subject = TicketReference.ParseUser(user);
+            ulong subject = TicketReference.ParseUser(user);
 
             if (comment is null)
             {
@@ -163,7 +163,7 @@ public sealed class TicketModule(
     public Task TopAsync() => ExecuteAsync(async (actor, token) =>
     {
         TicketCoordinator.RequireStaff(actor, hidden: false);
-        var sent = await reminders.RemindAsync(actor.UserId, token, (IGuildUser)Context.User);
+        bool sent = await reminders.RemindAsync(actor.UserId, token, (IGuildUser)Context.User);
         await ReplyAsync(sent ? "Sent your ticket by DM." : "Your ticket queue is empty. No DM was sent.");
     });
 
@@ -312,7 +312,7 @@ public sealed class TicketModule(
     {
         (Ticket? Ticket, int Ready, int Waiting) queue = await coordinator.ReviewQueueAsync(actor, after, token);
         ComponentBuilder buttons = new ComponentBuilder();
-        var content = $"Ready for review: {queue.Ready} · Awaiting details or pending changes: {queue.Waiting}\n{outcome}";
+        string content = $"Ready for review: {queue.Ready} · Awaiting details or pending changes: {queue.Waiting}\n{outcome}";
 
         if (queue.Ticket is { } ticket)
         {
@@ -355,7 +355,7 @@ public sealed class TicketModule(
             return;
         }
 
-        var subject = TicketReference.ParseUser(user);
+        ulong subject = TicketReference.ParseUser(user);
         (List<Ticket> Items, bool HasMore) result = await coordinator.ListAsync(actor, subject, page, hidden, token);
         StringBuilder text = new StringBuilder();
 

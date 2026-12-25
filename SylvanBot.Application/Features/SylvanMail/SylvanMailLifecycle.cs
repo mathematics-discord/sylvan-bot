@@ -103,8 +103,8 @@ public sealed class SylvanMailLifecycle(
     internal async Task<PostUpdateOutcome> SyncAsync(BotDbContext db, SylvanMailConversation post, CancellationToken ct)
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
-        var close = post.ClosesAt <= now;
-        var refresh = !close && (post.NextRefreshAt is null || post.NextRefreshAt <= now);
+        bool close = post.ClosesAt <= now;
+        bool refresh = !close && (post.NextRefreshAt is null || post.NextRefreshAt <= now);
         PostUpdateOutcome outcome = await forum.SyncPostAsync(post, close, refresh, ct);
 
         if (outcome is PostUpdateOutcome.Missing)

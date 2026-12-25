@@ -18,7 +18,7 @@ internal static class WorkingHoursPresentation
         if (add && !eligible)
             return (false, $"You need Timeout Members to receive {role}.");
 
-        var message = add ? $"{role} added." : $"{role} removed.";
+        string message = add ? $"{role} added." : $"{role} removed.";
 
         if (window is null)
             return (true, message);
@@ -26,7 +26,7 @@ internal static class WorkingHoursPresentation
         if (window.IsActive(now) != add)
             return (false, $"Disable Working Hours with `/working-hours enable:False` before using `/mod {(add ? "on" : "off")}`.");
 
-        var timestamp = window.NextChange(now).ToUnixTimeSeconds();
+        long timestamp = window.NextChange(now).ToUnixTimeSeconds();
 
         message += add
             ? $" The role will be removed at the end of your current working-hours interval <t:{timestamp}:R>."

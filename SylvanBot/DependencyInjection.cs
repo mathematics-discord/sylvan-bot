@@ -52,8 +52,8 @@ public static class DependencyInjection
             services.AddSingleton<IConnectionMultiplexer>(_ =>
             {
                 IConfigurationSection valkey = configuration.GetSection("Valkey");
-                var host = valkey["Host"] ?? "127.0.0.1";
-                var port = valkey.GetValue("Port", defaultValue: 6379);
+                string host = valkey["Host"] ?? "127.0.0.1";
+                int port = valkey.GetValue("Port", defaultValue: 6379);
 
                 if (Uri.CheckHostName(host) == UriHostNameType.Unknown || port is < 1 or > 65535)
                     throw new InvalidOperationException("Invalid Valkey host or port.");
@@ -74,7 +74,7 @@ public static class DependencyInjection
             services.AddDiscord(configuration);
             IConfigurationSection mail = configuration.GetSection(SylvanMailOptions.SectionName);
 
-            var enableMail = !environment.IsStaging()
+            bool enableMail = !environment.IsStaging()
                 || !string.IsNullOrWhiteSpace(mail[nameof(SylvanMailOptions.Token)])
                 || !string.IsNullOrWhiteSpace(mail[nameof(SylvanMailOptions.BotId)]);
 
@@ -229,7 +229,7 @@ public static class DependencyInjection
 
         private void AddPersistence(IConfiguration configuration)
         {
-            var connectionString = PostgresConnectionStringBuilder.Build(configuration);
+            string connectionString = PostgresConnectionStringBuilder.Build(configuration);
 
             services.AddDbContextFactory<BotDbContext>(options =>
                 options.UseNpgsql(

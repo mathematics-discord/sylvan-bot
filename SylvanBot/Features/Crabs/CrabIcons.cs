@@ -36,11 +36,11 @@ public sealed class CrabIcons(DiscordSocketClient client, ILogger logger)
             if (!icons.ContainsKey("crab_seal"))
                 logger.Warning("Crab application emoji {EmojiKey} is missing", "crab_seal");
 
-            for (var grade = 0; grade <= 10; grade++)
+            for (int grade = 0; grade <= 10; grade++)
             {
                 CrabRank rank = CrabRank.ForGrade(grade);
 
-                foreach (var key in new[] { rank.PortraitKey, rank.SleeveKey })
+                foreach (string key in new[] { rank.PortraitKey, rank.SleeveKey })
                     if (!icons.ContainsKey(key))
                         logger.Warning("Crab application emoji {EmojiKey} is missing", key);
             }

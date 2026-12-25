@@ -13,7 +13,7 @@ public sealed class TicketPublicationRoutingTests
         TicketConfiguration configuration = new TicketConfiguration { DestinationChannelId = 20 };
 
         // Act
-        var channel = configuration.PublicationChannel(ticket);
+        ulong channel = configuration.PublicationChannel(ticket);
 
         // Assert
         channel.ShouldBe(10UL);

@@ -17,7 +17,7 @@ public sealed class WorkingHoursGuildRules(DiscordSocketClient client)
         SocketRole? target = guild?.GetRole(targetId);
         SocketGuildUser? bot = guild?.CurrentUser;
 
-        var manageable =
+        bool manageable =
             target is not null
             && target.Id != settings.GuildId
             && !target.IsManaged

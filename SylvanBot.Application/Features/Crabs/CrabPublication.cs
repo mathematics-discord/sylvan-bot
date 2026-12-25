@@ -64,7 +64,10 @@ public sealed partial record CrabPublication(
     /// <param name="part">Zero-based part in the reserved layout.</param>
     /// <returns>True if no previous send of this part could have notified anyone.</returns>
     public bool FirstPublication(GazetteIssue issue, int part = 0) =>
-        Sending is null && Reserved is null && part == FirstUnsent && issue.Number == (Current?.Number ?? 0) + 1
+        Sending is null
+        && Reserved is null
+        && part == FirstUnsent
+        && issue.Number == (Current?.Number ?? 0) + 1
         && (Prepared is null || Prepared.Issue == issue);
 
     /// <summary>Resumes the prepared edition before considering a later deadline.</summary>
@@ -85,20 +88,23 @@ public sealed partial record CrabPublication(
     public bool BoardsInOrder(ulong destination)
     {
         ulong previous = 0;
+
         foreach (Slot slot in DisplayOrder)
         {
             if (slot == Slot.Gazette && Current is null)
                 break;
 
-            var count = slot switch
+            int count = slot switch
             {
                 Slot.Navy => NavyParts,
                 Slot.Gazette => Printed?.Pages.Length ?? 1,
                 _ => 1,
             };
-            for (var part = 0; part < count; part++)
+
+            for (int part = 0; part < count; part++)
             {
                 Post? post = Find(slot, part);
+
                 if (post is null || !post.Follows(destination, previous))
                     return false;
 
@@ -185,15 +191,15 @@ public sealed partial record CrabPublication(
         if (search.Finished)
             return this;
 
-        var oldest = messageIds
+        ulong oldest = messageIds
             .DefaultIfEmpty(0UL)
             .Min();
 
         // Even a short page can stop above the boundary. Continue until a successful empty read or the saved floor.
-        var reachedStart = oldest <= attempt.After;
-        var candidate = search.CandidateId;
+        bool reachedStart = oldest <= attempt.After;
+        ulong? candidate = search.CandidateId;
 
-        foreach (var id in matches)
+        foreach (ulong id in matches)
         {
             if (id == candidate || !Candidate(attempt.Channel, id, attempt.Component))
                 continue;
@@ -217,12 +223,12 @@ public sealed partial record CrabPublication(
     {
         Attempt attempt = MatchReceipt(id);
         Post post = new Post(attempt, id, attachment);
-        var verified = post.IsComplete(destination, complete);
+        bool verified = post.IsComplete(destination, complete);
 
         if (attempt.Issue?.EndUtc is not null && attempt.Issue == Prepared?.Issue)
             return ConfirmPage(post, verified);
 
-        var newIssue = attempt.Issue is not null && attempt.Issue != Current;
+        bool newIssue = attempt.Issue is not null && attempt.Issue != Current;
 
         // A displaced or partial issue still owns its number, but cannot advance coverage.
         if (!verified)
@@ -253,7 +259,10 @@ public sealed partial record CrabPublication(
     /// <returns>Checkpoint with the edited post’s new evidence.</returns>
     public CrabPublication Updated(Post existing, Proof proof, ulong? attachment)
     {
-        Post updated = existing with { Identity = existing.Identity with { Proof = proof, Announce = false, NotifyRole = null }, Attachment = attachment };
+        Post updated = existing with
+        {
+            Identity = existing.Identity with { Proof = proof, Announce = false, NotifyRole = null }, Attachment = attachment
+        };
 
         if (Array.Exists(InPrint, post => post == existing))
             return this with { InPrint = Array.ConvertAll(InPrint, post => post == existing ? updated : post) };
@@ -277,9 +286,6 @@ public sealed partial record CrabPublication(
 
         return attempt;
     }
-
-    /// <summary>A proposed checkpoint or send outcome to reconcile against the latest guild settings.</summary>
-    public union Update(CrabPublication, Receipt, Rejection);
 
     /// <summary>Progress of a bounded search for one positively identified post.</summary>
     /// <param name="Before">Exclusive upper message ID for the next page, zero before searching.</param>
@@ -368,4 +374,7 @@ public sealed partial record CrabPublication(
         internal bool IsComplete(ulong destination, bool complete) =>
             destination == Identity.Channel && complete && Identity.Proof.HasFile == Attachment.HasValue;
     }
+
+    /// <summary>A proposed checkpoint or send outcome to reconcile against the latest guild settings.</summary>
+    public union Update(CrabPublication, Receipt, Rejection);
 }

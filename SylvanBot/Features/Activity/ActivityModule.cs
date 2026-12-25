@@ -21,7 +21,7 @@ public sealed class ActivityModule(ActivityService activity, IHostApplicationLif
     {
         await DeferAsync(ephemeral: true);
         CancellationToken ct = lifetime.ApplicationStopping;
-        var response = optedOut ? "Activity tracking stopped and your progress erased." : "You are participating in activity XP.";
+        string response = optedOut ? "Activity tracking stopped and your progress erased." : "You are participating in activity XP.";
 
         await activity.RunAsync(
             Context.Guild.Id,

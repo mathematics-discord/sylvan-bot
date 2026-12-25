@@ -132,7 +132,7 @@ public sealed class AutomodMatcherTests
     {
         // Arrange
         AutomodMatcher matcher = new AutomodMatcher([new AutomodRule { Id = 1, Pattern = "hello", MatchType = AutomodMatchType.Regex }]);
-        var text = new string('x', position) + "hello" + new string('y', 1000 - position);
+        string text = new string('x', position) + "hello" + new string('y', 1000 - position);
 
         // Act
         AutomodMatchResult result = matcher.Match(text);
@@ -160,7 +160,7 @@ public sealed class AutomodMatcherTests
             },
         ]);
 
-        var text = "mute " + new string('x', 600) + "BAN-1234" + new string('y', 600);
+        string text = "mute " + new string('x', 600) + "BAN-1234" + new string('y', 600);
 
         // Act
         AutomodMatch match = matcher.Match(text).Match.Value;
@@ -169,7 +169,7 @@ public sealed class AutomodMatcherTests
         match.Rule.Id.ShouldBe(9);
         match.Rule.Action.ShouldBe(AutomodAction.Ban);
         match.Rule.DurationSeconds.ShouldBe(60);
-        var excerpt = new string('x', 188) + "BAN-1234" + new string('y', 188);
+        string excerpt = new string('x', 188) + "BAN-1234" + new string('y', 188);
         match.Reason.ShouldBe($"Automatic action: message matches pattern 9\n`...{excerpt}...`");
     }
 
@@ -183,7 +183,7 @@ public sealed class AutomodMatcherTests
         AutomodMatchResult result = matcher.Match("hello " + new string('`', 380));
 
         // Assert
-        var context = result.Match.Value.Reason.Split('\n')[1];
+        string context = result.Match.Value.Reason.Split('\n')[1];
         context.ShouldStartWith("`` ");
         context.ShouldEndWith(" ``");
         context[2..^2].ShouldNotContain("``");
@@ -208,7 +208,7 @@ public sealed class AutomodMatcherTests
             new AutomodRule { Id = 2, Pattern = "a", MatchType = AutomodMatchType.Regex, Action = AutomodAction.Delete },
         ]);
 
-        var text = new string('a', 50000) + "!";
+        string text = new string('a', 50000) + "!";
 
         // Act
         AutomodMatchResult result = matcher.Match(text);

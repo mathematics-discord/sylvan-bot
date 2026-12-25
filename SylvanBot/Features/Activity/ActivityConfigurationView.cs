@@ -18,7 +18,7 @@ internal static class ActivityConfigurationView
 
         foreach (SocketGuildChannel channel in channels.Where(channel => CategoryId(channel) is null))
 
-            if (weights.TryGetValue(channel.Id, out var weight) && weight != 1)
+            if (weights.TryGetValue(channel.Id, out decimal weight) && weight != 1)
                 entries.Add(Format(channel.Id, weight));
 
 
@@ -28,13 +28,15 @@ internal static class ActivityConfigurationView
 
         foreach (SocketCategoryChannel category in categories)
         {
-            var weight = weights.GetValueOrDefault(category.Id, defaultValue: 1m);
+            decimal weight = weights.GetValueOrDefault(category.Id, defaultValue: 1m);
 
             SocketGuildChannel[] children = channels
-                .Where(channel => CategoryId(channel) == category.Id && weights.TryGetValue(channel.Id, out var childWeight) && childWeight != weight)
+                .Where(channel => CategoryId(channel) == category.Id
+                    && weights.TryGetValue(channel.Id, out decimal childWeight)
+                    && childWeight != weight)
                 .ToArray();
 
-            var heading = Format(category.Id, weight);
+            string heading = Format(category.Id, weight);
 
             if (children.Length == 0 && weight != 1)
                 entries.Add(heading);
@@ -81,9 +83,9 @@ internal static class ActivityConfigurationView
     private static MessageComponent BuildPages(SocketGuild guild, ActivitySettings settings, List<string> entries, int requestedPage, ulong ownerId)
     {
         List<string> pages = [];
-        var text = string.Empty;
+        string text = string.Empty;
 
-        foreach (var entry in entries)
+        foreach (string entry in entries)
         {
             if (text.Length + entry.Length > 2800)
             {
@@ -100,15 +102,15 @@ internal static class ActivityConfigurationView
         if (pages.Count == 0)
             pages.Add("All channels and threads use their inherited or default weight of 1.0x.");
 
-        var index = Math.Clamp(requestedPage, min: 0, pages.Count - 1);
+        int index = Math.Clamp(requestedPage, min: 0, pages.Count - 1);
 
-        var roles = settings.Role1Id == 0
+        string roles = settings.Role1Id == 0
             ? "Not configured."
             : string.Create(
                 CultureInfo.InvariantCulture,
                 $"- Role 1 — <@&{settings.Role1Id}> — {settings.Role1Score} XP\n- Role 2 — <@&{settings.Role2Id}> — {settings.Role2Score} XP");
 
-        var cap = settings.MaxDaily == 0 ? "Unlimited" : settings.MaxDaily.ToString(CultureInfo.InvariantCulture) + " XP";
+        string cap = settings.MaxDaily == 0 ? "Unlimited" : settings.MaxDaily.ToString(CultureInfo.InvariantCulture) + " XP";
 
         ActionRowBuilder buttons = new ActionRowBuilder()
             .WithButton("Prev", $"activity-page:{guild.Id}:{ownerId}:{Math.Max(val1: 0, index - 1)}", ButtonStyle.Secondary, disabled: index == 0)

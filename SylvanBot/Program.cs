@@ -34,7 +34,7 @@ public static class Program
 
     public static void ConfigureSerilog(IConfiguration config, LoggerConfiguration loggerConfiguration, string logDirectory = "logs")
     {
-        var serviceInstanceId = Environment.MachineName;
+        string serviceInstanceId = Environment.MachineName;
         JsonFormatter jsonFormatter = new JsonFormatter(renderMessage: true);
 
         loggerConfiguration

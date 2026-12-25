@@ -5,8 +5,6 @@ using SylvanBot.Application.Infrastructure.Data;
 
 namespace SylvanBot.Features.RoleColours;
 
-using DotNext;
-
 // Live Discord roles are the equipped state. Colour writes are serialized per guild.
 public sealed class RoleColourReconciler(IDbContextFactory<BotDbContext> dbContextFactory, ILogger logger, DiscordSocketClient discordClient)
     : IDisposable
@@ -23,14 +21,14 @@ public sealed class RoleColourReconciler(IDbContextFactory<BotDbContext> dbConte
 
     public async Task<ImmutableArray<IRole>> ListEligibleColoursAsync(IGuild guild, ulong userId, CancellationToken ct)
     {
-        Optional<IGuildUser> memberResult = await ReadMemberAsync(guild, userId, new RequestOptions { CancelToken = ct });
+        DotNext.Optional<IGuildUser> memberResult = await ReadMemberAsync(guild, userId, new RequestOptions { CancelToken = ct });
 
         return memberResult is { HasValue: true, Value: var member }
             ? EligibleColours(guild, member.RoleIds, await ReadMappingsAsync(guild.Id, ct))
             : [];
     }
 
-    public async Task<Optional<ulong>> TrySetUserColourAsync(IGuild guild, ulong userId, ulong? colourId, CancellationToken ct)
+    public async Task<DotNext.Optional<ulong>> TrySetUserColourAsync(IGuild guild, ulong userId, ulong? colourId, CancellationToken ct)
     {
         SemaphoreSlim gate = _guildGates.GetOrAdd(guild.Id, _ => new SemaphoreSlim(initialCount: 1, maxCount: 1));
         await gate.WaitAsync(ct);
@@ -62,8 +60,8 @@ public sealed class RoleColourReconciler(IDbContextFactory<BotDbContext> dbConte
     public async Task<bool> ReconcileUserRolesAsync(
         IGuild guild,
         ulong userId,
-        Optional<ImmutableArray<ulong>> previousRoleIds,
-        Optional<ImmutableArray<RoleColourOption>> previousMappings,
+        DotNext.Optional<ImmutableArray<ulong>> previousRoleIds,
+        DotNext.Optional<ImmutableArray<RoleColourOption>> previousMappings,
         CancellationToken ct)
     {
         SemaphoreSlim gate = _guildGates.GetOrAdd(guild.Id, _ => new SemaphoreSlim(initialCount: 1, maxCount: 1));
@@ -101,7 +99,7 @@ public sealed class RoleColourReconciler(IDbContextFactory<BotDbContext> dbConte
     // Old mappings are a temporary snapshot from the admin command, never persisted.
     public async Task<int> ReconcileGuildAsync(
         IGuild guild,
-        Optional<ImmutableArray<RoleColourOption>> previousMappings,
+        DotNext.Optional<ImmutableArray<RoleColourOption>> previousMappings,
         CancellationToken ct)
     {
         try
@@ -122,21 +120,21 @@ public sealed class RoleColourReconciler(IDbContextFactory<BotDbContext> dbConte
                 CacheMode.AllowDownload,
                 new RequestOptions { CancelToken = ct });
 
-            var incomplete = 0;
+            int incomplete = 0;
 
             foreach (IGuildUser member in members)
             {
-                var participates = HeldGrants(guild.Id, member.RoleIds, current).Any();
-                var participated = HeldGrants(guild.Id, member.RoleIds, old).Any();
+                bool participates = HeldGrants(guild.Id, member.RoleIds, current).Any();
+                bool participated = HeldGrants(guild.Id, member.RoleIds, old).Any();
 
                 if (!participates && !participated)
                     continue;
 
-                var complete = await ReconcileUserRolesAsync(
+                bool complete = await ReconcileUserRolesAsync(
                     guild,
                     member.Id,
-                    new Optional<ImmutableArray<ulong>>(member.RoleIds.ToImmutableArray()),
-                    new Optional<ImmutableArray<RoleColourOption>>(old),
+                    new DotNext.Optional<ImmutableArray<ulong>>(member.RoleIds.ToImmutableArray()),
+                    new DotNext.Optional<ImmutableArray<RoleColourOption>>(old),
                     ct);
 
                 if (!complete)
@@ -200,12 +198,12 @@ public sealed class RoleColourReconciler(IDbContextFactory<BotDbContext> dbConte
 
     private static async Task RemoveColoursAsync(IGuildUser member, IEnumerable<ulong> colours, RequestOptions request)
     {
-        foreach (var roleId in colours)
+        foreach (ulong roleId in colours)
             await member.RemoveRoleAsync(roleId, request);
     }
 
-    private static Optional<ulong> SoleColour(HashSet<ulong> colours) => colours.Count == 1
-        ? new Optional<ulong>(colours.Single())
+    private static DotNext.Optional<ulong> SoleColour(HashSet<ulong> colours) => colours.Count == 1
+        ? new DotNext.Optional<ulong>(colours.Single())
         : default;
 
     private static BotCommandException RolesChangedError()
@@ -222,10 +220,10 @@ public sealed class RoleColourReconciler(IDbContextFactory<BotDbContext> dbConte
             .ToHashSet();
     }
 
-    private async Task<Optional<ulong>> SetUserColourAsync(IGuild guild, ulong userId, ulong? colourId, CancellationToken ct)
+    private async Task<DotNext.Optional<ulong>> SetUserColourAsync(IGuild guild, ulong userId, ulong? colourId, CancellationToken ct)
     {
         RequestOptions request = new RequestOptions { CancelToken = ct };
-        Optional<IGuildUser> memberResult = await ReadMemberAsync(guild, userId, request);
+        DotNext.Optional<IGuildUser> memberResult = await ReadMemberAsync(guild, userId, request);
 
         if (memberResult is not { HasValue: true, Value: var member })
             throw new BotCommandException("The member is no longer in this guild.");
@@ -246,7 +244,7 @@ public sealed class RoleColourReconciler(IDbContextFactory<BotDbContext> dbConte
             .Where(id => id != colourId)
             .ToHashSet();
 
-        var addColour = colourId.HasValue && !worn.Contains(colourId.Value);
+        bool addColour = colourId.HasValue && !worn.Contains(colourId.Value);
 
         if (remove.Count == 0 && !addColour)
             return SoleColour(worn);
@@ -256,7 +254,7 @@ public sealed class RoleColourReconciler(IDbContextFactory<BotDbContext> dbConte
         if (addColour)
             await member.AddRoleAsync(colourId!.Value, request);
 
-        Optional<IGuildUser> actualResult = await ReadMemberAsync(guild, userId, request);
+        DotNext.Optional<IGuildUser> actualResult = await ReadMemberAsync(guild, userId, request);
 
         if (actualResult is not { HasValue: true, Value: var actual })
             throw RolesChangedError();
@@ -277,12 +275,12 @@ public sealed class RoleColourReconciler(IDbContextFactory<BotDbContext> dbConte
     private async Task<bool> ProcessRoleColourReconciliation(
         IGuild guild,
         ulong userId,
-        Optional<ImmutableArray<ulong>> previousRoleIds,
-        Optional<ImmutableArray<RoleColourOption>> previousMappings,
+        DotNext.Optional<ImmutableArray<ulong>> previousRoleIds,
+        DotNext.Optional<ImmutableArray<RoleColourOption>> previousMappings,
         CancellationToken ct)
     {
         RequestOptions request = new RequestOptions { CancelToken = ct };
-        Optional<IGuildUser> memberResult = await ReadMemberAsync(guild, userId, request);
+        DotNext.Optional<IGuildUser> memberResult = await ReadMemberAsync(guild, userId, request);
 
         if (memberResult is not { HasValue: true, Value: var member })
             return false;
@@ -295,7 +293,7 @@ public sealed class RoleColourReconciler(IDbContextFactory<BotDbContext> dbConte
             mappings
                 .Concat(old));
 
-        var holdsGrant = HeldGrants(guild.Id, member.RoleIds, mappings)
+        bool holdsGrant = HeldGrants(guild.Id, member.RoleIds, mappings)
             .Any();
 
         HashSet<ulong> eligible = EligibleColours(guild, member.RoleIds, mappings)
@@ -318,7 +316,7 @@ public sealed class RoleColourReconciler(IDbContextFactory<BotDbContext> dbConte
             return true;
 
         await RemoveColoursAsync(member, remove, request);
-        Optional<IGuildUser> actualResult = await ReadMemberAsync(guild, userId, request);
+        DotNext.Optional<IGuildUser> actualResult = await ReadMemberAsync(guild, userId, request);
 
         if (actualResult is not { HasValue: true, Value: var actual })
             return false;
@@ -344,13 +342,13 @@ public sealed class RoleColourReconciler(IDbContextFactory<BotDbContext> dbConte
             .ToImmutableArray();
     }
 
-    private async Task<Optional<IGuildUser>> ReadMemberAsync(IGuild guild, ulong userId, RequestOptions request)
+    private async Task<DotNext.Optional<IGuildUser>> ReadMemberAsync(IGuild guild, ulong userId, RequestOptions request)
     {
         IGuildUser? member =
             guild is SocketGuild
                 ? await discordClient.Rest.GetGuildUserAsync(guild.Id, userId, request)
                 : await guild.GetUserAsync(userId, CacheMode.AllowDownload, request);
 
-        return member is null ? default : new Optional<IGuildUser>(member);
+        return member is null ? default : new DotNext.Optional<IGuildUser>(member);
     }
 }

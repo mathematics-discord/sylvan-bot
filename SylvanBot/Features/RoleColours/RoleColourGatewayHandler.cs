@@ -3,8 +3,6 @@ using SylvanBot.Gateway;
 
 namespace SylvanBot.Features.RoleColours;
 
-using DotNext;
-
 [SuppressMessage("Performance", "CA1859:Use concrete types when possible for improved performance")]
 public sealed class RoleColourGatewayHandler(DiscordSocketClient discordClient, RoleColourReconciler colours, IHostApplicationLifetime lifetime)
     : IDiscordGatewayHandler
@@ -25,21 +23,21 @@ public sealed class RoleColourGatewayHandler(DiscordSocketClient discordClient, 
 
     private async Task HandleMemberUpdatedAsync(Cacheable<SocketGuildUser, ulong> before, SocketGuildUser after)
     {
-        Optional<ImmutableArray<ulong>> previous = default;
+        DotNext.Optional<ImmutableArray<ulong>> previous = default;
 
         if (before.HasValue)
         {
             ImmutableArray<ulong> roles = ((IGuildUser)before.Value).RoleIds
                 .ToImmutableArray();
 
-            var unchanged = roles
+            bool unchanged = roles
                 .ToHashSet()
                 .SetEquals(((IGuildUser)after).RoleIds);
 
             if (unchanged)
                 return;
 
-            previous = new Optional<ImmutableArray<ulong>>(roles);
+            previous = new DotNext.Optional<ImmutableArray<ulong>>(roles);
         }
 
         await colours.ReconcileUserRolesAsync(

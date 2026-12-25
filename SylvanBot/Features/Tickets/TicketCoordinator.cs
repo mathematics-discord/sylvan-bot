@@ -61,10 +61,10 @@ public sealed partial class TicketCoordinator(
         if (hidden.HasValue && ticket.Action != TicketAction.Note)
             throw new BotCommandException("Change visibility separately from ticket details.");
 
-        var originalVersion = ticket.Version;
+        int originalVersion = ticket.Version;
         ticket.RequireEdit(actor, version ?? originalVersion);
-        var comment = ticket.ValidateEdit(details);
-        var outcome = string.Empty;
+        string comment = ticket.ValidateEdit(details);
+        string outcome = string.Empty;
 
         // Editors also submit the prefilled duration when only the comment changed.
         if (details.ChangesStoredDuration(ticket.DurationSeconds))
@@ -99,8 +99,8 @@ public sealed partial class TicketCoordinator(
     {
         await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
         Ticket ticket = await FindAsync(db, actor, reference, ct);
-        var originalVersion = ticket.Version;
-        var expectedVersion = version ?? originalVersion;
+        int originalVersion = ticket.Version;
+        int expectedVersion = version ?? originalVersion;
 
         if (hidden && ticket.Status == TicketStatus.Active)
         {
@@ -197,8 +197,8 @@ public sealed partial class TicketCoordinator(
             .Select(group => new { Ready = group.Key, Count = group.Count() })
             .ToDictionaryAsync(group => group.Ready, group => group.Count, ct);
 
-        var ready = counts.GetValueOrDefault(true);
-        var waiting = counts.GetValueOrDefault(false);
+        int ready = counts.GetValueOrDefault(true);
+        int waiting = counts.GetValueOrDefault(false);
 
         timing.Next("next_ticket");
 
@@ -244,7 +244,7 @@ public sealed partial class TicketCoordinator(
             db.TicketConfigurations.Add(config);
         }
 
-        var destination = channelId ?? config.DestinationChannelId;
+        ulong? destination = channelId ?? config.DestinationChannelId;
 
         if (reminderIntervalSeconds < 60 || ((enabled ?? config.Enabled) && destination is null))
             throw new BotCommandException("Choose a tickets channel and a reminder interval of at least one minute.");
@@ -255,7 +255,7 @@ public sealed partial class TicketCoordinator(
         if (enabled == true && (!config.Enabled || config.CaptureFromUtc is null))
             config.CaptureFromUtc = DateTimeOffset.UtcNow;
 
-        var resetReminders = enabled is { } active && active != config.Enabled;
+        bool resetReminders = enabled is { } active && active != config.Enabled;
 
         config.Enabled = enabled ?? config.Enabled;
         config.DestinationChannelId = destination;
@@ -318,7 +318,7 @@ public sealed partial class TicketCoordinator(
 
     internal static void RequireStaff(TicketActor actor, bool hidden)
     {
-        var staff = actor.IsAdministrator
+        bool staff = actor.IsAdministrator
             || actor.CanViewAuditLog
             || actor.CanTimeoutMembers
             || actor.CanBanMembers
@@ -339,7 +339,7 @@ public sealed partial class TicketCoordinator(
         await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
         await EnabledAsync(db, actor.GuildId, ct);
         RequireStaff(actor, hidden);
-        var senior = actor.IsAdministrator || actor.CanViewAuditLog;
+        bool senior = actor.IsAdministrator || actor.CanViewAuditLog;
 
         List<Ticket> tickets = await db.Tickets
             .AsNoTracking()
@@ -353,7 +353,7 @@ public sealed partial class TicketCoordinator(
             .Take(11)
             .ToListAsync(ct);
 
-        var hasMore = tickets.Count > 10;
+        bool hasMore = tickets.Count > 10;
 
         if (hasMore)
             tickets.RemoveAt(10);
@@ -377,10 +377,10 @@ public sealed partial class TicketCoordinator(
 
         async Task<bool> ResolveReviewPermissionAsync(ulong userId)
         {
-            if (reviewPermissions.TryGetValue(userId, out var cached))
+            if (reviewPermissions.TryGetValue(userId, out bool cached))
                 return cached;
 
-            var allowed = await boundary.CanReviewAsync(config.GuildId, userId, token);
+            bool allowed = await boundary.CanReviewAsync(config.GuildId, userId, token);
             reviewPermissions.Add(userId, allowed);
             return allowed;
         }
@@ -475,8 +475,8 @@ public sealed partial class TicketCoordinator(
 
     private static string EditResponse(Ticket ticket, int originalVersion, string outcome = "")
     {
-        var changed = ticket.Version != originalVersion;
-        var message = changed ? $"Saved ticket #{ticket.Number}." : $"Ticket #{ticket.Number}: nothing changed.";
+        bool changed = ticket.Version != originalVersion;
+        string message = changed ? $"Saved ticket #{ticket.Number}." : $"Ticket #{ticket.Number}: nothing changed.";
         return Queued(outcome.Length == 0 ? message : message + "\n" + outcome, changed);
     }
 
@@ -602,17 +602,17 @@ public sealed partial class TicketCoordinator(
                     .Max();
             }
 
-            var moderatorPosition = HighestRole(moderator);
-            var botPosition = HighestRole(bot);
-            var targetPosition = HighestRole(member);
+            int moderatorPosition = HighestRole(moderator);
+            int botPosition = HighestRole(bot);
+            int targetPosition = HighestRole(member);
 
-            var hierarchyBlocked = (actor.UserId != guild.OwnerId && moderatorPosition <= targetPosition)
+            bool hierarchyBlocked = (actor.UserId != guild.OwnerId && moderatorPosition <= targetPosition)
                 || botPosition <= targetPosition;
 
             if (hierarchyBlocked)
                 throw new BotCommandException("The member must be below both you and Sylvan in the role hierarchy.");
 
-            var timeoutChanged = ticket.Action == TicketAction.Timeout
+            bool timeoutChanged = ticket.Action == TicketAction.Timeout
                 && member.TimedOutUntil != ticket.AppliedTimeoutUntilUtc;
 
             if (timeoutChanged)
@@ -622,7 +622,7 @@ public sealed partial class TicketCoordinator(
             {
                 RestRole? role = guild.GetRole(ticket.RoleId!.Value);
 
-                var cannotManageRole = role is null
+                bool cannotManageRole = role is null
                     || role.IsManaged
                     || role.Id == guild.Id
                     || role.Position >= botPosition
@@ -684,7 +684,7 @@ public sealed partial class TicketCoordinator(
 
         ImmutableArray<ModerationAuditChange> observations = await boundary.ReadAuditAsync(actor.GuildId, from.Value.AddMinutes(-10), ct);
 
-        var newer = observations.Any(value => value.Action == ticket.Action
+        bool newer = observations.Any(value => value.Action == ticket.Action
             && value.SubjectUserId == ticket.SubjectUserId
             && value.RoleId == ticket.RoleId
             && value.AuditId > ticket.LastAuditId);

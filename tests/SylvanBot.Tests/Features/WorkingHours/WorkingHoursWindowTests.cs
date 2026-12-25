@@ -28,20 +28,20 @@ public sealed class WorkingHoursWindowTests
         inputs.Sample(
             (start, end, observation, offset) =>
             {
-                var magnitude = Math.Abs(offset);
-                var sign = offset < 0 ? "-" : "+";
-                var suffix = string.Create(CultureInfo.InvariantCulture, $"{sign}{magnitude / 60:00}:{magnitude % 60:00}");
+                int magnitude = Math.Abs(offset);
+                string sign = offset < 0 ? "-" : "+";
+                string suffix = string.Create(CultureInfo.InvariantCulture, $"{sign}{magnitude / 60:00}:{magnitude % 60:00}");
                 WorkingHoursWindow window = Window(Clock(start) + suffix, Clock(end) + suffix);
                 DateTimeOffset midnight = Utc("2026-10-25T00:00:00Z").AddMinutes(-offset);
-                var duration = (end - start + 86400) % 86400;
+                int duration = (end - start + 86400) % 86400;
 
-                foreach (var second in new[] { start, end, observation })
+                foreach (int second in new[] { start, end, observation })
 
-                foreach (var tick in new[] { -1, 0, 1 })
+                foreach (int tick in new[] { -1, 0, 1 })
                 {
-                    var localTicks = (second * TimeSpan.TicksPerSecond) + tick;
-                    var distance = (localTicks - (start * TimeSpan.TicksPerSecond) + TimeSpan.TicksPerDay) % TimeSpan.TicksPerDay;
-                    var expected = distance < duration * TimeSpan.TicksPerSecond;
+                    long localTicks = (second * TimeSpan.TicksPerSecond) + tick;
+                    long distance = (localTicks - (start * TimeSpan.TicksPerSecond) + TimeSpan.TicksPerDay) % TimeSpan.TicksPerDay;
+                    bool expected = distance < duration * TimeSpan.TicksPerSecond;
                     window.IsActive(midnight.AddTicks(localTicks)).ShouldBe(expected);
                 }
             },
@@ -63,9 +63,9 @@ public sealed class WorkingHoursWindowTests
         inputs.Sample(
             (start, end, startFraction, endFraction, zeros) =>
             {
-                var first = $"{Clock(start)}.{startFraction}";
-                var last = $"{Clock(end)}.{endFraction}";
-                var padding = new string('0', zeros);
+                string first = $"{Clock(start)}.{startFraction}";
+                string last = $"{Clock(end)}.{endFraction}";
+                string padding = new string('0', zeros);
                 WorkingHoursWindow original = Window(first + "Z", last + "Z");
                 WorkingHoursWindow equivalent = Window(first + padding + "Z", last + padding + "Z");
                 equivalent.StartText.ShouldBe(original.StartText);
@@ -171,7 +171,7 @@ public sealed class WorkingHoursWindowTests
         WorkingHoursWindow window = Window("23:59:59.999999999999Z", "00:30:00Z");
 
         // Act
-        var active = window.IsActive(Utc(now));
+        bool active = window.IsActive(Utc(now));
 
         // Assert
         active.ShouldBe(expected);

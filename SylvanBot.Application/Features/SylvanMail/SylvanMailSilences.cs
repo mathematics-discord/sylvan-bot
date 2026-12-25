@@ -19,9 +19,10 @@ public sealed class SylvanMailSilences(
 
     public static string SilenceMessage(DateTimeOffset expiresAt, Optional<string> reason)
     {
-        var text = $"You have been temporarily prevented from sending messages to ModMail. This will expire <t:{expiresAt.ToUnixTimeSeconds()}:R>.";
+        string text = $"You have been temporarily prevented from sending messages to ModMail. This will expire <t:{expiresAt.ToUnixTimeSeconds()
+        }:R>.";
 
-        return reason.TryGet(out var body) && !string.IsNullOrWhiteSpace(body)
+        return reason.TryGet(out string? body) && !string.IsNullOrWhiteSpace(body)
             ? $"{text}\n\nThe reason for this is as follows:\n\n{body.Trim()}"
             : text;
     }
@@ -60,7 +61,7 @@ public sealed class SylvanMailSilences(
             silence.ExpiresAt = expiry;
 
         await db.SaveChangesAsync(ct);
-        var notified = await NotifyUserAsync(post.UserId, SilenceMessage(expiry, reason), ct);
+        bool notified = await NotifyUserAsync(post.UserId, SilenceMessage(expiry, reason), ct);
         return (post.UserId, expiry, notified);
     }
 
@@ -74,7 +75,7 @@ public sealed class SylvanMailSilences(
         if (silence is null || silence.ExpiresAt <= now)
             throw new BotCommandException($"<@{post.UserId}> can already send messages to ModMail.");
 
-        var (notified, updated) = await RestoreAsync(db, silence, post, now, ct);
+        (bool notified, bool updated) = await RestoreAsync(db, silence, post, now, ct);
         return (post.UserId, notified, updated);
     }
 
@@ -135,9 +136,9 @@ public sealed class SylvanMailSilences(
         DateTimeOffset now,
         CancellationToken ct)
     {
-        var automatic = silence.ExpiresAt <= now;
+        bool automatic = silence.ExpiresAt <= now;
         silence.End(now);
-        var updated = true;
+        bool updated = true;
 
         if (post?.ReopenIfClosed(now) == true)
         {
@@ -150,7 +151,7 @@ public sealed class SylvanMailSilences(
         else
             await db.SaveChangesAsync(ct);
 
-        var notified = await NotifyUserAsync(silence.UserId, RestoredMessage, ct);
+        bool notified = await NotifyUserAsync(silence.UserId, RestoredMessage, ct);
 
         if (automatic && post?.ThreadId is { } threadId)
             try
@@ -173,7 +174,7 @@ public sealed class SylvanMailSilences(
 
         try
         {
-            var channelId = await discord.OpenDmAsync(userId, timeout.Token);
+            ulong channelId = await discord.OpenDmAsync(userId, timeout.Token);
             SylvanMailDestination dm = new SylvanMailDestination(SylvanMailDestinationKind.MemberDm, channelId);
             await discord.SendTextAsync(dm, text, timeout.Token);
             return true;

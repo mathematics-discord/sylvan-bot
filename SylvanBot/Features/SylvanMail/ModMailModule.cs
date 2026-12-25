@@ -28,7 +28,7 @@ public sealed class ModMailModule(
         {
             DotNext.Optional<string> explanation = reason is null ? default : new DotNext.Optional<string>(reason);
             (ulong UserId, DateTimeOffset ExpiresAt, bool Notified) result = await silences.SilenceAsync(threadId, duration, explanation, ct);
-            var notice = SilenceNotice(moderatorId, result.UserId, result.ExpiresAt);
+            string notice = SilenceNotice(moderatorId, result.UserId, result.ExpiresAt);
             return WithDeliveryWarning(notice, result.Notified);
         });
 
@@ -37,7 +37,7 @@ public sealed class ModMailModule(
         RunInPostAsync(async (threadId, moderatorId, ct) =>
         {
             (ulong UserId, bool Notified, bool PostUpdated) result = await silences.UnsilenceAsync(threadId, ct);
-            var notice = RestorationNotice(moderatorId, result.UserId);
+            string notice = RestorationNotice(moderatorId, result.UserId);
 
             if (!result.PostUpdated)
                 notice += " Sylvan could not confirm the post update.";
@@ -58,7 +58,7 @@ public sealed class ModMailModule(
     {
         DotNext.Optional<DateTimeOffset> deadline = outcome.Deadline;
 
-        var notice = deadline is { HasValue: true, Value: var closesAt }
+        string notice = deadline is { HasValue: true, Value: var closesAt }
             ? $"Resolved by <@{moderatorId}>. This post closes <t:{closesAt.ToUnixTimeSeconds()}:R>."
             : $"Marked unresolved by <@{moderatorId}>.";
 

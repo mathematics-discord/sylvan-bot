@@ -32,7 +32,7 @@ internal static class MessageEditDiffer
 
     private static void AppendDiff(DiffResult diff, StringBuilder before, StringBuilder after, bool refineTokens)
     {
-        var beforePosition = 0;
+        int beforePosition = 0;
 
         foreach (DiffBlock? block in diff.DiffBlocks)
         {
@@ -57,13 +57,13 @@ internal static class MessageEditDiffer
 
     private static DiffResult? GetCharacterRefinement(DiffResult tokenDiff, DiffBlock block)
     {
-        var isSingleTokenReplacement = block is { DeleteCountA: 1, InsertCountB: 1 };
+        bool isSingleTokenReplacement = block is { DeleteCountA: 1, InsertCountB: 1 };
 
         if (!isSingleTokenReplacement)
             return null;
 
-        var beforeToken = tokenDiff.PiecesOld[block.DeleteStartA];
-        var afterToken = tokenDiff.PiecesNew[block.InsertStartB];
+        string beforeToken = tokenDiff.PiecesOld[block.DeleteStartA];
+        string afterToken = tokenDiff.PiecesNew[block.InsertStartB];
 
         DiffResult characterDiff = Differ.Instance.CreateDiffs(
             beforeToken,
@@ -73,21 +73,21 @@ internal static class MessageEditDiffer
             CharacterChunker.Instance
         );
 
-        var removedCharacters = characterDiff.DiffBlocks.Sum(change => change.DeleteCountA);
+        int removedCharacters = characterDiff.DiffBlocks.Sum(change => change.DeleteCountA);
 
-        var addedCharacters = characterDiff.DiffBlocks.Sum(change => change.InsertCountB);
+        int addedCharacters = characterDiff.DiffBlocks.Sum(change => change.InsertCountB);
 
-        var commonCharacters = Math.Max(beforeToken.Length - removedCharacters, afterToken.Length - addedCharacters);
-        var longestTokenLength = Math.Max(beforeToken.Length, afterToken.Length);
+        int commonCharacters = Math.Max(beforeToken.Length - removedCharacters, afterToken.Length - addedCharacters);
+        int longestTokenLength = Math.Max(beforeToken.Length, afterToken.Length);
 
-        var tokensAreSimilar = longestTokenLength > 0 && (double)commonCharacters / longestTokenLength >= SimilarTokenThreshold;
+        bool tokensAreSimilar = longestTokenLength > 0 && (double)commonCharacters / longestTokenLength >= SimilarTokenThreshold;
 
         return tokensAreSimilar ? characterDiff : null;
     }
 
     private static void AppendUnchanged(IReadOnlyList<string> pieces, int start, int end, StringBuilder before, StringBuilder after)
     {
-        for (var index = start; index < end; index++)
+        for (int index = start; index < end; index++)
         {
             before.Append(pieces[index]);
             after.Append(pieces[index]);
@@ -101,7 +101,7 @@ internal static class MessageEditDiffer
 
         output.Append(color);
 
-        for (var index = start; index < start + count; index++)
+        for (int index = start; index < start + count; index++)
             output.Append(pieces[index]);
 
         output.Append(Reset);
@@ -110,11 +110,11 @@ internal static class MessageEditDiffer
     private static Queue<string> ChunkTokens(string text)
     {
         Queue<string> chunks = [];
-        var position = 0;
+        int position = 0;
 
         while (position < text.Length)
         {
-            var start = position;
+            int start = position;
 
             while (position < text.Length && char.IsLetterOrDigit(text[position]))
                 position++;

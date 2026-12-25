@@ -94,9 +94,9 @@ public sealed class AnnouncementRuntime(DiscordSocketClient client, IDbContextFa
                     options);
 
 
-            var previousChannelId = settings.ChannelId;
-            var previousMessageId = settings.MessageId;
-            var moved = previousChannelId != channel.Id;
+            ulong previousChannelId = settings.ChannelId;
+            ulong previousMessageId = settings.MessageId;
+            bool moved = previousChannelId != channel.Id;
             settings.ChannelId = channel.Id;
 
             if (moved)
@@ -158,7 +158,7 @@ public sealed class AnnouncementRuntime(DiscordSocketClient client, IDbContextFa
                 components: components,
                 flags: MessageFlags.ComponentsV2);
 
-            var confirmation = $"Announcement sent: https://discord.com/channels/{guild.Id}/{channel.Id}/{message.Id}";
+            string confirmation = $"Announcement sent: https://discord.com/channels/{guild.Id}/{channel.Id}/{message.Id}";
 
             try
             {
@@ -198,7 +198,7 @@ public sealed class AnnouncementRuntime(DiscordSocketClient client, IDbContextFa
             await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
             AnnouncementSettings settings = await SettingsAsync(db, guild.Id, ct);
 
-            var currentMessage = component.Channel.Id == settings.ChannelId
+            bool currentMessage = component.Channel.Id == settings.ChannelId
                 && component.Message.Id == settings.MessageId
                 && IsSubscriptionMessage(component.Message);
 
@@ -231,7 +231,7 @@ public sealed class AnnouncementRuntime(DiscordSocketClient client, IDbContextFa
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        await foreach (var guildId in _work.Reader.ReadAllAsync(stoppingToken))
+        await foreach (ulong guildId in _work.Reader.ReadAllAsync(stoppingToken))
         {
             _pending.TryRemove(guildId, out _);
             SemaphoreSlim gate = Gate(guildId);
@@ -285,7 +285,7 @@ public sealed class AnnouncementRuntime(DiscordSocketClient client, IDbContextFa
         IEnumerable<IMessage> latest = await channel.GetMessagesAsync(limit: 1, options: options)
             .FlattenAsync();
 
-        var alreadyLast = latest.Any(message => message.Id == settings.MessageId && IsSubscriptionMessage(message));
+        bool alreadyLast = latest.Any(message => message.Id == settings.MessageId && IsSubscriptionMessage(message));
 
         if (alreadyLast)
             return;
@@ -305,7 +305,7 @@ public sealed class AnnouncementRuntime(DiscordSocketClient client, IDbContextFa
             components: components,
             flags: MessageFlags.ComponentsV2);
 
-        var previousMessageId = settings.MessageId;
+        ulong previousMessageId = settings.MessageId;
         settings.MessageId = message.Id;
         await db.SaveChangesAsync(ct);
 
@@ -350,7 +350,7 @@ public sealed class AnnouncementRuntime(DiscordSocketClient client, IDbContextFa
 
     private Task ReadyAsync()
     {
-        foreach (var guildId in _channels.Values)
+        foreach (ulong guildId in _channels.Values)
             Queue(guildId);
 
         return Task.CompletedTask;
@@ -366,7 +366,7 @@ public sealed class AnnouncementRuntime(DiscordSocketClient client, IDbContextFa
 
     private Task ReceivedAsync(SocketMessage message)
     {
-        if (_channels.TryGetValue(message.Channel.Id, out var guildId) && !IsSubscriptionMessage(message))
+        if (_channels.TryGetValue(message.Channel.Id, out ulong guildId) && !IsSubscriptionMessage(message))
             Queue(guildId);
 
         return Task.CompletedTask;
@@ -374,7 +374,7 @@ public sealed class AnnouncementRuntime(DiscordSocketClient client, IDbContextFa
 
     private Task DeletedAsync(Cacheable<IMessage, ulong> message, Cacheable<IMessageChannel, ulong> channel)
     {
-        if (_channels.TryGetValue(channel.Id, out var guildId))
+        if (_channels.TryGetValue(channel.Id, out ulong guildId))
             Queue(guildId);
 
         return Task.CompletedTask;

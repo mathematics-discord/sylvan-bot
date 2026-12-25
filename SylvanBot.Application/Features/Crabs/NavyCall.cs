@@ -32,10 +32,10 @@ public sealed record NavyCall(
 
     internal Dispatch Score(RankedCrab[] crew, NavyRanks ranks, CancellationToken ct)
     {
-        var cp = crew
+        int cp = crew
             .Sum(member => member.Rank.Cp);
 
-        var positions = crew
+        int positions = crew
             .Sum(member => member.Position);
 
         Optional<int> distinction = crew.Length == 1
@@ -45,7 +45,7 @@ public sealed record NavyCall(
         CrabScore score = new CrabScore(crew.Length, cp, positions, NowUtc.ToUniversalTime(), distinction, ranks.Strength, ScoringVersion: 2);
 
         RankedCrab[] reunions = crew
-            .Where(member => member.Crab.NamedBy.TryGet(out var userId) && userId == SummonerId)
+            .Where(member => member.Crab.NamedBy.TryGet(out ulong userId) && userId == SummonerId)
             .ToArray();
 
         if (!PersonalBest.TryGet(out CrabScore? best))

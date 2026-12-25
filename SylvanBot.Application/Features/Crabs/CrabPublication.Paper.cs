@@ -96,7 +96,7 @@ public sealed partial record CrabPublication
 
     private void CheckPage(Attempt attempt)
     {
-        var pending = attempt.Issue == Prepared?.Issue;
+        bool pending = attempt.Issue == Prepared?.Issue;
         GazettePaper paper = (pending ? Prepared : Printed) ?? throw new InvalidOperationException("Unknown issue.");
 
         if (attempt.Issue != paper.Issue || (uint)attempt.Part >= paper.Pages.Length)
@@ -105,8 +105,8 @@ public sealed partial record CrabPublication
         if (pending && attempt.Part > FirstUnsent)
             throw new InvalidOperationException("An earlier Gazette page still needs delivery.");
 
-        var last = attempt.Part == paper.Pages.Length - 1;
-        var firstSend = pending && attempt.Part == FirstUnsent;
+        bool last = attempt.Part == paper.Pages.Length - 1;
+        bool firstSend = pending && attempt.Part == FirstUnsent;
 
         if (!attempt.MatchesPage(firstSend, last))
             throw new InvalidOperationException("Invalid Gazette notification or controls.");

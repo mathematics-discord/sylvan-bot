@@ -68,7 +68,7 @@ public sealed class RpsGames(IDbContextFactory<BotDbContext> contexts)
                     throw new BotCommandException("A choice has already been selected.", ex);
                 }
 
-                var hasOpenChallenge = await db.RpsMatches
+                bool hasOpenChallenge = await db.RpsMatches
                     .AnyAsync(
                         rpsMatch => rpsMatch.Id != id
                             && rpsMatch.GuildId == guildId
@@ -130,7 +130,7 @@ public sealed class RpsGames(IDbContextFactory<BotDbContext> contexts)
                         throw new BotCommandException("This challenge has expired.");
                 }
 
-                var expired = match.ExpiresAt <= DateTimeOffset.UtcNow;
+                bool expired = match.ExpiresAt <= DateTimeOffset.UtcNow;
 
                 if (expired != timeoutReply)
                     throw new BotCommandException(expired ? "This challenge has expired." : "This challenge is still open.");
@@ -197,7 +197,7 @@ public sealed class RpsGames(IDbContextFactory<BotDbContext> contexts)
     {
         const int maxAttempts = 5;
 
-        for (var attempt = 1;; attempt++)
+        for (int attempt = 1;; attempt++)
             try
             {
                 await using BotDbContext db = await contexts.CreateDbContextAsync(ct);

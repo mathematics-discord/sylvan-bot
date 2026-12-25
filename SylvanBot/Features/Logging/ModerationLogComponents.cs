@@ -15,16 +15,16 @@ internal static class ModerationLogComponents
         string? afterContent
     )
     {
-        var header = $"**Message Edit:** [Message]({messageJumpUrl}) by <@{authorId}> (`{authorId}`) in <#{channelId}>";
-        var before = beforeContent ?? "*Unavailable*";
-        var after = afterContent ?? "*Unavailable*";
+        string header = $"**Message Edit:** [Message]({messageJumpUrl}) by <@{authorId}> (`{authorId}`) in <#{channelId}>";
+        string before = beforeContent ?? "*Unavailable*";
+        string after = afterContent ?? "*Unavailable*";
 
         if (beforeContent is not null && afterContent is not null)
             (before, after) = MessageEditDiffer.BuildDiff(beforeContent, afterContent);
 
-        var blockLength = (MaxComponentTextLength - header.Length - 1) / 2;
+        int blockLength = (MaxComponentTextLength - header.Length - 1) / 2;
 
-        var content =
+        string content =
             $"{CodeBlock(before, blockLength, ansi: true)}\n{CodeBlock(after, blockLength, ansi: true)}";
 
         MessageComponent components = new ComponentBuilderV2(
@@ -46,18 +46,18 @@ internal static class ModerationLogComponents
         int omittedAttachmentCount = 0
     )
     {
-        var author = $"<@{authorId}> (`{authorId}`)";
-        var header = $"**Message Delete:** {author} in <#{channelId}>";
+        string author = $"<@{authorId}> (`{authorId}`)";
+        string header = $"**Message Delete:** {author} in <#{channelId}>";
 
         if (!string.IsNullOrWhiteSpace(precedingMessageJumpUrl))
             header += $" • [Preceding message]({precedingMessageJumpUrl})";
 
-        var attachmentNotice =
+        string attachmentNotice =
             omittedAttachmentCount > 0 ? $"\n*{omittedAttachmentCount} attachment(s) omitted (download failures or limits).*" : string.Empty;
 
-        var contentLength = MaxComponentTextLength - header.Length - attachmentNotice.Length;
-        var contentBlock = string.IsNullOrWhiteSpace(content) ? string.Empty : CodeBlock(content, contentLength, ansi: false);
-        var body = (contentBlock + attachmentNotice).TrimStart('\n');
+        int contentLength = MaxComponentTextLength - header.Length - attachmentNotice.Length;
+        string contentBlock = string.IsNullOrWhiteSpace(content) ? string.Empty : CodeBlock(content, contentLength, ansi: false);
+        string body = (contentBlock + attachmentNotice).TrimStart('\n');
 
         ContainerBuilder container = new ContainerBuilder()
             .WithTextDisplay(new TextDisplayBuilder().WithContent(header));
@@ -123,28 +123,28 @@ internal static class ModerationLogComponents
 
     private static string CodeBlock(string value, int maxLength, bool ansi)
     {
-        var opening = ansi ? "```ansi\n" : "```";
-        var closing = ansi ? "\n```" : "```";
-        var sanitized = value.Replace("```", "`\u200b``", StringComparison.Ordinal);
-        var contentLength = maxLength - opening.Length - closing.Length;
+        string opening = ansi ? "```ansi\n" : "```";
+        string closing = ansi ? "\n```" : "```";
+        string sanitized = value.Replace("```", "`\u200b``", StringComparison.Ordinal);
+        int contentLength = maxLength - opening.Length - closing.Length;
 
         if (sanitized.Length <= contentLength)
             return $"{opening}{sanitized}{closing}";
 
         const string notice = "\n[Content truncated]";
-        var reset = ansi ? "\e[0m" : string.Empty;
-        var prefixLength = contentLength - notice.Length - reset.Length;
+        string reset = ansi ? "\e[0m" : string.Empty;
+        int prefixLength = contentLength - notice.Length - reset.Length;
 
         if (ansi)
         {
-            var escapeStart = sanitized.LastIndexOf(value: '\e', prefixLength - 1);
-            var cutsEscapeSequence = escapeStart >= 0 && sanitized.IndexOf(value: 'm', escapeStart) >= prefixLength;
+            int escapeStart = sanitized.LastIndexOf(value: '\e', prefixLength - 1);
+            bool cutsEscapeSequence = escapeStart >= 0 && sanitized.IndexOf(value: 'm', escapeStart) >= prefixLength;
 
             if (cutsEscapeSequence)
                 prefixLength = escapeStart;
         }
 
-        var cutsSurrogatePair = prefixLength > 0 && char.IsHighSurrogate(sanitized[prefixLength - 1]);
+        bool cutsSurrogatePair = prefixLength > 0 && char.IsHighSurrogate(sanitized[prefixLength - 1]);
 
         if (cutsSurrogatePair)
             prefixLength--;

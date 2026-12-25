@@ -142,7 +142,7 @@ public sealed partial class TicketCoordinator
 
         if (later is not null && ticket.IsActiveBan)
         {
-            var ours = ticket.Pending is { } p && later.OperationId.TryGet(out Guid tag) && tag == p.Id;
+            bool ours = ticket.Pending is { } p && later.OperationId.TryGet(out Guid tag) && tag == p.Id;
             ticket.End(ours ? TicketStatus.Expired : TicketStatus.Reverted);
             ticket.Pending = null;
             ticket.LastAuditId = later.AuditId;

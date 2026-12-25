@@ -45,7 +45,7 @@ public sealed class CrabTests
         Navy navy = Navy.Commission(1, _ => 0)
             .Mobilise(count, _ => 0);
 
-        var crew = Enumerable.Range(count == 1 ? 2 : 1, count)
+        int[] crew = Enumerable.Range(count == 1 ? 2 : 1, count)
             .Reverse()
             .ToArray();
 
@@ -125,7 +125,7 @@ public sealed class CrabTests
         manifest.Distinction.ShouldBe(trip.Dispatch.Score.Distinction.Value);
 
         // Michelangelo answers as Nº 2319 but contributes position 21 to the score.
-        var positionSum = crew
+        int positionSum = crew
             .Sum(number => number == 2319 ? 21 : number);
 
         manifest.PositionSum.ShouldBe(positionSum);
@@ -160,7 +160,7 @@ public sealed class CrabTests
         NavyResult.Inspection inspection = navy.Resolve(call, [2]).Value.ShouldBeOfType<NavyResult.Inspection>();
         Accepted accepted = new Accepted(inspection.Dispatch, inspection.Officer, prior);
 
-        var best = CrabPresentation.Best(accepted);
+        string best = CrabPresentation.Best(accepted);
         best.ShouldContain("New personal best!");
         best.ShouldContain("Your crew wins on seniority.");
         best.ShouldNotContain("position sum");
@@ -196,8 +196,8 @@ public sealed class CrabTests
             .ToArray();
 
         CrabBoardText boards = Boards(ordered, [], id => id is 25 or 26 ? "Twin" : $"Player {id}");
-        var upper = boards.Register(lower: false);
-        var lower = boards.Register(lower: true);
+        string upper = boards.Register(lower: false);
+        string lower = boards.Register(lower: true);
         upper.ShouldStartWith("## The Expedition Register · 1–25");
         lower.ShouldStartWith("## The Expedition Register · 26–50");
         lower.Contains("Appointments to the remaining places are invited.", StringComparison.Ordinal).ShouldBe(count <= 25);
@@ -239,7 +239,7 @@ public sealed class CrabTests
     public void MemberLabelsRespectTheFinalEscapedBudget()
     {
         CrabBoards.Standing player = new CrabBoards.Standing { UserId = 12, Count = 1, Cp = 1 };
-        var board = Boards([player], [], _ => "[Link](https://bad.dev)\n<@1>\\@here").Register(false);
+        string board = Boards([player], [], _ => "[Link](https://bad.dev)\n<@1>\\@here").Register(false);
         board.ShouldNotContain("<@");
         board.ShouldNotContain("@here");
         board.ShouldNotContain("https://");
@@ -255,7 +255,7 @@ public sealed class CrabTests
         CrabBoards.Standing player = new CrabBoards.Standing { UserId = 1, Count = 1, Cp = 1 };
         Boards([player], [], _ => "\u200B\u200D\uFE0F").Register(false).ShouldContain("`User 1`");
 
-        var cluster = "A" + new string('\u0301', 31);
+        string cluster = "A" + new string('\u0301', 31);
         CrabBoardMembers members = new CrabBoardMembers(_ => cluster);
         members.Profile(1).ShouldBe("`User 1`");
         members.Profile(10001).ShouldBe("`User 10001`");
@@ -308,15 +308,15 @@ public sealed class CrabTests
                 ranks.ForPosition(i)))
             .ToArray();
 
-        var username = new string('_', 32);
-        var pages = Boards([], officers, _ => username).NavyPages(Icon);
+        string username = new string('_', 32);
+        string[] pages = Boards([], officers, _ => username).NavyPages(Icon);
         pages.Length.ShouldBe(3);
-        var text = string.Join("\n", pages);
+        string text = string.Join("\n", pages);
         text.Split("Nº").Length.ShouldBe(51);
         text.Split(long.MaxValue.ToString()).Length.ShouldBe(51);
         text.ShouldNotContain("<@");
 
-        foreach (var page in pages)
+        foreach (string page in pages)
             page.Length.ShouldBeLessThanOrEqualTo(4000);
 
         text.Split($"`{username}`").Length.ShouldBe(51);

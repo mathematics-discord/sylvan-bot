@@ -48,8 +48,8 @@ internal sealed partial class CrabPublicationRun(
         ITextChannel channel = await ChannelAsync(_destination);
 
         // Only a score update can reuse verified, unchanged posts. A repair can displace every later slot.
-        var reuse = scoresOnly && _state.BoardsInOrder(_destination) && !_state.Next(settings, clock.GetUtcNow()).HasValue;
-        var navyId = await MaintainBoardsAsync(channel, reuse);
+        bool reuse = scoresOnly && _state.BoardsInOrder(_destination) && !_state.Next(settings, clock.GetUtcNow()).HasValue;
+        ulong navyId = await MaintainBoardsAsync(channel, reuse);
 
         if (_state.DailyConflict is { } daily)
         {
@@ -89,7 +89,7 @@ internal sealed partial class CrabPublicationRun(
     {
         while (_state.Next(settings, clock.GetUtcNow()).HasValue)
         {
-            var allSendsResolved = _state.Prepared is { Pages.Length: > 0 } ready && _state.FirstUnsent == ready.Pages.Length;
+            bool allSendsResolved = _state.Prepared is { Pages.Length: > 0 } ready && _state.FirstUnsent == ready.Pages.Length;
 
             if (!circulationReady && !allSendsResolved)
             {
@@ -102,7 +102,7 @@ internal sealed partial class CrabPublicationRun(
             if (_state.Prepared is not { } paper)
                 return;
 
-            var prefix = _state.SubscriptionPost?.Id ?? navyId;
+            ulong prefix = _state.SubscriptionPost?.Id ?? navyId;
             await MaintainPaperAsync(channel, paper, prefix);
             await VerifyEarlierPartsAsync(channel);
             await SaveAsync(_state.FinishIssue(_destination));
@@ -122,15 +122,15 @@ internal sealed partial class CrabPublicationRun(
     {
         CrabBoards boards = await records.BoardsAsync(Guild, ct);
         CrabBoardText text = new CrabBoardText(boards, client, Guild);
-        var loading = WarmingUp && text.Loading && _state.BoardsInOrder(_destination);
+        bool loading = WarmingUp && text.Loading && _state.BoardsInOrder(_destination);
 
         // Both halves come from one ranking and one cache of account names. Each edit checkpoints separately.
-        var upper = await MaintainAsync(channel, Slot.Register, new CrabBoardMessage(text.Register(lower: false)), prefix: 0, reuse, loading);
-        var lower = await MaintainAsync(channel, Slot.LowerRegister, new CrabBoardMessage(text.Register(lower: true)), upper, reuse, loading);
-        var prefix = await MaintainAsync(channel, Slot.Office, new CrabBoardMessage(text.Office(_icon)), lower, reuse);
-        var pages = text.NavyPages(_icon);
+        ulong upper = await MaintainAsync(channel, Slot.Register, new CrabBoardMessage(text.Register(lower: false)), prefix: 0, reuse, loading);
+        ulong lower = await MaintainAsync(channel, Slot.LowerRegister, new CrabBoardMessage(text.Register(lower: true)), upper, reuse, loading);
+        ulong prefix = await MaintainAsync(channel, Slot.Office, new CrabBoardMessage(text.Office(_icon)), lower, reuse);
+        string[] pages = text.NavyPages(_icon);
 
-        for (var i = 0; i < pages.Length; i++)
+        for (int i = 0; i < pages.Length; i++)
             prefix = await MaintainAsync(channel, Slot.Navy, new CrabBoardMessage(pages[i], part: i), prefix, reuse);
 
         if (_state.NavyParts != pages.Length || Array.Exists(_state.Active, p => p.Identity.Slot == Slot.Navy && p.Identity.Part >= pages.Length))
@@ -191,14 +191,14 @@ internal sealed partial class CrabPublicationRun(
     {
         CheckUpload(proof, "edit");
         using ActivityLog log = BeginLog("edit", post.Identity);
-        var priorAttachment = SupplementId(message);
+        ulong? priorAttachment = SupplementId(message);
         await desired.EditAsync(message, post.Identity.Component, _request);
         IUserMessage? edited = await ReadAsync((ITextChannel)message.Channel, post.Id, post.Identity);
 
         if (edited is null || !Matches(edited, proof, desired.Issue))
             throw new InvalidDataException("Could not verify edited board.");
 
-        var attachment = SupplementId(edited);
+        ulong? attachment = SupplementId(edited);
 
         if (attachment.HasValue && (attachment == priorAttachment || attachment == post.Attachment))
             throw new InvalidDataException("The supplement was not replaced.");
@@ -209,7 +209,7 @@ internal sealed partial class CrabPublicationRun(
 
     private async Task<ulong> CreateAsync(ITextChannel channel, Slot slot, CrabBoardMessage desired, ulong prefix)
     {
-        var operation = _state.Page(slot, desired.Issue, desired.Part) is null ? "create" : "repair";
+        string operation = _state.Page(slot, desired.Issue, desired.Part) is null ? "create" : "repair";
         Proof proof = desired.Proof;
         CheckUpload(proof, operation);
 
@@ -217,8 +217,8 @@ internal sealed partial class CrabPublicationRun(
         IEnumerable<IMessage> latest = await channel.GetMessagesAsync(limit: 1, options: _request)
             .FlattenAsync();
 
-        var after = Math.Max(prefix, latest.FirstOrDefault()?.Id ?? 0);
-        var announce = desired.Issue is { } issue && _state.FirstPublication(issue, desired.Part);
+        ulong after = Math.Max(prefix, latest.FirstOrDefault()?.Id ?? 0);
+        bool announce = desired.Issue is { } issue && _state.FirstPublication(issue, desired.Part);
         ulong? notifyRole = announce && proof.Controls ? await NotificationRoleAsync() : null;
         Attempt attempt = new Attempt(channel.Id, slot, NewMarker(), after, desired.Issue, proof, notifyRole, desired.Part, announce);
         using ActivityLog log = BeginLog(operation, attempt);
@@ -261,7 +261,7 @@ internal sealed partial class CrabPublicationRun(
 
     private async Task<ulong> NotificationRoleAsync()
     {
-        var id = settings.GazetteRoleId ?? throw new Blocked(_destination, "No bound Gazette role.");
+        ulong id = settings.GazetteRoleId ?? throw new Blocked(_destination, "No bound Gazette role.");
         IGuild guild = await client.Rest.GetGuildAsync(Guild, _request);
         IRole role = guild.GetRole(id) ?? throw new Blocked(_destination, "Gazette role deleted during restoration.");
         CrabPublisher.CheckRole(client.GetGuild(Guild), role);
@@ -292,7 +292,7 @@ internal sealed partial class CrabPublicationRun(
             }
             catch (Exception edit) when (!ct.IsCancellationRequested)
             {
-                var reason = edit is Blocked blocked ? blocked.Message : edit.GetType().Name;
+                string reason = edit is Blocked blocked ? blocked.Message : edit.GetType().Name;
                 throw new Blocked(attempt.Channel, $"{pending.Message} Board update failed ({reason}).");
             }
 
@@ -353,7 +353,7 @@ internal sealed partial class CrabPublicationRun(
     private async Task SearchHistoryAsync(Attempt attempt)
     {
         ITextChannel channel = await ChannelAsync(attempt.Channel);
-        var before = _state.Search?.Before ?? 0;
+        ulong before = _state.Search?.Before ?? 0;
 
         IAsyncEnumerable<IReadOnlyCollection<IMessage>> pages = before == 0
             ? channel.GetMessagesAsync(options: _request)
@@ -362,7 +362,7 @@ internal sealed partial class CrabPublicationRun(
         IMessage[] page = (await pages.FlattenAsync())
             .ToArray();
 
-        var ids = page
+        ulong[] ids = page
             .Select(message => message.Id)
             .ToArray();
 
@@ -377,7 +377,7 @@ internal sealed partial class CrabPublicationRun(
 
     private async Task ConfirmAsync(IMessage message, Attempt attempt)
     {
-        var complete = Matches(message, attempt.Proof, attempt.Issue);
+        bool complete = Matches(message, attempt.Proof, attempt.Issue);
 
         // Keep the reservation for reconciliation. Retiring an unverified page would delete and resend it on every refresh.
         if (!complete && attempt.Slot == Slot.Gazette)
@@ -422,7 +422,7 @@ internal sealed partial class CrabPublicationRun(
         if (message.Id != id || !Owned(message, Guild, channel.Id, _bot))
             throw new UnauthorizedAccessException("Crab post ownership mismatch.");
 
-        var purpose = identity is null
+        bool purpose = identity is null
             ? message.Content.StartsWith("### 🦀 Crab Leaderboard\n", StringComparison.Ordinal)
             : Identifies(message, identity);
 

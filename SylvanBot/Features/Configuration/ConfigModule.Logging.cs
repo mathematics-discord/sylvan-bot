@@ -44,18 +44,18 @@ public sealed partial class ConfigModule
                 .SingleOrDefaultAsync(configuration =>
                     configuration.GuildId == Context.Guild.Id);
 
-            var isNew = configuration is null;
+            bool isNew = configuration is null;
             configuration ??= new LoggingConfiguration { GuildId = Context.Guild.Id };
-            var hasUpdates = enabled is not null || deleteLogChannel is not null || editLogChannel is not null || memberLogChannel is not null;
+            bool hasUpdates = enabled is not null || deleteLogChannel is not null || editLogChannel is not null || memberLogChannel is not null;
 
             if (hasUpdates)
             {
-                var updatedEnabled = enabled ?? configuration.Enabled;
-                var deleteLogChannelId = deleteLogChannel?.Id ?? configuration.DeleteLogChannelId;
-                var editLogChannelId = editLogChannel?.Id ?? configuration.EditLogChannelId;
-                var memberLogChannelId = memberLogChannel?.Id ?? configuration.MemberLogChannelId;
+                bool updatedEnabled = enabled ?? configuration.Enabled;
+                ulong? deleteLogChannelId = deleteLogChannel?.Id ?? configuration.DeleteLogChannelId;
+                ulong? editLogChannelId = editLogChannel?.Id ?? configuration.EditLogChannelId;
+                ulong? memberLogChannelId = memberLogChannel?.Id ?? configuration.MemberLogChannelId;
 
-                var enablingWithoutDestination =
+                bool enablingWithoutDestination =
                     updatedEnabled && deleteLogChannelId is null && editLogChannelId is null && memberLogChannelId is null;
 
                 if (enablingWithoutDestination)
@@ -101,7 +101,7 @@ public sealed partial class ConfigModule
             IChannel targetChannel = channel ?? Context.Channel;
             await using BotDbContext dbContext = await contextFactory.CreateDbContextAsync();
 
-            var isExcluded = await dbContext.LoggingExcludedChannels
+            bool isExcluded = await dbContext.LoggingExcludedChannels
                 .AnyAsync(excluded =>
                     excluded.GuildId == Context.Guild.Id && excluded.ChannelId == targetChannel.Id);
 
@@ -167,7 +167,7 @@ public sealed partial class ConfigModule
             await DeferAsync(ephemeral: true);
             await using BotDbContext dbContext = await contextFactory.CreateDbContextAsync();
 
-            var channelIds = await dbContext.LoggingExcludedChannels
+            ulong[] channelIds = await dbContext.LoggingExcludedChannels
                 .AsNoTracking()
                 .Where(exclusion => exclusion.GuildId == Context.Guild.Id)
                 .OrderBy(exclusion => exclusion.ChannelId)
@@ -183,11 +183,11 @@ public sealed partial class ConfigModule
 
             const string heading = "Excluded logging channels:";
             List<string> responses = [];
-            var content = heading;
+            string content = heading;
 
-            foreach (var channelId in channelIds)
+            foreach (ulong channelId in channelIds)
             {
-                var line = $"\n- <#{channelId}>";
+                string line = $"\n- <#{channelId}>";
 
                 if (content.Length + line.Length > 2000)
                 {
@@ -204,16 +204,16 @@ public sealed partial class ConfigModule
             IEnumerable<string> followups = responses
                 .Skip(1);
 
-            foreach (var followup in followups)
+            foreach (string followup in followups)
                 await FollowupAsync(followup, ephemeral: true);
         }
 
         private static string FormatConfiguration(LoggingConfiguration configuration)
         {
-            var deleteLogChannel = configuration.DeleteLogChannelId is null ? "unset" : $"<#{configuration.DeleteLogChannelId.Value}>";
+            string deleteLogChannel = configuration.DeleteLogChannelId is null ? "unset" : $"<#{configuration.DeleteLogChannelId.Value}>";
 
-            var editLogChannel = configuration.EditLogChannelId is null ? "unset" : $"<#{configuration.EditLogChannelId.Value}>";
-            var memberLogChannel = configuration.MemberLogChannelId is null ? "unset" : $"<#{configuration.MemberLogChannelId.Value}>";
+            string editLogChannel = configuration.EditLogChannelId is null ? "unset" : $"<#{configuration.EditLogChannelId.Value}>";
+            string memberLogChannel = configuration.MemberLogChannelId is null ? "unset" : $"<#{configuration.MemberLogChannelId.Value}>";
 
             return "Logging configuration:\n"
                 + $"- Enabled: {configuration.Enabled}\n"
@@ -224,7 +224,7 @@ public sealed partial class ConfigModule
 
         private async Task<bool> ValidateTextContextAsync()
         {
-            var isTextContext = Context.Channel is ITextChannel or IThreadChannel;
+            bool isTextContext = Context.Channel is ITextChannel or IThreadChannel;
 
             if (isTextContext)
                 return true;

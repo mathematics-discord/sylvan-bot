@@ -17,10 +17,10 @@ public sealed class TicketReminders(
         SocketMessage message,
         CancellationToken ct)
     {
-        var userId = message.Author.Id;
-        var channelId = message.Channel.Id;
-        var messageId = message.Id;
-        var replyTo = message.Reference?.MessageId.GetValueOrDefault();
+        ulong userId = message.Author.Id;
+        ulong channelId = message.Channel.Id;
+        ulong messageId = message.Id;
+        ulong? replyTo = message.Reference?.MessageId.GetValueOrDefault();
 
         await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
 
@@ -53,7 +53,7 @@ public sealed class TicketReminders(
     internal async Task<bool> RemindAsync(ulong userId, CancellationToken token, IGuildUser? requester = null)
     {
         await using BotDbContext db = await contexts.CreateDbContextAsync(token);
-        var force = requester is not null;
+        bool force = requester is not null;
 
         TicketConfiguration? config = requester is null
             ? null
@@ -138,7 +138,7 @@ public sealed class TicketReminders(
         }
 
         config ??= await TicketCoordinator.EnabledAsync(db, ticket.GuildId, token);
-        var interval = config.ReminderIntervalSeconds;
+        int interval = config.ReminderIntervalSeconds;
 
         IGuildUser user = requester
             ?? await boundary.GetMemberAsync(ticket.GuildId, userId, token)

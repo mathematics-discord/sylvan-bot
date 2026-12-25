@@ -152,7 +152,7 @@ public sealed class AutomodRuntime(IDbContextFactory<BotDbContext> contexts, ILo
 
         if (guildId.HasValue)
         {
-            var id = guildId.Value;
+            ulong id = guildId.Value;
 
             ticketsQuery = ticketsQuery
                 .Where(configuration => configuration.GuildId == id);

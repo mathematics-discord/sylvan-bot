@@ -26,11 +26,11 @@ public sealed class GazetteModule(CrabGame game, IHostApplicationLifetime lifeti
     {
         SocketMessageComponent click = (SocketMessageComponent)Context.Interaction;
         await click.DeferLoadingAsync(ephemeral: true);
-        var result = "I could not confirm your choice. Please try again.";
+        string result = "I could not confirm your choice. Please try again.";
 
         try
         {
-            var validClick = click.User is SocketGuildUser member
+            bool validClick = click.User is SocketGuildUser member
                 && member.Guild.Id == Context.Guild.Id
                 && click.Message.Author.Id == Context.Client.CurrentUser.Id;
 

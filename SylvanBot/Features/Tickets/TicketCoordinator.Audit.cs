@@ -14,7 +14,7 @@ public sealed partial class TicketCoordinator
     {
         TicketDetails details = ReadDetails(observation);
 
-        var duration = details.HasDuration ? details.DurationSeconds : null;
+        long? duration = details.HasDuration ? details.DurationSeconds : null;
 
         DateTimeOffset? expiry = observation.Timeout.TryGet(out DateTimeOffset until)
             ? until
@@ -41,14 +41,14 @@ public sealed partial class TicketCoordinator
         };
 
         ticket.Initialise(details.Comment ?? string.Empty, duration, expiry);
-        var canReview = !observation.RequiresApproval && await resolveReviewPermissionAsync(observation.ModeratorUserId);
+        bool canReview = !observation.RequiresApproval && await resolveReviewPermissionAsync(observation.ModeratorUserId);
         ticket.AcceptCreation(canReview, observation.RequiresApproval);
         db.Tickets.Add(ticket);
     }
 
     private static TicketDetails ReadDetails(ModerationAuditChange observation)
     {
-        var reason = observation.Reason;
+        string reason = observation.Reason;
 
         if (observation.ModeratorIsBot)
             return TicketDetails.ParseFields(duration: null, string.IsNullOrWhiteSpace(reason) ? "No reason attached to the audit log." : reason);
@@ -95,7 +95,7 @@ public sealed partial class TicketCoordinator
                     if (ticket.ExpirySuspended && ticket.Pending.RequestedBy is null)
                         continue;
 
-                    var canReview = ticket.Pending.RequestedBy is { } requester && await resolveReviewPermissionAsync(requester);
+                    bool canReview = ticket.Pending.RequestedBy is { } requester && await resolveReviewPermissionAsync(requester);
                     ticket.ConfirmTimeoutChange(observation.CreatedAtUtc, canReview);
                 }
                 else
@@ -113,14 +113,14 @@ public sealed partial class TicketCoordinator
                      && observation.PreviousTimeout > observation.CreatedAtUtc
                      && observation.Timeout.TryGet(out DateTimeOffset until))
             {
-                var seconds = Math.Max(val1: 1, (long)Math.Ceiling((until - ticket.CreatedAtUtc).TotalSeconds));
+                long seconds = Math.Max(val1: 1, (long)Math.Ceiling((until - ticket.CreatedAtUtc).TotalSeconds));
                 ulong? moderator = observation.ModeratorIsBot ? null : observation.ModeratorUserId;
-                var canReview = moderator.HasValue && !observation.RequiresApproval && await resolveReviewPermissionAsync(moderator.Value);
+                bool canReview = moderator.HasValue && !observation.RequiresApproval && await resolveReviewPermissionAsync(moderator.Value);
                 ticket.SetDuration(seconds, moderator, until, canReview, observation.RequiresApproval);
                 ticket.ObserveTimeoutWindow(until, observation.CreatedAtUtc);
 
                 if (ticket.Pending is { } pending
-                    && !(operationAudits.TryGetValue(pending.Id, out var audit) && audit > observation.AuditId))
+                    && !(operationAudits.TryGetValue(pending.Id, out ulong audit) && audit > observation.AuditId))
                     ticket.Pending = null;
             }
             else
@@ -160,9 +160,9 @@ public sealed partial class TicketCoordinator
                 && ticket.Action == observation.Action
                 && ticket.RoleId == observation.RoleId);
 
-        var capture = config.Enabled && automodEnabled && config.CaptureFromUtc <= observation.CreatedAtUtc;
+        bool capture = config.Enabled && automodEnabled && config.CaptureFromUtc <= observation.CreatedAtUtc;
 
-        var tracked = observation.Action != TicketAction.Role
+        bool tracked = observation.Action != TicketAction.Role
             || (observation.RoleId is { } role && config.TrackedRoleIds.Contains(checked((long)role)));
 
         if (capture

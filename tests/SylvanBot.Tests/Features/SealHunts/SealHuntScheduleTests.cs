@@ -31,7 +31,7 @@ public sealed class SealHuntScheduleTests
     {
         Random random = new Random(42);
 
-        var seconds = Enumerable.Range(0, 10000)
+        double[] seconds = Enumerable.Range(0, 10000)
             .Select(_ => SealHuntWorker.SampleClaimWindow(random).TotalSeconds)
             .Order()
             .ToArray();

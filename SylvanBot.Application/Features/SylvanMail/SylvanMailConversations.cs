@@ -17,7 +17,7 @@ public sealed class SylvanMailConversations(ISylvanMailForum forum, SylvanMailLi
 
         if (post?.ThreadId is { } existing)
         {
-            var becameUnread = post.ReceiveMail();
+            bool becameUnread = post.ReceiveMail();
 
             if (db.ChangeTracker.HasChanges())
                 await db.SaveChangesAsync(ct);

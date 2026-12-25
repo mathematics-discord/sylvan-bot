@@ -13,7 +13,7 @@ public sealed class BulkDeleteTranscriptTests
         DateTimeOffset timestamp = new DateTimeOffset(2026, 11, 6, 14, 34, 56, TimeSpan.FromHours(2));
 
         // Act
-        var text = Encoding.UTF8.GetString(BulkDeleteTranscript.Create([(timestamp, "general", "ratgirl", "hello 🐀 café")]));
+        string text = Encoding.UTF8.GetString(BulkDeleteTranscript.Create([(timestamp, "general", "ratgirl", "hello 🐀 café")]));
 
         // Assert
         text.ShouldBe("[12:34:56] #general ratgirl: hello 🐀 café\n");
@@ -27,10 +27,10 @@ public sealed class BulkDeleteTranscriptTests
     public void Create_MultilineContent_PrefixesEveryLine(string newline)
     {
         // Arrange
-        var content = $"  first{newline}{newline}\t\"quoted\" \\ backslash 🐀 café  {newline}";
+        string content = $"  first{newline}{newline}\t\"quoted\" \\ backslash 🐀 café  {newline}";
 
         // Act
-        var text = Encoding.UTF8.GetString(BulkDeleteTranscript.Create([(DateTimeOffset.UnixEpoch, "general", "alice", content)]));
+        string text = Encoding.UTF8.GetString(BulkDeleteTranscript.Create([(DateTimeOffset.UnixEpoch, "general", "alice", content)]));
 
         // Assert
         text.ShouldBe(
@@ -44,7 +44,7 @@ public sealed class BulkDeleteTranscriptTests
     public void Create_EmptyContent_StillIncludesMessageHeader()
     {
         // Act
-        var text = Encoding.UTF8.GetString(BulkDeleteTranscript.Create([(DateTimeOffset.UnixEpoch, "general", "alice", "")]));
+        string text = Encoding.UTF8.GetString(BulkDeleteTranscript.Create([(DateTimeOffset.UnixEpoch, "general", "alice", "")]));
 
         // Assert
         text.ShouldBe("[00:00:00] #general alice: \n");
@@ -54,7 +54,7 @@ public sealed class BulkDeleteTranscriptTests
     public void Create_NewlinesInLabels_CannotIntroduceUnprefixedLines()
     {
         // Act
-        var text = Encoding.UTF8.GetString(BulkDeleteTranscript.Create([(DateTimeOffset.UnixEpoch, "general\nchat", "alice\r\nbob", "hello")]));
+        string text = Encoding.UTF8.GetString(BulkDeleteTranscript.Create([(DateTimeOffset.UnixEpoch, "general\nchat", "alice\r\nbob", "hello")]));
 
         // Assert
         text.ShouldBe("[00:00:00] #general chat alice bob: hello\n");
@@ -64,7 +64,7 @@ public sealed class BulkDeleteTranscriptTests
     public void Create_ManyLongMessages_PreservesEveryRecordAndFullContent()
     {
         // Arrange
-        var content = new string('x', 4000);
+        string content = new string('x', 4000);
 
         (DateTimeOffset, string, string, string content)[] messages = Enumerable
             .Range(1, 100)
@@ -72,14 +72,14 @@ public sealed class BulkDeleteTranscriptTests
             .ToArray();
 
         // Act
-        var text = Encoding.UTF8.GetString(BulkDeleteTranscript.Create(messages));
+        string text = Encoding.UTF8.GetString(BulkDeleteTranscript.Create(messages));
 
         // Assert
-        var lines = text.Split('\n');
+        string[] lines = text.Split('\n');
         lines.Length.ShouldBe(101);
         lines[^1].ShouldBeEmpty();
 
-        for (var index = 0; index < messages.Length; index++)
+        for (int index = 0; index < messages.Length; index++)
             lines[index].ShouldBe($"[00:{(index + 1) / 60:00}:{(index + 1) % 60:00}] #general user{index + 1}: {content}");
     }
 }

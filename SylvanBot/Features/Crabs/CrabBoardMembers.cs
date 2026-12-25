@@ -21,7 +21,7 @@ internal sealed class CrabBoardMembers(Func<ulong, string?> lookup)
     internal static CrabBoardMembers FromSocket(DiscordSocketClient client, ulong guild, CrabBoards? boards = null)
     {
         SocketGuild? server = client.GetGuild(guild);
-        var loading = false;
+        bool loading = false;
 
         string? Username(ulong id)
         {
@@ -40,18 +40,18 @@ internal sealed class CrabBoardMembers(Func<ulong, string?> lookup)
 
     internal static string Profile(ulong id, string? username)
     {
-        var usable = !string.IsNullOrWhiteSpace(username)
+        bool usable = !string.IsNullOrWhiteSpace(username)
             && username.Length <= MaxUsernameLength
             && username
                 .All(ch => char.IsAsciiLetterOrDigit(ch) || ch is '_' or '.');
 
-        var label = usable ? username : $"User {id}";
+        string? label = usable ? username : $"User {id}";
         return $"`{label}`";
     }
 
     internal string Profile(ulong id)
     {
-        if (_labels.TryGetValue(id, out var label))
+        if (_labels.TryGetValue(id, out string? label))
             return label;
 
         label = Profile(id, lookup(id));

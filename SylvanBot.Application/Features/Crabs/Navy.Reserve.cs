@@ -17,21 +17,21 @@ public sealed partial class Navy
         if (!admirals.Contains(incumbent))
             throw new ArgumentException("Missing open tenure.", nameof(holders));
 
-        foreach (var number in admirals)
+        foreach (int number in admirals)
             ValidateNumber(number);
 
-        var strength = 0;
+        int strength = 0;
 
         foreach (Crab officer in officers)
         {
-            var qualifies = officer.Name.HasValue || officer.Expeditions >= 3 || admirals.Contains(officer.ServiceNumber);
+            bool qualifies = officer.Name.HasValue || officer.Expeditions >= 3 || admirals.Contains(officer.ServiceNumber);
             officers[officer.ServiceNumber - 1] = officer with { Active = qualifies };
 
             if (qualifies)
                 strength++;
         }
 
-        var required = RequiredStrength(officers);
+        int required = RequiredStrength(officers);
 
         foreach (Crab officer in officers)
         {
@@ -68,8 +68,8 @@ public sealed partial class Navy
             if (reserve.Active)
                 continue;
 
-            var donor = donors[next(donors.Count)];
-            var adjustment = Math.Max(0, checked(officers[donor - 1].Seniority - 1 - reserve.Expeditions));
+            int donor = donors[next(donors.Count)];
+            long adjustment = Math.Max(0, checked(officers[donor - 1].Seniority - 1 - reserve.Expeditions));
             officers[reserve.ServiceNumber - 1] = reserve with { Active = true, Adjustment = adjustment };
             donors.Add(reserve.ServiceNumber);
 
@@ -90,7 +90,7 @@ public sealed partial class Navy
     {
         List<CrabChange> changes = [];
 
-        for (var i = 0; i < Size; i++)
+        for (int i = 0; i < Size; i++)
             if (!ReferenceEquals(_personnel[i], original._personnel[i]))
                 changes.Add(new CrabChange(original._personnel[i], _personnel[i]));
 
@@ -100,7 +100,7 @@ public sealed partial class Navy
     // Maintain a floor, even after exceptional mobilisation or removal of a name.
     private static int RequiredStrength(Crab[] officers)
     {
-        var named = officers
+        int named = officers
             .Count(crab => crab.Name.HasValue);
 
         return Math.Clamp(named + 100, MinimumStrength, Size);
@@ -111,10 +111,10 @@ public sealed partial class Navy
     {
         Navy appointed = Rank(officers, incumbent);
 
-        for (var i = 0; i < appointed.Strength; i++)
+        for (int i = 0; i < appointed.Strength; i++)
         {
-            var index = appointed._serviceNumbers[i] - 1;
-            var grade = appointed._ranks.ForPosition(i + 1).Grade;
+            int index = appointed._serviceNumbers[i] - 1;
+            int grade = appointed._ranks.ForPosition(i + 1).Grade;
 
             if (grade > officers[index].CareerHigh)
                 officers[index] = officers[index] with { CareerHigh = grade };

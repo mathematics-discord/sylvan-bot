@@ -43,7 +43,7 @@ public sealed class PollTests
         StaffPoll poll = new StaffPoll { Id = 42, Question = "Tea?", Type = PollType.Anonymous, EndsAt = Deadline };
         poll.CastVote(123456789, PollChoice.Yea, default, Deadline.AddMinutes(-1));
 
-        var result = PollPresentation.ClosingAnnouncement(poll);
+        string result = PollPresentation.ClosingAnnouncement(poll);
 
         result.ShouldNotContain("123456789");
         result.ShouldContain("✅: 1");

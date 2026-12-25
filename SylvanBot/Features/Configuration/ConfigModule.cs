@@ -46,7 +46,7 @@ public sealed partial class ConfigModule(
 
         CrabSetup result = await crabs.ConfigureAsync(Context.Guild.Id, channel.Id, leaderboard.Id, lifetime.ApplicationStopping);
 
-        var reply = result == CrabSetup.Configured
+        string reply = result == CrabSetup.Configured
             ? $"Saved <#{channel.Id}> for play and <#{leaderboard.Id}> for the boards. Publication is scheduled."
             : "Choose separate gameplay and leaderboard channels.";
 
@@ -80,7 +80,7 @@ public sealed partial class ConfigModule(
         if (role is not null && role.Guild.Id != Context.Guild.Id)
             throw new BotCommandException("Choose a ping role from this guild. No settings changed.");
 
-        (SylvanMailSettings settings, var tagsReady) = await workflow.ConfigureAsync(
+        (SylvanMailSettings settings, bool tagsReady) = await workflow.ConfigureAsync(
             Context.Guild.Id,
             enable is null ? default : new DotNext.Optional<ulong>(enable.Id),
             role is null ? default : new DotNext.Optional<ulong>(role.Id),
@@ -116,7 +116,7 @@ public sealed partial class ConfigModule(
 
         await DeferAsync(ephemeral: true);
 
-        var response = (action, roleMention) switch
+        string response = (action, roleMention) switch
         {
             (RoleReactionAction.Add, { } targetRole) => await roleReactions.AddAsync(
                 Context.Guild,

@@ -19,13 +19,13 @@ public sealed class PostgresMessageCachePersistence(IDbContextFactory<BotDbConte
         await using BotDbContext db = await dbContextFactory.CreateDbContextAsync(ct);
         ImmutableArray<CachedMessageSnapshot>.Builder snapshots = ImmutableArray.CreateBuilder<CachedMessageSnapshot>();
 
-        foreach (var guildId in guildIds)
+        foreach (ulong guildId in guildIds)
         {
             ulong lastId = 0;
 
             while (true)
             {
-                var pageAfterId = lastId;
+                ulong pageAfterId = lastId;
 
                 List<CachedMessage> rows = await db
                     .CachedMessages.AsNoTracking()
@@ -52,7 +52,7 @@ public sealed class PostgresMessageCachePersistence(IDbContextFactory<BotDbConte
     public async Task SaveAsync(ulong botId, CachedMessageSnapshot snapshot, CancellationToken ct)
     {
         await using BotDbContext db = await dbContextFactory.CreateDbContextAsync(ct);
-        var json = JsonSerializer.Serialize(snapshot);
+        string json = JsonSerializer.Serialize(snapshot);
 
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"""
@@ -101,7 +101,7 @@ public sealed class PostgresMessageCachePersistence(IDbContextFactory<BotDbConte
                 JsonSerializer.Deserialize<CachedMessageSnapshot>(row.SnapshotJson, SnapshotJsonOptions)
                 ?? throw new InvalidDataException("Stored message snapshot is null.");
 
-            var consistent =
+            bool consistent =
                 snapshot.GuildId == row.GuildId
                 && snapshot.MessageId == row.MessageId
                 && snapshot.ChannelId != 0

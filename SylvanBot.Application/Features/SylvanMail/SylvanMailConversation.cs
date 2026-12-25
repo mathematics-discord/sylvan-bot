@@ -36,7 +36,7 @@ public sealed class SylvanMailConversation
 
     public bool ReceiveMail()
     {
-        var becameUnread = Status != Unread;
+        bool becameUnread = Status != Unread;
 
         if (becameUnread || Closed || ClosesAt.HasValue)
             Reopen(Unread);

@@ -17,7 +17,7 @@ public sealed class AnnouncementModule(AnnouncementRuntime announcements, IHostA
     {
         await DeferAsync(ephemeral: true);
 
-        var result = await announcements.PublishAsync(Context.Guild, modal.AnnouncementTitle, modal.Body, lifetime.ApplicationStopping);
+        string result = await announcements.PublishAsync(Context.Guild, modal.AnnouncementTitle, modal.Body, lifetime.ApplicationStopping);
 
         await FollowupAsync(result, ephemeral: true, allowedMentions: AllowedMentions.None);
     }

@@ -22,7 +22,7 @@ public sealed class WorkingHoursConfigurationView(DiscordSocketClient client, ID
             ? rules.ConfigurationProblems(settings, guild)
             : ["Member data is not ready; role reconciliation is pending."];
 
-        var target = settings.PingRoleId is { } id ? $"<@&{id}>" : "unset";
+        string target = settings.PingRoleId is { } id ? $"<@&{id}>" : "unset";
 
         return $"Working Hours: {(settings.Enabled ? "enabled" : "disabled")}\n"
             + $"Ping role: {target}\n"

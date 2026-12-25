@@ -35,7 +35,7 @@ public sealed partial class ConfigModule
                 .Select(id => $"<#{id}>")
                 .Chunk(75);
 
-            foreach (var page in pages)
+            foreach (string[] page in pages)
                 await FollowupAsync(string.Join(", ", page), ephemeral: true, allowedMentions: AllowedMentions.None);
         }
 
@@ -44,7 +44,7 @@ public sealed partial class ConfigModule
             if (destination is not IGuildChannel target || target.GuildId != Context.Guild.Id)
                 throw new BotCommandException("Choose a destination in this server.");
 
-            var supported = target is IMessageChannel or ICategoryChannel or IForumChannel or IMediaChannel;
+            bool supported = target is IMessageChannel or ICategoryChannel or IForumChannel or IMediaChannel;
 
             if (!supported)
                 throw new BotCommandException("Choose a message channel, category, or thread.");
@@ -52,7 +52,7 @@ public sealed partial class ConfigModule
             await DeferAsync(ephemeral: true);
             await hunts.SetDestinationAsync(Context.Guild.Id, target.Id, allow, lifetime.ApplicationStopping);
 
-            var text = allow
+            string text = allow
                 ? $"Added <#{target.Id}> to the seal hunt allow list."
                 : $"Removed the explicit allow-list entry for <#{target.Id}>.";
 

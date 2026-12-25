@@ -17,7 +17,7 @@ public sealed class ActivityService(IDbContextFactory<BotDbContext> contexts, Di
 
     public static decimal ResolveWeight(IReadOnlyDictionary<ulong, decimal> weights, ulong channelId, ulong parentId, ulong? categoryId)
     {
-        if (weights.TryGetValue(channelId, out var weight)
+        if (weights.TryGetValue(channelId, out decimal weight)
             || weights.TryGetValue(parentId, out weight)
             || (categoryId.HasValue && weights.TryGetValue(categoryId.Value, out weight)))
             return weight;
@@ -58,11 +58,11 @@ public sealed class ActivityService(IDbContextFactory<BotDbContext> contexts, Di
         IQueryable<ActivityMember> member = db.ActivityMembers
             .Where(row => row.GuildId == guild.Id && row.UserId == userId);
 
-        var exists = await member.AnyAsync(ct);
+        bool exists = await member.AnyAsync(ct);
 
         if (exists || !await AddMemberAsync(db, guild.Id, userId, value, ct))
         {
-            var updated = await member
+            int updated = await member
                 .Where(row => !row.OptedOut || value == 0)
                 .ExecuteUpdateAsync(update => update.SetProperty(row => row.Xp, value), ct);
 
@@ -104,29 +104,29 @@ public sealed class ActivityService(IDbContextFactory<BotDbContext> contexts, Di
                 if (message.Timestamp <= member.ResetAt)
                     return;
 
-                var duplicate = await db.ActivityAwards.AnyAsync(row => row.GuildId == channel.Guild.Id && row.MessageId == message.Id, ct);
+                bool duplicate = await db.ActivityAwards.AnyAsync(row => row.GuildId == channel.Guild.Id && row.MessageId == message.Id, ct);
 
                 if (duplicate)
                     return;
 
                 SocketGuildChannel parent = channel is SocketThreadChannel thread ? thread.ParentChannel : channel;
-                var categoryId = parent is SocketForumChannel forum ? forum.CategoryId : (parent as SocketTextChannel)?.CategoryId;
+                ulong? categoryId = parent is SocketForumChannel forum ? forum.CategoryId : (parent as SocketTextChannel)?.CategoryId;
 
                 Dictionary<ulong, decimal> weights = await db.ActivityWeights
                     .Where(row => row.GuildId == channel.Guild.Id)
                     .ToDictionaryAsync(row => row.ChannelId, row => row.Weight, ct);
 
-                var weight = ResolveWeight(weights, channel.Id, parent.Id, categoryId);
+                decimal weight = ResolveWeight(weights, channel.Id, parent.Id, categoryId);
                 DateTimeOffset now = DateTimeOffset.UtcNow;
                 DateTimeOffset cutoff = now.AddHours(-24);
 
-                var recent = await db.ActivityAwards
+                decimal recent = await db.ActivityAwards
                     .Where(row => row.GuildId == channel.Guild.Id && row.UserId == member.UserId && row.AwardedAt > cutoff)
                     .SumAsync(row => row.Xp, ct);
 
-                var xp = Award(weight, recent, settings.MaxDaily);
+                decimal xp = Award(weight, recent, settings.MaxDaily);
 
-                var newMember = db.Entry(member).State == EntityState.Detached;
+                bool newMember = db.Entry(member).State == EntityState.Detached;
 
                 if (newMember || xp > 0)
                 {
@@ -187,7 +187,7 @@ public sealed class ActivityService(IDbContextFactory<BotDbContext> contexts, Di
 
         while (true)
         {
-            var desired = DesiredRole(member, settings);
+            ulong desired = DesiredRole(member, settings);
 
             if (desired == 0 && settings.Role1Id == 0 && member.AssignedRoleId == 0)
                 return;
@@ -247,7 +247,7 @@ public sealed class ActivityService(IDbContextFactory<BotDbContext> contexts, Di
 
         ulong[] candidates = [settings.Role1Id, settings.Role2Id, member.AssignedRoleId];
 
-        var remove = candidates
+        ulong[] remove = candidates
             .Distinct()
             .Where(id => id != 0 && id != desired && user.RoleIds.Contains(id))
             .ToArray();

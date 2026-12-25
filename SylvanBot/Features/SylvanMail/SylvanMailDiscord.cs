@@ -26,8 +26,8 @@ public sealed class SylvanMailDiscord(
         mail.RequireMainReady();
         IGuildUser? member = await client.Rest.GetGuildUserAsync(guildId, message.AuthorId, Options(ct));
 
-        var name = member is null ? Format.Sanitize(message.Username) : $"<@{message.AuthorId}>";
-        var timestamp = message.Timestamp.UtcDateTime.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
+        string name = member is null ? Format.Sanitize(message.Username) : $"<@{message.AuthorId}>";
+        string timestamp = message.Timestamp.UtcDateTime.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
 
         return $"[{timestamp}] {name}: ";
     }
@@ -63,7 +63,7 @@ public sealed class SylvanMailDiscord(
         mail.RequireMainReady();
         await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
 
-        var enabled = await db.TicketConfigurations
+        bool enabled = await db.TicketConfigurations
             .AsNoTracking()
             .AnyAsync(config => config.GuildId == guildId && config.Enabled && config.DestinationChannelId != null, ct);
 
@@ -78,7 +78,7 @@ public sealed class SylvanMailDiscord(
             .Take(11)
             .ToListAsync(ct);
 
-        var hasMore = tickets.Count > 10;
+        bool hasMore = tickets.Count > 10;
 
         if (hasMore)
             tickets.RemoveAt(10);
@@ -148,7 +148,7 @@ public sealed class SylvanMailDiscord(
     public async Task<byte[]> DownloadAsync(SylvanMailAttachment attachment, CancellationToken ct)
     {
         // Only Discord attachment hosts. Never log signed URLs, HTTP exception messages or file content.
-        var validUrl =
+        bool validUrl =
             Uri.TryCreate(attachment.Url, UriKind.Absolute, out Uri? uri)
             && string.Equals(uri.Scheme, "https", StringComparison.OrdinalIgnoreCase)
             && (
@@ -170,8 +170,8 @@ public sealed class SylvanMailDiscord(
 
             await using Stream source = await response.Content.ReadAsStreamAsync(ct);
             await using MemoryStream destination = new MemoryStream();
-            var buffer = new byte[81920];
-            var count = await source.ReadAsync(buffer, ct);
+            byte[] buffer = new byte[81920];
+            int count = await source.ReadAsync(buffer, ct);
 
             while (count > 0)
             {

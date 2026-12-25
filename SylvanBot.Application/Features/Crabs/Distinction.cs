@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+
 namespace SylvanBot.Application.Features.Crabs;
 
 /// <summary>Scores dispatch power and seniority against 100,000 reproducible reference crews.</summary>
@@ -19,15 +21,15 @@ public static class Distinction
         ArgumentOutOfRangeException.ThrowIfLessThan(count, other: 2);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(count, ranks.Strength);
 
-        var first = version switch
+        int first = version switch
         {
             1 when ranks.Strength == Navy.Size => count < 41 ? 2 : 1,
             2 => 1,
             _ => throw new ArgumentOutOfRangeException(nameof(version)),
         };
 
-        var population = ranks.Strength - first + 1;
-        var draws = Math.Min(count, population - count);
+        int population = ranks.Strength - first + 1;
+        int draws = Math.Min(count, population - count);
 
         if (draws == 0)
             return 100_000;
@@ -35,9 +37,9 @@ public static class Distinction
         Force[] pool = new Force[population];
         Force total = default;
 
-        for (var i = 0; i < population; i++)
+        for (int i = 0; i < population; i++)
         {
-            var position = first + i;
+            int position = first + i;
             pool[i] = new Force(ranks.ForPosition(position).Cp, position);
             total += pool[i];
         }
@@ -45,9 +47,9 @@ public static class Distinction
         // The state and the partially shuffled permutation both continue across samples.
         SplitMix64 random = new SplitMix64(ranks.Strength, count);
         Force target = new Force(cp, positionSum);
-        var score = 0;
+        int score = 0;
 
-        for (var sample = 0; sample < 100_000; sample++)
+        for (int sample = 0; sample < 100_000; sample++)
         {
             if (sample % 256 == 0)
                 ct.ThrowIfCancellationRequested();
@@ -64,9 +66,9 @@ public static class Distinction
     {
         Force sum = default;
 
-        for (var i = 0; i < draws; i++)
+        for (int i = 0; i < draws; i++)
         {
-            var selected = i + random.Below(pool.Length - i);
+            int selected = i + random.Below(pool.Length - i);
             (pool[i], pool[selected]) = (pool[selected], pool[i]);
             sum += pool[i];
         }
@@ -74,7 +76,37 @@ public static class Distinction
         return sum;
     }
 
-    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Auto)]
+    // Order 02 fixes the exact stream for each (strength, count), independent of live randomness.
+    private struct SplitMix64(int strength, int count)
+    {
+        private ulong _state = 0x4352414200000000UL | ((ulong)strength << 16) | (uint)count;
+
+        internal int Below(int bound)
+        {
+            ulong range = (ulong)bound;
+            ulong threshold = unchecked(0UL - range) % range;
+            ulong word;
+
+            do
+                word = NextWord();
+            while (word < threshold);
+
+            return (int)(word % range);
+        }
+
+        private ulong NextWord()
+        {
+            unchecked
+            {
+                ulong z = _state += 0x9E3779B97F4A7C15UL;
+                z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9UL;
+                z = (z ^ (z >> 27)) * 0x94D049BB133111EBUL;
+                return z ^ (z >> 31);
+            }
+        }
+    }
+
+    [StructLayout(LayoutKind.Auto)]
     private readonly record struct Force(int Cp, int Positions)
     {
         public static Force operator +(Force x, Force y) => new Force(x.Cp + y.Cp, x.Positions + y.Positions);
@@ -90,36 +122,6 @@ public static class Distinction
                 return 1;
 
             return Positions > target.Positions ? 2 : 0;
-        }
-    }
-
-    // Order 02 fixes the exact stream for each (strength, count), independent of live randomness.
-    private struct SplitMix64(int strength, int count)
-    {
-        private ulong _state = 0x4352414200000000UL | ((ulong)strength << 16) | (uint)count;
-
-        internal int Below(int bound)
-        {
-            var range = (ulong)bound;
-            var threshold = unchecked(0UL - range) % range;
-            ulong word;
-
-            do
-                word = NextWord();
-            while (word < threshold);
-
-            return (int)(word % range);
-        }
-
-        private ulong NextWord()
-        {
-            unchecked
-            {
-                var z = _state += 0x9E3779B97F4A7C15UL;
-                z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9UL;
-                z = (z ^ (z >> 27)) * 0x94D049BB133111EBUL;
-                return z ^ (z >> 31);
-            }
         }
     }
 }

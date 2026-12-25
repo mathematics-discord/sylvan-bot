@@ -13,7 +13,7 @@ public sealed class TicketModeratorTests
         TicketModerator moderator = new TicketModerator { PromptRevision = displayed };
 
         // Act
-        var refresh = moderator.NeedsPromptRefresh(4);
+        bool refresh = moderator.NeedsPromptRefresh(4);
 
         // Assert
         refresh.ShouldBe(expected);
@@ -47,7 +47,7 @@ public sealed class TicketModeratorTests
         TicketModerator moderator = new TicketModerator { ActiveTicketId = 10, PromptRevision = 4, NextDeliveryUtc = now.AddHours(1) };
 
         // Act
-        var due = moderator.IsDeliveryDue(10, now);
+        bool due = moderator.IsDeliveryDue(10, now);
 
         // Assert
         due.ShouldBeFalse();

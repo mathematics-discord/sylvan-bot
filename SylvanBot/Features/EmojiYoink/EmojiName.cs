@@ -4,7 +4,7 @@ public static class EmojiName
 {
     public static string Normalize(string invokedSourceName)
     {
-        var suffixStart = invokedSourceName.LastIndexOf('~');
+        int suffixStart = invokedSourceName.LastIndexOf('~');
 
         if (
             suffixStart >= 0

@@ -50,7 +50,7 @@ public sealed class AutomodBanEnforcement(
         {
             await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
 
-            var outstanding = await db.AutomodBans
+            bool outstanding = await db.AutomodBans
                 .AnyAsync(OutstandingBanFor(guildId, userId), ct);
 
             RestGuild guild = await client.Rest.GetGuildAsync(guildId, Options(ct));

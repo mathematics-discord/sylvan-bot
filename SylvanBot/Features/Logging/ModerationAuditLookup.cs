@@ -26,7 +26,7 @@ public sealed class ModerationAuditLookup(DiscordSocketClient discordClient, ILo
         {
             RequestOptions request = new RequestOptions { CancelToken = lookupTimeout.Token };
 
-            for (var attempt = 0; attempt < 3; attempt++)
+            for (int attempt = 0; attempt < 3; attempt++)
             {
                 if (attempt > 0)
                     await Task.Delay(TimeSpan.FromSeconds(attempt), lookupTimeout.Token);
@@ -41,7 +41,7 @@ public sealed class ModerationAuditLookup(DiscordSocketClient discordClient, ILo
                 if (matchingEntries.Length == 1)
                     return matchingEntries[0].User?.Id;
 
-                var canMatchBan = attempt == 2 && matchingEntries.Length == 0;
+                bool canMatchBan = attempt == 2 && matchingEntries.Length == 0;
 
                 if (!canMatchBan || soleAuthorId is not { } authorId)
                     continue;

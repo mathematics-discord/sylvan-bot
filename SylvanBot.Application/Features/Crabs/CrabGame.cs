@@ -1,3 +1,4 @@
+using System.Net.Sockets;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using SylvanBot.Application.Infrastructure.Data;
@@ -64,7 +65,7 @@ public sealed partial class CrabGame(IDbContextFactory<BotDbContext> contexts, T
     // connection or cancelled read of COMMIT can leave us without an acknowledgement.
     private static bool MayHaveCommitted(Exception error)
     {
-        var interrupted = false;
+        bool interrupted = false;
 
         for (Exception? cause = error; cause is not null; cause = cause.InnerException)
         {
@@ -74,7 +75,7 @@ public sealed partial class CrabGame(IDbContextFactory<BotDbContext> contexts, T
 
             if (cause is TimeoutException
                 or IOException
-                or System.Net.Sockets.SocketException
+                or SocketException
                 or OperationCanceledException
                 or NpgsqlException { IsTransient: true, InnerException: null })
                 interrupted = true;

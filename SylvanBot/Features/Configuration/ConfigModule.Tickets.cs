@@ -19,8 +19,8 @@ public sealed partial class ConfigModule
     {
         await DeferAsync(ephemeral: true);
 
-        var trackedAddRoleNotExists = trackedAdd is not null && trackedAdd.Guild.Id != Context.Guild.Id;
-        var trackedRemoveRoleNotExists = trackedRemove is not null && trackedRemove.Guild.Id != Context.Guild.Id;
+        bool trackedAddRoleNotExists = trackedAdd is not null && trackedAdd.Guild.Id != Context.Guild.Id;
+        bool trackedRemoveRoleNotExists = trackedRemove is not null && trackedRemove.Guild.Id != Context.Guild.Id;
 
         if (trackedAddRoleNotExists || trackedRemoveRoleNotExists)
             throw new BotCommandException("Choose roles from this server.");
@@ -29,7 +29,7 @@ public sealed partial class ConfigModule
             throw new BotCommandException("Choose distinct ordinary roles to track and untrack.");
 
         TicketConfiguration configuration;
-        var viewOnly = enabled is null && channel is null && reminderMinutes is null && trackedAdd is null && trackedRemove is null;
+        bool viewOnly = enabled is null && channel is null && reminderMinutes is null && trackedAdd is null && trackedRemove is null;
 
         if (viewOnly)
             configuration = await ticketCoordinator.GetConfigurationAsync(Context.Guild.Id, lifetime.ApplicationStopping);
@@ -47,10 +47,10 @@ public sealed partial class ConfigModule
             ticketWorker.Wake();
         }
 
-        var destination = configuration.DestinationChannelId is null ? "unset" : $"<#{configuration.DestinationChannelId}>";
+        string destination = configuration.DestinationChannelId is null ? "unset" : $"<#{configuration.DestinationChannelId}>";
 
         IEnumerable<string> trackedRoles = configuration.TrackedRoleIds.Select(id => $"<@&{id}>");
-        var tracked = configuration.TrackedRoleIds.Count == 0 ? "None" : string.Join(", ", trackedRoles);
+        string tracked = configuration.TrackedRoleIds.Count == 0 ? "None" : string.Join(", ", trackedRoles);
 
         await ModifyOriginalResponseAsync(properties =>
         {

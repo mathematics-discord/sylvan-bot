@@ -19,7 +19,7 @@ public sealed class TicketBoundary(
         CancellationToken cancellationToken)
     {
         List<ModerationAuditChange> observations = [];
-        var cursor = string.Empty;
+        string cursor = string.Empty;
 
         while (true)
         {
@@ -31,14 +31,14 @@ public sealed class TicketBoundary(
             if (entries.GetArrayLength() == 0)
                 break;
 
-            var oldestId = ulong.MaxValue;
-            var reachedBoundary = false;
+            ulong oldestId = ulong.MaxValue;
+            bool reachedBoundary = false;
 
             foreach (JsonElement entry in entries.EnumerateArray())
 
                 try
                 {
-                    var auditId = TicketAuditReader.RequiredId(entry, "id");
+                    ulong auditId = TicketAuditReader.RequiredId(entry, "id");
                     oldestId = Math.Min(oldestId, auditId);
                     DateTimeOffset createdAt = SnowflakeUtils.FromSnowflake(auditId);
 
@@ -52,8 +52,8 @@ public sealed class TicketBoundary(
                 }
                 catch (Exception exception) when (exception is InvalidDataException or FormatException or JsonException)
                 {
-                    var audit = entry.TryGetProperty("id", out JsonElement id) ? id.ToString() : "missing";
-                    var action = entry.TryGetProperty("action_type", out JsonElement type) ? type.ToString() : "missing";
+                    string audit = entry.TryGetProperty("id", out JsonElement id) ? id.ToString() : "missing";
+                    string action = entry.TryGetProperty("action_type", out JsonElement type) ? type.ToString() : "missing";
 
                     logger.Error(
                         exception,
@@ -70,7 +70,7 @@ public sealed class TicketBoundary(
             if (oldestId == ulong.MaxValue)
                 throw new InvalidDataException("No valid audit IDs were supplied for pagination.");
 
-            var nextCursor = oldestId.ToString(CultureInfo.InvariantCulture);
+            string nextCursor = oldestId.ToString(CultureInfo.InvariantCulture);
 
             if (string.Equals(nextCursor, cursor, StringComparison.Ordinal))
                 throw new InvalidDataException("Discord audit pagination did not advance.");
@@ -167,12 +167,12 @@ public sealed class TicketBoundary(
 
     private async Task<JsonDocument> ReadAuditPageAsync(ulong guildId, string before, CancellationToken cancellationToken)
     {
-        var uri = $"https://discord.com/api/v10/guilds/{guildId}/audit-logs?limit=100";
+        string uri = $"https://discord.com/api/v10/guilds/{guildId}/audit-logs?limit=100";
 
         if (before.Length > 0)
             uri += $"&before={before}";
 
-        for (var attempt = 0;; attempt++)
+        for (int attempt = 0;; attempt++)
         {
             using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, uri);
             request.Headers.Authorization = new AuthenticationHeaderValue("Bot", discordOptions.Value.Token);
@@ -182,7 +182,7 @@ public sealed class TicketBoundary(
             if (response.StatusCode == HttpStatusCode.TooManyRequests && attempt < 3)
             {
                 using JsonDocument rateLimit = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
-                var seconds = rateLimit.RootElement.GetProperty("retry_after").GetDouble();
+                double seconds = rateLimit.RootElement.GetProperty("retry_after").GetDouble();
 
                 if (!double.IsFinite(seconds) || seconds < 0 || seconds > 300)
                     throw new HttpRequestException("Discord supplied an invalid audit retry interval.");

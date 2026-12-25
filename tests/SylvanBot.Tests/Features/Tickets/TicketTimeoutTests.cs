@@ -34,7 +34,7 @@ public sealed class TicketTimeoutTests
         Extend(ticket, Started.AddDays(90), Started.AddDays(28));
 
         // Act
-        var due = ticket.NeedsTimeoutRenewal(Started.AddDays(elapsedDays));
+        bool due = ticket.NeedsTimeoutRenewal(Started.AddDays(elapsedDays));
 
         // Assert
         due.ShouldBe(expected);
@@ -60,7 +60,7 @@ public sealed class TicketTimeoutTests
         Ticket ticket = Create();
 
         // Act
-        var due = ticket.NeedsTimeoutRenewal(Started.AddDays(6));
+        bool due = ticket.NeedsTimeoutRenewal(Started.AddDays(6));
 
         // Assert
         due.ShouldBeFalse();
@@ -75,10 +75,10 @@ public sealed class TicketTimeoutTests
         ticket.ExpirySuspended = true;
 
         // Act
-        var suspended = ticket.NeedsTimeoutRenewal(Started.AddDays(22));
+        bool suspended = ticket.NeedsTimeoutRenewal(Started.AddDays(22));
         ticket.ExpirySuspended = false;
         ticket.End(TicketStatus.Reverted);
-        var reverted = ticket.NeedsTimeoutRenewal(Started.AddDays(22));
+        bool reverted = ticket.NeedsTimeoutRenewal(Started.AddDays(22));
 
         // Assert
         suspended.ShouldBeFalse();
@@ -115,7 +115,7 @@ public sealed class TicketTimeoutTests
         // Arrange
         Ticket ticket = Create();
         Extend(ticket, Started.AddDays(90), Started.AddDays(28), requester: 3);
-        var historyCount = ticket.ModificationHistory.Count;
+        int historyCount = ticket.ModificationHistory.Count;
 
         // Act
         Extend(ticket, Started.AddDays(90), Started.AddDays(49));

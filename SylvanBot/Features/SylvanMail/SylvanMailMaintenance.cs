@@ -83,7 +83,7 @@ public sealed class SylvanMailMaintenance(
 
     private async Task MaintainAsync(CancellationToken stoppingToken)
     {
-        var restore = false;
+        bool restore = false;
         DateTimeOffset checkTagsAt = DateTimeOffset.MinValue;
 
         while (!stoppingToken.IsCancellationRequested)

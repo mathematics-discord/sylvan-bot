@@ -14,16 +14,16 @@ internal static class AutomodRuleList
     {
         List<string> pages = [];
         StringBuilder body = new StringBuilder();
-        var entryCount = 0;
+        int entryCount = 0;
 
         IEnumerable<AutomodRule> orderedRules = rules
             .OrderBy(rule => rule.Id);
 
         foreach (AutomodRule rule in orderedRules)
 
-        foreach (var entry in FormatEntries(rule))
+        foreach (string entry in FormatEntries(rule))
         {
-            var pageFull = entryCount == EntriesPerPage || body.Length + entry.Length + 1 > BodyLimit;
+            bool pageFull = entryCount == EntriesPerPage || body.Length + entry.Length + 1 > BodyLimit;
 
             if (pageFull)
             {
@@ -46,8 +46,8 @@ internal static class AutomodRuleList
         if (pages.Count == 0)
             pages.Add("No automod rules in this guild.");
 
-        var index = Math.Clamp(requestedPage, min: 0, pages.Count - 1);
-        var text = string.Create(CultureInfo.InvariantCulture, $"{Heading}Page {index + 1} of {pages.Count}\n\n{pages[index]}");
+        int index = Math.Clamp(requestedPage, min: 0, pages.Count - 1);
+        string text = string.Create(CultureInfo.InvariantCulture, $"{Heading}Page {index + 1} of {pages.Count}\n\n{pages[index]}");
         return (text, index, pages.Count);
     }
 
@@ -61,8 +61,8 @@ internal static class AutomodRuleList
         if (!duration.HasValue)
             return rule.Action == AutomodAction.Ban ? "Ban, permanent" : "Mute, unspecified duration";
 
-        var value = duration.Value;
-        var unit = "second";
+        long value = duration.Value;
+        string unit = "second";
 
         if (value > 0 && value % 86400 == 0)
         {
@@ -80,25 +80,25 @@ internal static class AutomodRuleList
             unit = "minute";
         }
 
-        var plural = value == 1 ? string.Empty : "s";
+        string plural = value == 1 ? string.Empty : "s";
         return string.Create(CultureInfo.InvariantCulture, $"{rule.Action}, {value} {unit}{plural}");
     }
 
     private static IEnumerable<string> FormatEntries(AutomodRule rule)
     {
-        var action = DescribeAction(rule);
-        var label = string.Create(CultureInfo.InvariantCulture, $"- #{rule.Id} ? {rule.MatchType} ? {action}");
+        string action = DescribeAction(rule);
+        string label = string.Create(CultureInfo.InvariantCulture, $"- #{rule.Id} ? {rule.MatchType} ? {action}");
         const string continuation = " (continued)";
         const string opening = " ? ||`";
         const string closing = "`||";
-        var patternLimit = BodyLimit - label.Length - continuation.Length - opening.Length - closing.Length - 1;
+        int patternLimit = BodyLimit - label.Length - continuation.Length - opening.Length - closing.Length - 1;
         StringBuilder pattern = new StringBuilder();
-        var continued = false;
+        bool continued = false;
 
         foreach (Rune rune in rule.Pattern.EnumerateRunes())
         {
             // Display dangerous delimiters and control characters literally without changing the stored rule.
-            var escaped = rune.Value switch
+            string escaped = rune.Value switch
             {
                 '`' => "\\u0060",
                 '|' => "\\u007C",

@@ -8,15 +8,15 @@ internal static class PollPresentation
 
     internal static MessageComponent Build(StaffPoll poll, int page = 1)
     {
-        var closed = poll.Status == PollStatus.Closed;
-        var verb = closed ? "ended" : "ends";
-        var heading = $"### Poll #{poll.Id:D3} by <@{poll.AuthorId}> — {verb} <t:{poll.EndsAt.ToUnixTimeSeconds()}:R>";
+        bool closed = poll.Status == PollStatus.Closed;
+        string verb = closed ? "ended" : "ends";
+        string heading = $"### Poll #{poll.Id:D3} by <@{poll.AuthorId}> — {verb} <t:{poll.EndsAt.ToUnixTimeSeconds()}:R>";
 
         ComponentBuilderV2 card = new ComponentBuilderV2()
             .WithTextDisplay($"{heading}\n{poll.Question}\n\n{Counts(poll)}")
             .WithSeparator();
 
-        var action = poll.Type == PollType.PublicWithComments ? "comment" : "vote";
+        string action = poll.Type == PollType.PublicWithComments ? "comment" : "vote";
 
         ActionRowBuilder buttons = new ActionRowBuilder()
             .WithButton("YEA", $"poll:{action}:Yea", ButtonStyle.Success, disabled: closed)
@@ -25,7 +25,7 @@ internal static class PollPresentation
 
         if (poll.Type != PollType.Anonymous)
         {
-            var pages = PageCount(poll);
+            int pages = PageCount(poll);
             page = Math.Clamp(page, min: 1, pages);
 
             card.WithTextDisplay(VoterList(poll, page))
@@ -41,7 +41,7 @@ internal static class PollPresentation
 
     internal static string ClosingAnnouncement(StaffPoll poll)
     {
-        var result = $"Poll #{poll.Id:D3} ended. {Counts(poll)}";
+        string result = $"Poll #{poll.Id:D3} ended. {Counts(poll)}";
 
         if (poll.Type == PollType.Anonymous || poll.Votes.Count == 0)
             return result;
@@ -54,9 +54,9 @@ internal static class PollPresentation
 
     private static string Counts(StaffPoll poll)
     {
-        var yea = poll.Votes.Count(vote => vote.Choice == PollChoice.Yea);
-        var nay = poll.Votes.Count(vote => vote.Choice == PollChoice.Nay);
-        var abstain = poll.Votes.Count(vote => vote.Choice == PollChoice.Abstain);
+        int yea = poll.Votes.Count(vote => vote.Choice == PollChoice.Yea);
+        int nay = poll.Votes.Count(vote => vote.Choice == PollChoice.Nay);
+        int abstain = poll.Votes.Count(vote => vote.Choice == PollChoice.Abstain);
 
         return $"✅: {yea} / ❌: {nay} / 🔘: {abstain}";
     }
@@ -66,7 +66,7 @@ internal static class PollPresentation
         if (poll.Votes.Count == 0)
             return "No votes yet.";
 
-        var size = PageSize(poll);
+        int size = PageSize(poll);
 
         IEnumerable<string> lines = poll.Votes
             .OrderBy(vote => vote.VotedAt)
@@ -80,7 +80,7 @@ internal static class PollPresentation
 
     private static string VoterLine(PollVote vote)
     {
-        var icon = vote.Choice switch
+        string icon = vote.Choice switch
         {
             PollChoice.Yea => "✅",
             PollChoice.Nay => "❌",
@@ -88,7 +88,7 @@ internal static class PollPresentation
             _ => throw new ArgumentOutOfRangeException(nameof(vote)),
         };
 
-        var comment = vote.Comment is null ? string.Empty : $": {vote.Comment}";
+        string comment = vote.Comment is null ? string.Empty : $": {vote.Comment}";
         return $"- {icon} - <@{vote.UserId}>{comment}";
     }
 }

@@ -48,7 +48,7 @@ public sealed partial class CrabModule(
 
         if (result is not Accepted accepted)
         {
-            var reason = result is Refusal refusal ? refusal.ToString() : result.Value.GetType().Name;
+            string reason = result is Refusal refusal ? refusal.ToString() : result.Value.GetType().Name;
             logger.Information("Crab call {CallId} refused {Outcome}", interaction.Id, reason);
             await ReplyToCallAsync(RefusalMessage(result));
             return;
@@ -78,7 +78,7 @@ public sealed partial class CrabModule(
         if (result.Deployment is not Voyage voyage)
             return default;
 
-        var promotions = 0;
+        int promotions = 0;
         Honour.Succession? change = null;
 
         foreach (Honour honour in voyage.Honours)
@@ -108,8 +108,8 @@ public sealed partial class CrabModule(
 
     private void LogAccepted(ulong id, Accepted result)
     {
-        var formation = result.Deployment is Voyage v ? CrabPresentation.FormationName(v.Formation, v.IsGrand) : "Inspection";
-        var (promotions, succession, restoration) = Honours(result);
+        string formation = result.Deployment is Voyage v ? CrabPresentation.FormationName(v.Formation, v.IsGrand) : "Inspection";
+        (int promotions, bool succession, bool restoration) = Honours(result);
 
         logger
             .ForContext("event_kind", "crab.accepted")

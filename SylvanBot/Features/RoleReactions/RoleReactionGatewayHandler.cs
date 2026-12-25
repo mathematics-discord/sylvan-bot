@@ -81,7 +81,7 @@ public sealed class RoleReactionGatewayHandler(DiscordSocketClient client, RoleR
 
     private Task Enqueue(ulong messageId, ulong channelId, SocketReaction reaction, bool added)
     {
-        var botReaction = reaction.UserId == client.CurrentUser.Id || (reaction.User.IsSpecified && reaction.User.Value.IsBot);
+        bool botReaction = reaction.UserId == client.CurrentUser.Id || (reaction.User.IsSpecified && reaction.User.Value.IsBot);
 
         if (botReaction || reaction.Channel is not IGuildChannel guildChannel)
             return Task.CompletedTask;

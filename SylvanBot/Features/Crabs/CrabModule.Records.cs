@@ -24,13 +24,13 @@ public sealed partial class CrabModule
     public async Task NamedAsync(IUser? user = null)
     {
         await DeferAsync(ephemeral: true);
-        var userId = user?.Id ?? Context.User.Id;
+        ulong userId = user?.Id ?? Context.User.Id;
         RankedCrab[] named = await records.NamedAsync(Context.Guild.Id, userId, Stopping);
 
         IEnumerable<string> names = named
             .Select(row => $"{icons.Get(row.Rank.SleeveKey)} {CrabPresentation.Identity(row)}");
 
-        var text = named.Length == 0 ? "No current names." : string.Join(separator: '\n', names);
+        string text = named.Length == 0 ? "No current names." : string.Join(separator: '\n', names);
         CrabBoardMembers members = new CrabBoardMembers(_ => (user ?? Context.User).Username);
         await ReplyAsync($"### Named by {members.Namer(userId)}\n{text}");
     }
@@ -77,7 +77,7 @@ public sealed partial class CrabModule
             history.LatestAppointment,
             Manifest: null);
 
-        var text = CrabPages.History(history, page: 0, now, icons.Get, Members);
+        string text = CrabPages.History(history, page: 0, now, icons.Get, Members);
         await OpenAsync(view, text);
     }
 
@@ -153,7 +153,7 @@ public sealed partial class CrabModule
 
     private async Task<string> ManifestTextAsync(CrabManifest manifest, int page)
     {
-        var numbers = manifest.Rows
+        int[] numbers = manifest.Rows
             .Skip(page * CrabManifest.PageSize)
             .Take(CrabManifest.PageSize)
             .Select(row => row.Number)

@@ -1,11 +1,9 @@
 ﻿using System.Diagnostics.CodeAnalysis;
-
-namespace SylvanBot.Features.WorkingHours;
-
-using DotNext;
 using Microsoft.EntityFrameworkCore;
 using SylvanBot.Application.Features.WorkingHours;
 using SylvanBot.Application.Infrastructure.Data;
+
+namespace SylvanBot.Features.WorkingHours;
 
 [SuppressMessage("ReSharper", "ClassNeverInstantiated.Global")]
 public sealed class WorkingHoursReconciler(
@@ -58,7 +56,7 @@ public sealed class WorkingHoursReconciler(
         IEnumerable<ulong> members = preferences.Keys
             .Union(holders);
 
-        foreach (var memberId in members)
+        foreach (ulong memberId in members)
         {
             ct.ThrowIfCancellationRequested();
 
@@ -89,7 +87,7 @@ public sealed class WorkingHoursReconciler(
         CancellationToken ct)
     {
         IGuildUser? member = guild.GetUser(memberId);
-        var eligible = member?.GuildPermissions.ModerateMembers == true;
+        bool eligible = member?.GuildPermissions.ModerateMembers == true;
 
         if (!eligible && preference is { Enabled: true })
         {
@@ -100,9 +98,9 @@ public sealed class WorkingHoursReconciler(
         if (member is null)
             return;
 
-        var active = settings.Enabled && preference is { Enabled: true, Window: { } window } && window.IsActive(time.GetUtcNow());
+        bool active = settings.Enabled && preference is { Enabled: true, Window: { } window } && window.IsActive(time.GetUtcNow());
 
-        Optional<bool> desired = settings.DesiredPingRole(eligible, preference?.Enabled == true, active);
+        DotNext.Optional<bool> desired = settings.DesiredPingRole(eligible, preference?.Enabled == true, active);
 
         if (!desired.HasValue || member.RoleIds.Contains(target) == desired.Value)
             return;
