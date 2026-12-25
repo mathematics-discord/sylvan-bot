@@ -26,7 +26,7 @@ public sealed class SpamDetector(TimeProvider timeProvider)
 
         if (now >= _nextCleanup)
         {
-            foreach (var entry in _members.Where(entry => entry.Value.ExpiresAt < now))
+            foreach (KeyValuePair<(ulong GuildId, ulong UserId), MemberBursts> entry in _members.Where(entry => entry.Value.ExpiresAt < now))
                 _members.Remove(entry.Key);
 
             _nextCleanup = now.AddMinutes(1);
@@ -52,7 +52,7 @@ public sealed class SpamDetector(TimeProvider timeProvider)
         observations[id] = timestamp;
         DateTimeOffset cutoff = observations.Values.Max().AddSeconds(-windowSeconds);
 
-        foreach (var entry in observations.Where(entry => entry.Value < cutoff))
+        foreach (KeyValuePair<ulong, DateTimeOffset> entry in observations.Where(entry => entry.Value < cutoff))
             observations.Remove(entry.Key);
 
         DateTimeOffset expiresAt = timeProvider.GetUtcNow().AddSeconds(windowSeconds);
