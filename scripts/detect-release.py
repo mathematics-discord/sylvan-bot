@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Select the newest valid batch on a push's first-parent history."""
+"""Select a release from a push or recover the current batch on master."""
 
 import json
 import os
@@ -9,6 +9,22 @@ import sys
 from pathlib import Path
 
 from release_batch import git, release_from_commits
+from release_version import version_key
+
+
+def recover_release(head, requested):
+    version = requested.removeprefix("v")
+    version_key(version)
+    current = json.loads(git("show", f"{head}:version.json"))["version"]
+    if version != current:
+        raise ValueError(f"Requested v{version}, but master is at v{current}.")
+
+    # Later commits may repair the workflow without being part of the release.
+    batch = git("log", "--first-parent", "-1", "--format=%H", "--no-renames",
+                "--diff-filter=A", head, "--", f".changes/v{version}.md").strip()
+    if not batch:
+        raise ValueError(f"No committed release notes found for v{version}.")
+    return detect_release(git("rev-parse", f"{batch}^1").strip(), batch)
 
 
 def detect_release(before, after):
@@ -47,8 +63,11 @@ def detect_release(before, after):
 
 
 def main():
-    result = detect_release(os.environ.get("RELEASE_BEFORE", ""),
-                            os.environ.get("RELEASE_AFTER", ""))
+    head = os.environ.get("RELEASE_AFTER", "")
+    if version := os.environ.get("RELEASE_VERSION"):
+        result = recover_release(head, version)
+    else:
+        result = detect_release(os.environ.get("RELEASE_BEFORE", ""), head)
     if path := os.environ.get("GITHUB_OUTPUT"):
         with Path(path).open("a", encoding="utf-8") as output:
             for key, value in result.items():

@@ -22,8 +22,13 @@ def texts(messages):
 
 
 class ReleaseAnnouncementTests(unittest.TestCase):
-    def test_successful_master_push_announces_selected_batch(self):
-        env = {"GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/master",
+    def test_successful_master_deployment_announces_selected_batch(self):
+        for event in ("push", "workflow_dispatch"):
+            with self.subTest(event=event):
+                self.check_announcement(event)
+
+    def check_announcement(self, event):
+        env = {"GITHUB_EVENT_NAME": event, "GITHUB_REF": "refs/heads/master",
                "DEPLOY_RESULT": "success", "RELEASE_BEFORE": "a" * 40,
                "RELEASE_AFTER": "b" * 40, "DISCORD_RELEASE_WEBHOOK_URL": "https://example.invalid"}
         notes = "# v1.2.3\n## General\n### Changed\n- Visible change.\n"
@@ -34,8 +39,18 @@ class ReleaseAnnouncementTests(unittest.TestCase):
         release.assert_called_once_with("a" * 40, "b" * 40)
         post.assert_called_once()
 
-    def test_manual_nonmaster_and_failed_deployments_do_not_announce(self):
-        for event, ref, result in [("workflow_dispatch", "refs/heads/master", "success"),
+    def test_missing_webhook_fails_the_announcement_job(self):
+        env = {"GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_REF": "refs/heads/master",
+               "DEPLOY_RESULT": "success"}
+        with patch.dict(announce.os.environ, env, clear=True), \
+                patch.object(announce, "release_from_commits", return_value=(("1.2.3", "notes"), "")), \
+                self.assertRaisesRegex(RuntimeError, "DISCORD_RELEASE_WEBHOOK_URL"):
+            announce.main()
+
+    def test_other_events_nonmaster_and_failed_deployments_do_not_announce(self):
+        for event, ref, result in [("pull_request", "refs/heads/master", "success"),
+                                   ("workflow_dispatch", "refs/heads/master", "failure"),
+                                   ("workflow_dispatch", "refs/heads/staging", "success"),
                                    ("push", "refs/heads/feature/test", "success"),
                                    ("push", "refs/heads/master", "failure")]:
             with self.subTest(event=event, ref=ref, result=result), \
@@ -106,49 +121,25 @@ class ReleaseAnnouncementTests(unittest.TestCase):
         messages = announce.build_messages("1.2.3", notes, NOTES_URL)
 
         self.assertEqual(messages, [announce.container_message(
-            "1.2.3", [f"<@&{announce.MODERATORS_ROLE_ID}>", "## Moderation\n### Fixed\n- A visible fix."])])
+            "1.2.3", ["## Moderation\n### Fixed\n- A visible fix."])])
 
-    def test_moderation_release_pings_moderators_and_visible_staff_roles_only(self):
-        notes = ("# v1.2.3\n## Moderation\n### Fixed\n"
-                 "- <@&1522665207225127034> can edit tickets.\n"
-                 "- <@&1522665207225127034> can use @everyone and <@123> safely.\n"
-                 "## Internal\n### Changed\n- <@&456> hidden details.\n")
-
+    def test_explicit_mentions_never_ping_in_any_webhook_payload(self):
+        entry = "- <@&1328097118644338779> <@123> @everyone @here " + "x" * 200 + "\n"
+        notes = "# v1.2.3\n## Moderation\n### Fixed\n" + entry * 30
         messages = announce.build_messages("1.2.3", notes, NOTES_URL)
-
-        self.assertEqual(messages[0]["allowed_mentions"],
-                         {"parse": [], "roles": [announce.MODERATORS_ROLE_ID, "1522665207225127034"]})
-        self.assertIn(f"<@&{announce.MODERATORS_ROLE_ID}>", texts(messages))
-
-    def test_nonmoderation_release_does_not_ping_moderators(self):
-        for section in ["General", "Administration", "Internal"]:
-            with self.subTest(section=section):
-                notes = f"# v1.2.3\n## {section}\n### Changed\n- A change.\n"
-                messages = announce.build_messages("1.2.3", notes, NOTES_URL)
-                self.assertEqual(messages[0]["allowed_mentions"], {"parse": []})
-
-    def test_repeated_staff_mentions_ping_each_role_once_across_parts(self):
-        notes = ("# v1.2.3\n## Moderation\n### Fixed\n"
-                 + "".join("- <@&1522665207225127034> " + "x" * 200 + "\n" for _ in range(60)))
-        messages = announce.build_messages("1.2.3", notes, NOTES_URL)
-
         self.assertGreater(len(messages), 1)
-        roles = [role for message in messages for role in message["allowed_mentions"].get("roles", [])]
-        self.assertEqual(roles, [announce.MODERATORS_ROLE_ID, "1522665207225127034"])
 
-    def test_webhook_requires_discord_to_confirm_requested_role_mentions(self):
-        message = announce.container_message("1.2.3", [f"<@&{announce.MODERATORS_ROLE_ID}>"])
-        for confirmed in [[], [announce.MODERATORS_ROLE_ID]]:
-            with self.subTest(confirmed=confirmed):
-                response = io.BytesIO(json.dumps({"id": "123", "mention_roles": confirmed}).encode())
-                response.status = 200
-                with patch.object(announce, "urlopen", return_value=response) as request:
-                    if confirmed:
-                        announce.post("https://example.invalid", [message])
-                    else:
-                        with self.assertRaisesRegex(RuntimeError, "did not confirm all role mentions"):
-                            announce.post("https://example.invalid", [message])
-                request.assert_called_once()
+        def receipt(request, timeout):
+            response = io.BytesIO(b'{"id": "123"}')
+            response.status = 200
+            return response
+
+        with patch.object(announce, "urlopen", side_effect=receipt) as send:
+            announce.post("https://example.invalid", messages)
+        self.assertEqual(send.call_count, len(messages))
+        for call in send.call_args_list:
+            payload = json.loads(call.args[0].data)
+            self.assertEqual(payload["allowed_mentions"], {"parse": []})
 
     def test_large_release_keeps_footer_once_at_end_within_discord_limits(self):
         notes = ("# v1.2.3\n## Moderation\n### Fixed\n"
@@ -164,12 +155,10 @@ class ReleaseAnnouncementTests(unittest.TestCase):
         self.assertNotIn("Hidden detail", output)
         for number in range(60):
             self.assertEqual(output.count(f"- Fix {number}:"), 1)
-        self.assertEqual(output.count(f"<@&{announce.MODERATORS_ROLE_ID}>"), 1)
-        for number, message in enumerate(messages):
+        for message in messages:
             self.assertLessEqual(sum(announce.length(text) for text in texts([message])), 4000)
             self.assertLessEqual(1 + len(message["components"][0]["components"]), 40)
-            self.assertEqual(message["allowed_mentions"],
-                             {"parse": [], "roles": [announce.MODERATORS_ROLE_ID]} if number == 0 else {"parse": []})
+            self.assertEqual(message["allowed_mentions"], {"parse": []})
 
     def test_footer_can_move_to_next_message_without_overflow(self):
         header = "# v1.2.3\n## Moderation\n### Fixed\n- "

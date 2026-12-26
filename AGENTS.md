@@ -71,8 +71,7 @@ means `ModerateMembers`, Community means `BanMembers`, Senior means `ViewAuditLo
 
 For Changie, write user-visible behaviour in ordinary language and put implementation details in `Internal`. Group `Moderation` fragments by minimum
 audience unless a different count is requested. Use the literal tier mention and “and above” where applicable. Role IDs are in
-`docs/src/data/roles.json`. Refer to Administrators by name. Release announcements ping each affected staff role once, including Moderators when
-moderators are affected.
+`docs/src/data/roles.json`. Refer to Administrators by name. Discord release announcements must ping each explicitly mentioned staff role.
 
 For each GitHub issue closed by a change, add a separate `General` Changie fragment with the exact body
 `[Issue #id](<github_url>) (GITHUB_ISSUE_TITLE) closed`, substituting the issue number, URL, and exact GitHub issue title.

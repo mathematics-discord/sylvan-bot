@@ -22,7 +22,8 @@ If a push contains several batches, CD selects the newest valid one. It scans,
 builds and deploys that exact commit; later changes in the push are excluded.
 All three CodeQL scans must succeed before image or documentation publication.
 Production deployment uses the SHA-tagged image and announces the selected
-batch after success. Documentation deployment runs independently after scanning.
+batch after success. Discord announcements never ping anyone, even when the
+notes contain mentions. Documentation deployment runs independently after scanning.
 
 Deployment runs queue (up to 100 pending runs) without cancelling earlier runs.
 GitHub orders them by when they enter the queue, not by push time. Rerunning a failed run
@@ -30,12 +31,27 @@ keeps its original push range and batch SHA; it does not pick up the latest
 master. A rerun can redeploy that older release, and rerunning a successful
 announcement can post it again. There is no manual arbitrary-image route.
 
-## Reviewing a deployment
+## Recovering a release
 
-Staging selects the pushed commit. Production selects the batch commit.
-To apply production configuration without publishing a release, run **Deploy
-Sylvan Bot to VPS** manually on master. This keeps the installed image and
-does not announce a release. A configuration change can reconnect the bot.
+If an amended push broke release detection, run **Deploy Sylvan Bot to VPS**
+on `master`. Enter the current version in `release_version` and leave
+`deploy_image` unchecked. For example, to recover v1.8.6, run
+
+```sh
+gh workflow run deploy-production.yml --ref master -f release_version=v1.8.6
+```
+
+The workflow finds the commit that added that version's notes, validates it
+against its first parent, and scans, builds, and deploys that exact commit.
+Later commits can fix the workflow without changing the image. A successful
+deployment posts the announcement again, so check Discord before retrying.
+If only the announcement failed, rerun the failed job.
+
+Leave the version blank and tick `deploy_image` to deploy the tip of master
+silently. Leave both inputs at their defaults to apply configuration only.
+A configuration change can reconnect the bot.
+
+## Reviewing a deployment
 
 The plan compares the selected Git template with the installed base on
 ratvps. Identical templates proceed automatically. For a change, open the

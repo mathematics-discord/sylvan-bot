@@ -70,6 +70,33 @@ class ReleaseDetectionTests(unittest.TestCase):
         after = self.batch("1.1.0-alpha.1")
         self.assertEqual(detect.detect_release(self.before, after)["version"], "1.1.0-alpha.1")
 
+    def test_recovery_after_rewritten_push_selects_batch_before_workflow_fix(self):
+        self.write("version.json", '{"version": "1.1.0"}')
+        replaced = self.commit()
+        self.git("reset", "--hard", self.before)
+        batch = self.batch()
+        self.write("workflow.yml", "recovery support")
+        head = self.commit()
+        with self.assertRaises(ValueError):
+            detect.detect_release(replaced, head)
+        self.assertEqual(detect.recover_release(head, "v1.1.0"), {
+            "has_release": "true", "version": "1.1.0", "image_tag": "v1.1.0",
+            "source_sha": batch, "before_sha": self.before})
+
+    def test_recovery_rejects_old_or_missing_batch(self):
+        self.batch()
+        self.write("version.json", '{"version": "1.2.0"}')
+        head = self.commit()
+        for version in ("1.1.0", "v1.2.0", "master"):
+            with self.subTest(version=version), self.assertRaises(ValueError):
+                detect.recover_release(head, version)
+
+    def test_recovery_rejects_notes_added_separately(self):
+        self.write("version.json", '{"version": "1.1.0"}')
+        self.commit()
+        with self.assertRaises(ValueError):
+            detect.recover_release(self.batch(), "1.1.0")
+
     def test_existing_notes_edit_skips(self):
         before = self.batch()
         self.write(".changes/v1.1.0.md", "Corrected notes")
@@ -110,6 +137,7 @@ class ReleaseDetectionTests(unittest.TestCase):
         result = detect.detect_release(self.before, after)
         self.assertEqual(result["source_sha"], after)
         self.assertEqual(result["before_sha"], parent)
+        self.assertEqual(detect.recover_release(after, "1.1.0"), result)
 
     def test_missing_or_unrelated_history_fails(self):
         after = self.batch()
