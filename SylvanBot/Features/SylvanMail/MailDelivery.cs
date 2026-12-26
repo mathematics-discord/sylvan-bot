@@ -120,7 +120,7 @@ public sealed class MailDelivery(MailClient mail, IHostApplicationLifetime lifet
 
             string reason = error switch
             {
-                RateLimitedException => "Discord rate-limited the request. No automatic retry.",
+                RateLimitedException => "A rate limit blocked the request.",
                 HttpException => "Discord refused the request. No automatic retry.",
                 BotCommandException => error.Message,
                 _ => "No automatic resend.",

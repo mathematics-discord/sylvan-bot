@@ -16,7 +16,7 @@ partial class BotDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261221033151_RetireSylvanMailDeliveryRecords";
+    public override string LastMigrationId => "20261226183059_SimplifyModMailResolution";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -992,12 +992,6 @@ partial class BotDbContextModelSnapshot : ModelSnapshot
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid");
 
-                b.Property<bool>("Closed")
-                    .HasColumnType("boolean");
-
-                b.Property<DateTimeOffset?>("ClosesAt")
-                    .HasColumnType("timestamp with time zone");
-
                 b.Property<bool>("CreationStarted")
                     .HasColumnType("boolean");
 
@@ -1056,11 +1050,6 @@ partial class BotDbContextModelSnapshot : ModelSnapshot
             {
                 b.Property<long>("GuildId")
                     .HasColumnType("bigint");
-
-                b.Property<int>("CloseAfterHours")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("integer")
-                    .HasDefaultValue(24);
 
                 b.Property<long>("ForumId")
                     .HasColumnType("bigint");

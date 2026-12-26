@@ -32,7 +32,12 @@ public sealed class MailSilences(IDbContextFactory<BotDbContext> contexts)
             if (!duration.TryGet(out string? replacement))
             {
                 current.End(now);
-                return (current, post.ReopenIfClosed(now) ? post : default(Optional<SylvanMailConversation>));
+
+                if (post.Status != SylvanMailStatus.Resolved)
+                    return (current, default);
+
+                post.Unresolve();
+                return (current, post);
             }
 
             current.ExpiresAt = SylvanMailSilence.ParseExpiry(replacement, now);

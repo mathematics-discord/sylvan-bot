@@ -53,8 +53,7 @@ public sealed class MailRuntime(
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
         await mail.MainReady.WaitAsync(ct);
-        // Bulk forum updates must not delay the minute-by-minute closure check.
-        await Task.WhenAll(ReadAsync(ct), MaintainAsync(MailMaintenance.Close, ct), MaintainAsync(MailMaintenance.Refresh, ct));
+        await Task.WhenAll(ReadAsync(ct), MaintainAsync(ct));
     }
 
     private async Task ReadAsync(CancellationToken ct)
@@ -77,7 +76,7 @@ public sealed class MailRuntime(
                 token => work switch
                 {
                     InboundMail incoming => members.ReceiveAsync(incoming, token),
-                    StaffPost post => replies.DiscussAsync(post, token),
+                    StaffPost post => replies.PrepareDraftAsync(post, token),
                     Confirmation confirmation => replies.ConfirmAsync(confirmation, token),
                     _ => throw new InvalidOperationException(),
                 },
@@ -141,7 +140,6 @@ public sealed class MailRuntime(
             return;
 
         // Discord.NET awaits this handler. Never keep RESUMED behind a full mailbox.
-        using CancellationTokenSource budget = new CancellationTokenSource(CallbackBudget);
         using CancellationTokenSource admission = new CancellationTokenSource(TimeSpan.FromMilliseconds(250));
 
         try
@@ -150,18 +148,7 @@ public sealed class MailRuntime(
         }
         catch (OperationCanceledException)
         {
-            await AttemptAsync(
-                logger,
-                lifetime,
-                "mark read",
-                thread.Id,
-                async ct =>
-                {
-                    logger.Warning("ModMail staff post {SourceId} was not queued", message.Id);
-                    using MailboxLease mailbox = await EnterAsync(ct);
-                    await replies.DiscussAsync(post, ct, allowDraft: false);
-                },
-                budget.Token);
+            logger.Warning("ModMail staff post {SourceId} was not queued", message.Id);
         }
         catch (ChannelClosedException)
         {
@@ -189,7 +176,7 @@ public sealed class MailRuntime(
             seconds: 1);
     }
 
-    private async Task MaintainAsync(MailMaintenance work, CancellationToken ct)
+    private async Task MaintainAsync(CancellationToken ct)
     {
         using PeriodicTimer timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
 
@@ -198,7 +185,7 @@ public sealed class MailRuntime(
             if (!mail.IsMainReady)
                 continue;
 
-            if (work == MailMaintenance.Refresh && _retrySettings)
+            if (_retrySettings)
                 _retrySettings = !await AttemptAsync(logger, lifetime, "load settings", 0, configuration.LoadAsync, ct);
 
             if (!configuration.Current.HasValue)
@@ -208,11 +195,11 @@ public sealed class MailRuntime(
 
             try
             {
-                candidates = await cases.CandidatesAsync(work, ct);
+                candidates = await cases.CandidatesAsync(ct);
             }
             catch (Exception error) when (!ct.IsCancellationRequested)
             {
-                logger.Warning("ModMail {Work} query failed: {Error}", work, error.GetType().Name);
+                logger.Warning("ModMail maintenance query failed: {Error}", error.GetType().Name);
                 continue;
             }
 
@@ -225,7 +212,7 @@ public sealed class MailRuntime(
 
                 try
                 {
-                    await forum.MaintainAsync(work, id, ct);
+                    await forum.MaintainAsync(id, ct);
                 }
                 catch (Exception error) when (!ct.IsCancellationRequested)
                 {

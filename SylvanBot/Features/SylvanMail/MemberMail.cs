@@ -89,7 +89,7 @@ public sealed class MemberMail(
 
                 if (existing is not null)
                 {
-                    ping = await cases.ReceiveAsync(mapped, existing.IsArchived, ct);
+                    ping = await cases.ReceiveAsync(mapped, ct);
 
                     if (!await forum.OpenForDeliveryAsync(existing, ct))
                         existing = null;
@@ -115,7 +115,6 @@ public sealed class MemberMail(
             return;
         }
 
-        Task alert = ping && !opening ? forum.PingAsync(settings, thread) : Task.CompletedTask;
         SylvanMailDeliveryOutcome result = await delivery.PublishAsync(thread, payload, default, dm.Id, ct);
 
         if (result.State == SylvanMailDeliveryState.Delivered)
@@ -129,15 +128,18 @@ public sealed class MemberMail(
                     token => SendTicketListAsync(thread, dm.UserId, token))
                 : Task.CompletedTask;
 
-            await Task.WhenAll(alert, summary, delivery.NotifyAsync(dm.Channel, "Delivered to the Moderation Team"));
+            await Task.WhenAll(summary, delivery.NotifyAsync(dm.Channel, "Delivered to the Moderation Team"));
         }
         else
             await Task.WhenAll(
-                alert,
                 delivery.NotifyAsync(dm.Channel, result.MemberDetail),
                 delivery.ReportAsync(thread, dm.Id, result.StaffDetail, reply: false));
 
-        if (!opening || post.StatusPending)
+        // A concurrent ping can take the only available send slot on an idle thread.
+        if (ping && !opening)
+            await forum.PingAsync(settings, thread);
+
+        if (post.Status == SylvanMailStatus.Unresolved && (!opening || post.StatusPending))
             await forum.SyncAsync(post, ct, destination, thread);
     }
 
@@ -159,12 +161,12 @@ public sealed class MemberMail(
             return (existing, recovered);
         }
 
-        ForumTag? unread = forum.FindStatusTag(destination, SylvanMailStatus.Unread);
+        ForumTag? unresolved = forum.FindStatusTag(destination, SylvanMailStatus.Unresolved);
 
-        if (unread is null && destination.Flags.HasFlag(ChannelFlags.RequireTag))
-            throw new BotCommandException("The ModMail forum requires the Unread tag.");
+        if (unresolved is null && destination.Flags.HasFlag(ChannelFlags.RequireTag))
+            throw new BotCommandException("The ModMail forum requires the Unresolved tag.");
 
-        ForumTag[] tags = unread is { } tag ? [tag] : [];
+        ForumTag[] tags = unresolved is { } tag ? [tag] : [];
 
         EmbedBuilder embed = new EmbedBuilder()
             .WithDescription(
@@ -214,7 +216,7 @@ public sealed class MemberMail(
         if (created.GuildId != settings.GuildId || created.ParentChannelId != destination.Id)
             throw new BotCommandException("Discord returned a post outside the ModMail forum.");
 
-        bool pending = unread is null || !created.AppliedTags.Contains(unread.Value.Id);
+        bool pending = unresolved is null || !created.AppliedTags.Contains(unresolved.Value.Id);
         await cases.RecordThreadAsync(post, created.Id, pending, DateTimeOffset.UtcNow.AddDays(1), ct);
         return (post, created);
     }

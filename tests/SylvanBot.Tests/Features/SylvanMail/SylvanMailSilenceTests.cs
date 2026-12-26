@@ -48,9 +48,9 @@ public sealed class SylvanMailSilenceTests
         SylvanMailSilence silence = CreateSilence();
         DateTimeOffset restored = Start.AddMinutes(20);
         SylvanMailConversation post = Post();
-        post.Resolve(Start.AddHours(1));
+        post.Unresolve();
         MailSilences.Change(post, silence, default, restored).Reopened.HasValue.ShouldBeFalse();
-        post.ClosesAt.ShouldBe(Start.AddHours(1));
+        post.Status.ShouldBe(SylvanMailStatus.Unresolved);
         SylvanMailSilence[] history = [silence];
 
         history.ShouldNotContain(SylvanMailSilence.Covering(1, 2, Start.AddTicks(-1)));
@@ -66,8 +66,7 @@ public sealed class SylvanMailSilenceTests
     {
         SylvanMailSilence silence = CreateSilence();
         SylvanMailConversation post = Post();
-        post.Resolve(silence.ExpiresAt);
-        post.Closed = true;
+        post.Resolve();
         SylvanMailSilence[] history = [silence];
 
         history.ShouldContain(SylvanMailSilence.Covering(1, 2, silence.ExpiresAt.AddTicks(-1)));
@@ -77,7 +76,6 @@ public sealed class SylvanMailSilenceTests
             .Message.ShouldBe("<@2> can already send messages to ModMail.");
 
         silence.EndedAt.ShouldBeNull();
-        post.Closed.ShouldBeTrue();
         post.Status.ShouldBe(SylvanMailStatus.Resolved);
     }
 
@@ -87,14 +85,13 @@ public sealed class SylvanMailSilenceTests
         SylvanMailConversation post = Post();
         DateTimeOffset noon = Start.AddHours(12);
         SylvanMailSilence first = MailSilences.Change(post, default, "1h", noon.AddHours(-1)).Silence;
-        post.Resolve(noon);
-        post.Closed = true;
+        post.Resolve();
 
         SylvanMailSilence next = MailSilences.Change(post, first, "30m", noon.AddMinutes(10)).Silence;
         first.EndedAt.ShouldBe(noon);
+        post.Status.ShouldBe(SylvanMailStatus.Resolved);
         next.StartedAt.ShouldBe(noon.AddMinutes(10));
         next.ExpiresAt.ShouldBe(noon.AddMinutes(40));
-        post.Closed.ShouldBeTrue();
 
         SylvanMailSilence[] history = [first, next];
         history.ShouldContain(SylvanMailSilence.Covering(1, 2, noon.AddMinutes(-1)));
@@ -112,18 +109,15 @@ public sealed class SylvanMailSilenceTests
         history.ShouldNotContain(SylvanMailSilence.Covering(1, 3, Start));
     }
 
-    [TestCase(true)]
-    [TestCase(false)]
-    public void ManualUnsilenceReopensClosedOrOverduePosts(bool closed)
+    [Test]
+    public void ManualUnsilenceReopensResolvedPostsWithoutArmingAPing()
     {
         SylvanMailConversation post = Post();
-        post.Resolve(Start.AddMinutes(5));
-        post.Closed = closed;
+        post.Resolve();
         post.StatusPending = false;
 
         MailSilences.Change(post, CreateSilence(), default, Start.AddMinutes(10)).Reopened.Value.ShouldBeSameAs(post);
-        post.Closed.ShouldBeFalse();
-        post.ClosesAt.ShouldBeNull();
+        post.ReceiveMail().ShouldBeFalse();
         post.Status.ShouldBe(SylvanMailStatus.Unresolved);
         post.StatusPending.ShouldBeTrue();
     }

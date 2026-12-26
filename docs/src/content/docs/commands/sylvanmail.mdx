@@ -1,6 +1,6 @@
 ---
 title: /config sylvanmail
-description: Set the private mail forum, notification role, and closing delay.
+description: Set the private mail forum and notification role.
 ---
 
 import RoleMention from '../../../components/RoleMention.astro';
@@ -17,7 +17,7 @@ on the forum itself.
 2. Grant **View Channel** and **Send Messages in Threads** to the staff who
 should handle mail. Anyone who can write in a ModMail post can reply to
 the member and use the conversation commands.
-3. Create three tags named exactly **Unread**, **Unresolved**, and **Resolved**.
+3. Create two tags named exactly **Unresolved** and **Resolved**.
 Capitalisation matters. Emoji are optional.
 
 ### Choose who gets notified
@@ -27,24 +27,12 @@ Capitalisation matters. Emoji are optional.
 ```
 
 Choose both the forum and the role the first time. Sylvan pings that role
-when a post opens for a new conversation or changes to **Unread**. Choosing
-a role here doesn't grant it access to the forum.
+when a conversation starts or a member's DM reopens a resolved conversation.
+Choosing a role here doesn't grant it access to the forum.
 
 To change one setting later, supply just that option. If you move ModMail,
 keep the old forum private. Its posts stay there, and Sylvan stops handling
-replies and scheduled closures in that forum.
+replies in that forum.
 
-### Set the closing delay
-
-By default, Sylvan archives a post 24 hours after staff resolve it.
-Choose 6, 12, 24, 36, 48, or 72 hours with `close-after`.
-
-```text
-/config sylvanmail close-after:12 hours
-```
-
-Posts already scheduled to close keep their deadlines.
-
-If Sylvan reports a missing tag, restore its exact name in the forum
-settings. If the forum requires a tag, a missing **Unread** tag prevents
-new conversations from opening.
+If a tag goes missing, restore its exact name in the forum settings.
+If the forum requires a tag, new conversations need **Unresolved**.

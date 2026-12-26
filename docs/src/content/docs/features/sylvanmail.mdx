@@ -70,18 +70,16 @@ send. Old reactions can still be visible.
 
 ## Manage a conversation
 
-Sylvan pings the configured role when it creates a post or when a member's
-DM changes the post to **Unread**. Further DMs stay quiet while the post
-is **Unread**. Any staff message, including a private comment or a draft,
-changes **Unread** to **Unresolved**.
+Sylvan pings the configured role when a new conversation starts. The post
+stays **Unresolved** while you and the member talk. Further DMs, staff
+comments, and drafts don't trigger another ping.
 
-Run `/modmail resolve` in the post when you're done. Sylvan marks it
-**Resolved** and tells you when it will archive the post. Staff can keep
-talking. Running the command again keeps the same deadline.
+Run `/modmail resolve` when you're done. Sylvan marks the post **Resolved**
+and archives it immediately. The next DM from the member reopens the same
+post, marks it **Unresolved**, and pings the role once.
 
-Use `/modmail unresolve` to reopen the post, cancel the deadline, and mark
-it **Unresolved**. A new DM from the member also reopens the conversation
-and marks it **Unread**.
+Use `/modmail unresolve` to reopen the post yourself. This keeps the
+conversation quiet, including the member's next DM.
 
 ### Temporarily stop incoming messages
 
@@ -96,9 +94,8 @@ Staff can still send replies. Running the command again replaces the
 remaining time with the new duration, starting now.
 
 The silence expires without a reminder or any change to the post. To lift
-it early, run `/modmail unsilence`. ModMail tells the member. If the post
-has closed or its deadline has passed, Sylvan reopens it as **Unresolved**.
-A future closing time stays in place.
+it early, run `/modmail unsilence`. ModMail tells the member and reopens a
+resolved conversation without pinging staff.
 
 <RoleMention id="administrators" /> can
-[set the forum, notification role, and closing delay](../../commands/sylvanmail/#administrator-configuration).
+[set the forum and notification role](../../commands/sylvanmail/#administrator-configuration).

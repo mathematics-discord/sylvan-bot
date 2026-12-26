@@ -65,20 +65,12 @@ public sealed partial class ConfigModule(
             destination.GuildId == Context.Guild.Id && destination.GetChannelType() == ChannelType.Text;
     }
 
-    [SlashCommand("sylvanmail", "Configure the private ModMail forum, notification role and closing delay")]
+    [SlashCommand("sylvanmail", "Configure the private ModMail forum and notification role")]
     public async Task SylvanMailAsync(
         [Summary("enable", "The private forum for ModMail")] [ChannelTypes(ChannelType.Forum)]
         IChannel? enable = null,
-        [Summary("role", "The role to ping when a post is created or becomes Unread")]
-        IRole? role = null,
-        [Summary("close-after", "Hours to wait after resolving a post")]
-        [Choice("6 hours", value: 6)]
-        [Choice("12 hours", value: 12)]
-        [Choice("24 hours", value: 24)]
-        [Choice("36 hours", value: 36)]
-        [Choice("48 hours", value: 48)]
-        [Choice("72 hours", value: 72)]
-        int? closeAfter = null)
+        [Summary("role", "The role to ping for new conversations and DMs that reopen resolved ones")]
+        IRole? role = null)
     {
         await DeferAsync(ephemeral: true);
 
@@ -95,13 +87,11 @@ public sealed partial class ConfigModule(
             Context.Guild.Id,
             enable is null ? default : new DotNext.Optional<ulong>(enable.Id),
             role is null ? default : new DotNext.Optional<ulong>(role.Id),
-            closeAfter is null ? default : new DotNext.Optional<int>(closeAfter.Value),
             ct);
 
         await ModifyOriginalResponseAsync(properties =>
         {
-            properties.Content = $"ModMail uses <#{settings.ForumId}> and notifies <@&{settings.RoleId}>. Newly resolved posts close after {
-                settings.CloseAfterHours} hours.";
+            properties.Content = $"ModMail uses <#{settings.ForumId}> and notifies <@&{settings.RoleId}>.";
 
             properties.AllowedMentions = AllowedMentions.None;
         });

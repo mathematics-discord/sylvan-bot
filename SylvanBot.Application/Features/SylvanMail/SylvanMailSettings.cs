@@ -9,6 +9,4 @@ public sealed class SylvanMailSettings
     public ulong ForumId { get; set; }
 
     public ulong RoleId { get; set; }
-
-    public int CloseAfterHours { get; set; } = 24;
 }

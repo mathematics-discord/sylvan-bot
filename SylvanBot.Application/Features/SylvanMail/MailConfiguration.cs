@@ -24,12 +24,8 @@ public sealed class MailConfiguration(IDbContextFactory<BotDbContext> contexts)
         ulong guildId,
         Optional<ulong> forumId,
         Optional<ulong> roleId,
-        Optional<int> closeAfterHours,
         CancellationToken ct)
     {
-        if (closeAfterHours is { HasValue: true, Value: not (6 or 12 or 24 or 36 or 48 or 72) })
-            throw new BotCommandException("Choose a closing delay of 6, 12, 24, 36, 48 or 72 hours.");
-
         await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
 
         SylvanMailSettings? saved = await db.SylvanMailSettings
@@ -49,7 +45,6 @@ public sealed class MailConfiguration(IDbContextFactory<BotDbContext> contexts)
 
         saved.ForumId = forumId.Or(saved.ForumId);
         saved.RoleId = roleId.Or(saved.RoleId);
-        saved.CloseAfterHours = closeAfterHours.Or(saved.CloseAfterHours);
 
         await db.SaveChangesAsync(ct);
         return _current = saved;

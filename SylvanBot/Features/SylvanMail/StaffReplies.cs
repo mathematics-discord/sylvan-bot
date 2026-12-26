@@ -32,50 +32,37 @@ public sealed class StaffReplies(
     internal StaffPost Snapshot(IUserMessage message, SocketThreadChannel thread) =>
         new StaffPost(message, thread, message.Content ?? string.Empty, PingedReplyId(message), message.ReferencedMessage?.Author.Id);
 
-    internal async Task DiscussAsync(StaffPost post, CancellationToken ct, bool allowDraft = true)
+    internal async Task PrepareDraftAsync(StaffPost post, CancellationToken ct)
     {
         SocketThreadChannel thread = post.Thread;
-        MailRead read = await cases.MarkReadAsync(thread.Guild.Id, thread.ParentChannel.Id, thread.Id, ct);
+        IUserMessage source = post.Message;
+        DateTimeOffset created = SnowflakeUtils.FromSnowflake(source.Id);
 
-        if (!read.Mapped)
+        if (!CanRegister(created, _started, DateTimeOffset.UtcNow) || _drafts.ContainsKey(source.Id))
             return;
 
-        try
-        {
-            if (!allowDraft)
-                return;
+        if (!(await ParseReplyAsync(thread, post.Content, post.PingedReplyId, post.ReferencedAuthor, ct)).HasValue)
+            return;
 
-            IUserMessage source = post.Message;
-            DateTimeOffset created = SnowflakeUtils.FromSnowflake(source.Id);
+        if (!(await cases.RecipientAsync(thread.Guild.Id, thread.ParentChannel.Id, thread.Id, ct)).HasValue)
+            return;
 
-            if (!CanRegister(created, _started, DateTimeOffset.UtcNow) || _drafts.ContainsKey(source.Id))
-                return;
+        DateTimeOffset now = DateTimeOffset.UtcNow;
 
-            if (!(await ParseReplyAsync(thread, post.Content, post.PingedReplyId, post.ReferencedAuthor, ct)).HasValue)
-                return;
+        if (Expires(created) <= now)
+            return;
 
-            DateTimeOffset now = DateTimeOffset.UtcNow;
+        foreach (ulong id in _drafts.Keys)
+            if (ExpiresAt(id) <= now)
+                _drafts.Remove(id);
 
-            if (Expires(created) <= now)
-                return;
+        // A send control without the cancel marker looks like a delivery receipt.
+        await source.AddReactionAsync(new Emoji(Cancel), ReactionOptions(ct));
+        _drafts.Add(source.Id, DraftStatus.Pending);
 
-            foreach (ulong id in _drafts.Keys)
-                if (ExpiresAt(id) <= now)
-                    _drafts.Remove(id);
-
-            // A send control without the cancel marker looks like a delivery receipt.
-            await source.AddReactionAsync(new Emoji(Cancel), ReactionOptions(ct));
-            _drafts.Add(source.Id, DraftStatus.Pending);
-
-            await Task.WhenAll(
-                source.AddReactionAsync(new Emoji(Anonymous), ReactionOptions(ct)),
-                source.AddReactionAsync(new Emoji(Signed), ReactionOptions(ct)));
-        }
-        finally
-        {
-            if (read.Changed.TryGet(out SylvanMailConversation? changed))
-                await forum.SyncAsync(changed, ct);
-        }
+        await Task.WhenAll(
+            source.AddReactionAsync(new Emoji(Anonymous), ReactionOptions(ct)),
+            source.AddReactionAsync(new Emoji(Signed), ReactionOptions(ct)));
     }
 
     // Gateway overflow never inspects reader-owned draft state.
@@ -187,7 +174,8 @@ public sealed class StaffReplies(
     {
         try
         {
-            ulong userId = await cases.RecipientAsync(thread.GuildId, thread.ParentChannelId, thread.Id, ct);
+            if (!(await cases.RecipientAsync(thread.GuildId, thread.ParentChannelId, thread.Id, ct)).TryGet(out ulong userId))
+                throw new BotCommandException("The conversation is no longer mapped to this post.");
 
             DotNext.Optional<string> reply = await ParseReplyAsync(
                 thread,

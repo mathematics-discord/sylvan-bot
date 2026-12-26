@@ -14,10 +14,10 @@ public sealed class ModMailModule(
     MailRuntime runtime,
     IHostApplicationLifetime lifetime) : SlashCommandBase
 {
-    [SlashCommand("resolve", "Resolve this conversation and schedule it to close")]
+    [SlashCommand("resolve", "Resolve and archive this conversation now")]
     public Task ResolveAsync() => UpdateStatusAsync(resolve: true);
 
-    [SlashCommand("unresolve", "Reopen this conversation and cancel any scheduled closure")]
+    [SlashCommand("unresolve", "Reopen this conversation without pinging staff")]
     public Task UnresolveAsync() => UpdateStatusAsync(resolve: false);
 
     [SlashCommand("silence", "Temporarily stop incoming messages from this user")]
@@ -31,7 +31,7 @@ public sealed class ModMailModule(
             (SylvanMailSilence silence, _) = await silences.ChangeAsync(threadId, duration, ct);
             string dm = MailSilences.SilenceMessage(silence.ExpiresAt, reason);
             string notice = SilenceNotice(moderatorId, silence.UserId, silence.ExpiresAt);
-            return WithDeliveryWarning(notice, await delivery.NotifyAsync(silence.UserId, dm));
+            await SetReplyAsync(WithDeliveryWarning(notice, await delivery.NotifyAsync(silence.UserId, dm)));
         });
 
     [SlashCommand("unsilence", "Restore this user's ability to send messages to ModMail")]
@@ -47,7 +47,7 @@ public sealed class ModMailModule(
             if (reopened.TryGet(out SylvanMailConversation? post) && await forum.SyncAsync(post, ct) != Updated)
                 notice += " Sylvan could not confirm the post update.";
 
-            return WithDeliveryWarning(notice, await delivery.NotifyAsync(userId, MailSilences.RestoredMessage));
+            await SetReplyAsync(WithDeliveryWarning(notice, await delivery.NotifyAsync(userId, MailSilences.RestoredMessage)));
         });
 
     internal static string SilenceNotice(ulong moderatorId, ulong userId, DateTimeOffset expiry) =>
@@ -59,32 +59,44 @@ public sealed class ModMailModule(
     private static string WithDeliveryWarning(string notice, bool notified) =>
         notified ? notice : $"{notice} Sylvan could not confirm delivery of the DM to the user.";
 
-    private static string FormatReply(PostUpdate outcome, DateTimeOffset? deadline, ulong moderatorId)
-    {
-        string notice = deadline is { } closesAt
-            ? $"Resolved by <@{moderatorId}>. This post closes <t:{closesAt.ToUnixTimeSeconds()}:R>."
-            : $"Marked unresolved by <@{moderatorId}>.";
-
-        return outcome switch
-        {
-            AlreadyDue => $"This post was already scheduled to close <t:{deadline!.Value.ToUnixTimeSeconds()}:R>.",
-            Updated => notice,
-            Missing => $"{notice} The status was saved, but the mapped post is missing.",
-            Unconfirmed => $"{notice} The status was saved, but the post update could not be confirmed.",
-            TagPending => $"{notice} Sylvan will retry applying the tag. Ask an administrator to check the forum tag names.",
-            _ => throw new ArgumentOutOfRangeException(nameof(outcome)),
-        };
-    }
-
     private Task UpdateStatusAsync(bool resolve) =>
         RunInPostAsync(async (threadId, moderatorId, ct) =>
         {
-            (SylvanMailConversation post, bool due) = await cases.ResolveAsync(threadId, resolve, ct);
-            PostUpdate outcome = due ? AlreadyDue : await forum.SyncAsync(post, ct);
-            return FormatReply(outcome, post.ClosesAt, moderatorId);
+            SylvanMailConversation post = await cases.ResolveAsync(threadId, resolve, ct);
+            string notice = resolve ? $"Resolved by <@{moderatorId}>." : $"Marked unresolved by <@{moderatorId}>.";
+
+            // Finish the public response while the thread is writable. A failed response must not prevent archival.
+            PostUpdate outcome;
+
+            try
+            {
+                if (resolve)
+                    await SetReplyAsync(notice);
+            }
+            finally
+            {
+                outcome = await forum.SyncAsync(post, ct);
+            }
+
+            if (resolve && outcome == Updated)
+                return;
+
+            string reply = outcome switch
+            {
+                Updated => notice,
+                Missing => $"{notice} The status was saved, but the mapped post is missing.",
+                Unconfirmed => $"{notice} The status was saved, but the post update could not be confirmed.",
+                TagPending => $"{notice} Sylvan will retry applying the tag. Ask an administrator to check the forum tag names.",
+                _ => throw new ArgumentOutOfRangeException(nameof(outcome)),
+            };
+
+            if (resolve)
+                await FollowupAsync(reply, ephemeral: true, allowedMentions: AllowedMentions.None);
+            else
+                await SetReplyAsync(reply);
         });
 
-    private async Task RunInPostAsync(Func<ulong, ulong, CancellationToken, Task<string>> action)
+    private async Task RunInPostAsync(Func<ulong, ulong, CancellationToken, Task> action)
     {
         if (Context.Channel is not SocketThreadChannel thread
             || Context.User is not SocketGuildUser moderator
@@ -94,21 +106,21 @@ public sealed class ModMailModule(
         await DeferAsync(ephemeral: false);
         CancellationToken ct = lifetime.ApplicationStopping;
         using MailboxLease mailbox = await runtime.EnterAsync(ct);
-        string reply;
 
         try
         {
-            reply = await action(thread.Id, moderator.Id, ct);
+            await action(thread.Id, moderator.Id, ct);
         }
         catch (BotCommandException exception)
         {
-            reply = exception.Message;
+            await SetReplyAsync(exception.Message);
         }
+    }
 
-        await ModifyOriginalResponseAsync(properties =>
+    private Task SetReplyAsync(string reply) =>
+        ModifyOriginalResponseAsync(properties =>
         {
             properties.Content = reply;
             properties.AllowedMentions = AllowedMentions.None;
         });
-    }
 }

@@ -15,8 +15,6 @@ public sealed class SylvanMailPersistence
 
         builder.Property(item => item.GuildId).ValueGeneratedNever();
 
-        builder.Property(item => item.CloseAfterHours).HasDefaultValue(24);
-
         builder.HasIndex(item => item.Slot).IsUnique();
 
         builder.HasIndex(item => item.ForumId).IsUnique();

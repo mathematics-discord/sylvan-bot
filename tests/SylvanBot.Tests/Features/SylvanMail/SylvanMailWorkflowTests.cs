@@ -27,45 +27,6 @@ public sealed class SylvanMailWorkflowTests
         MemberMail.TicketLine(1, linked).ShouldBe(details + " | https://discord.com/channels/1/5/6");
     }
 
-    [Test]
-    public void UnmappedDiscussionCannotPrepareADraft()
-    {
-        MailRead read = MailRead.Apply(default);
-        read.Mapped.ShouldBeFalse();
-        read.Changed.HasValue.ShouldBeFalse();
-    }
-
-    [TestCase(SylvanMailStatus.Unresolved)]
-    [TestCase(SylvanMailStatus.Resolved)]
-    [TestCase(SylvanMailStatus.LegacyUnresolved)]
-    [TestCase(null)]
-    public void MappedDiscussionAllowsDraftsWithoutTakingPendingWork(SylvanMailStatus? status)
-    {
-        SylvanMailConversation post = new SylvanMailConversation { Status = status, StatusPending = true };
-        MailRead read = MailRead.Apply(post);
-
-        read.Mapped.ShouldBeTrue();
-        read.Changed.HasValue.ShouldBeFalse();
-        post.Status.ShouldBe(status);
-        post.StatusPending.ShouldBeTrue();
-    }
-
-    [Test]
-    public void FirstDiscussionReturnsTheChangedPostForSyncEvenWithoutATrigger()
-    {
-        SylvanMailConversation post = new SylvanMailConversation { Status = SylvanMailStatus.Unread, ThreadId = 10 };
-        MailRead read = MailRead.Apply(post);
-
-        read.Mapped.ShouldBeTrue();
-        read.Changed.Value.Id.ShouldBe(post.Id);
-        read.Changed.Value.ThreadId.ShouldBe(10UL);
-        read.Changed.Value.Status.ShouldBe(SylvanMailStatus.Unresolved);
-        read.Changed.Value.StatusPending.ShouldBeTrue();
-        Parse("discussion", 42, false, false).HasValue.ShouldBeFalse();
-        MailRead.Apply(post).Changed.HasValue.ShouldBeFalse();
-        post.StatusPending.ShouldBeTrue();
-    }
-
     [TestCase("\U0001F574", "From staff: ")]
     [TestCase("\U0001F9CD", "From alice: ")]
     public void VerifiedReceiptDeterminesAttribution(string emoji, string prefix) =>
@@ -104,14 +65,6 @@ public sealed class SylvanMailWorkflowTests
     }
 
     [Test]
-    public void ReopeningAnArchivedUnreadThreadSchedulesRepairWithoutAnotherPing()
-    {
-        SylvanMailConversation post = new SylvanMailConversation { Status = SylvanMailStatus.Unread };
-        post.ReceiveMail(needsReopen: true).ShouldBeFalse();
-        post.StatusPending.ShouldBeTrue();
-    }
-
-    [Test]
     public void SignedReplyReservesSpaceForTheUsernameInEachChunk()
     {
         string prefix = Prefix(Signed, "alice");
@@ -138,19 +91,6 @@ public sealed class SylvanMailWorkflowTests
         chunks[0].Length.ShouldBe(limit - 1);
         chunks[1].StartsWith("\U0001F9CD", StringComparison.Ordinal).ShouldBeTrue();
         string.Concat(chunks).ShouldBe(body);
-    }
-
-    [Test]
-    public void ReopeningCancelsAnAlreadySelectedClosure()
-    {
-        SylvanMailConversation post = new SylvanMailConversation();
-        post.Resolve(Start);
-        (post.ClosesAt <= Start).ShouldBeTrue();
-        post.ReceiveMail();
-        (post.ClosesAt <= Start).ShouldBeFalse();
-        post.Resolve(Start);
-        post.ReopenIfClosed(Start).ShouldBeTrue();
-        (post.ClosesAt <= Start).ShouldBeFalse();
     }
 
     [Test]

@@ -2,6 +2,16 @@
 
 Release notes are curated by hand with [Changie](https://changie.dev/).
 
+# v1.8.6 - 2026-12-26
+
+## Moderation
+
+### Fixed
+
+- Fixed a ModMail delivery issue that could leave staff with a ping and no message. ModMail now pings only when a conversation starts or a member’s DM
+  reopens a resolved conversation. Further messages and staff replies stay quiet. `/modmail resolve` marks the post **Resolved** and archives it
+  immediately. `/modmail unresolve` reopens it quietly. The `close-after` setting is gone. On existing **Unread** posts, replace the tag with
+  **Unresolved** manually.
 # v1.8.5 - 2026-12-25
 
 ## General

@@ -5,6 +5,5 @@ public enum PostUpdate
     Updated,
     TagPending,
     Missing,
-    Unconfirmed,
-    AlreadyDue
+    Unconfirmed
 }

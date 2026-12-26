@@ -35,7 +35,7 @@ public sealed class MailCases(IDbContextFactory<BotDbContext> contexts)
             db.Add(post);
         }
 
-        post.ReceiveMail();
+        post.Unresolve();
         post.CreationStarted = true;
         await db.SaveChangesAsync(ct);
         return post;
@@ -45,7 +45,6 @@ public sealed class MailCases(IDbContextFactory<BotDbContext> contexts)
     {
         await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
         db.Attach(post);
-        post.ReceiveMail();
         post.ThreadId = threadId;
         post.StatusPending = pending;
         post.NextRefreshAt = refresh;
@@ -70,68 +69,48 @@ public sealed class MailCases(IDbContextFactory<BotDbContext> contexts)
             .ExecuteUpdateAsync(update => update.SetProperty(item => item.Retired, valueExpression: true), ct);
     }
 
-    public async Task<bool> ReceiveAsync(SylvanMailConversation post, bool needsReopen, CancellationToken ct)
+    public async Task<bool> ReceiveAsync(SylvanMailConversation post, CancellationToken ct)
     {
-        if (!post.NeedsUpdate(needsReopen))
+        if (post.Status == SylvanMailStatus.Unresolved)
             return false;
 
         await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
         db.Attach(post);
-        bool ping = post.ReceiveMail(needsReopen);
+
+        if (!post.ReceiveMail())
+            return false;
+
         await db.SaveChangesAsync(ct);
-        return ping;
+        return true;
     }
 
-    public async Task<MailRead> MarkReadAsync(ulong guildId, ulong forumId, ulong threadId, CancellationToken ct)
+    public async Task<Optional<ulong>> RecipientAsync(ulong guildId, ulong forumId, ulong threadId, CancellationToken ct)
     {
         await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
 
-        SylvanMailConversation? post = await db.SylvanMailConversations
-            .Where(item => !item.Retired && item.GuildId == guildId && item.ForumId == forumId)
-            .SingleOrDefaultAsync(item => item.ThreadId == threadId, ct);
+        ulong? recipient = await db.SylvanMailConversations
+            .Where(item => !item.Retired && item.GuildId == guildId && item.ForumId == forumId && item.ThreadId == threadId)
+            .Select(item => (ulong?)item.UserId)
+            .SingleOrDefaultAsync(ct);
 
-        MailRead read = MailRead.Apply(post);
-
-        if (read.Changed.HasValue)
-            await db.SaveChangesAsync(ct);
-
-        return read;
+        return recipient is { } id ? id : default(Optional<ulong>);
     }
 
-    public async Task<ulong> RecipientAsync(ulong guildId, ulong forumId, ulong threadId, CancellationToken ct)
+    public async Task<SylvanMailConversation> ResolveAsync(ulong threadId, bool resolve, CancellationToken ct)
     {
         await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
 
-        return await db.SylvanMailConversations
-                .Where(item => !item.Retired && item.GuildId == guildId && item.ForumId == forumId && item.ThreadId == threadId)
-                .Select(item => (ulong?)item.UserId)
-                .SingleOrDefaultAsync(ct)
-            ?? throw new BotCommandException("The conversation is no longer mapped to this post.");
-    }
-
-    public async Task<(SylvanMailConversation Post, bool AlreadyDue)> ResolveAsync(ulong threadId, bool resolve, CancellationToken ct)
-    {
-        await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
-
-        if (await (from post in db.SylvanMailConversations
-                    join settings in db.SylvanMailSettings on new { post.GuildId, post.ForumId } equals new { settings.GuildId, settings.ForumId }
-                    where !post.Retired && post.ThreadId == threadId
-                    select new { Post = post, settings.CloseAfterHours })
-                .SingleOrDefaultAsync(ct) is not { } current)
-            throw new BotCommandException(Unmapped);
-
-        DateTimeOffset now = DateTimeOffset.UtcNow;
-
-        if (resolve && current.Post.ClosesAt <= now)
-            return (current.Post, true);
+        SylvanMailConversation post = await CurrentPosts(db)
+                .SingleOrDefaultAsync(item => item.ThreadId == threadId, ct)
+            ?? throw new BotCommandException(Unmapped);
 
         if (resolve)
-            current.Post.Resolve(now.AddHours(current.CloseAfterHours));
+            post.Resolve();
         else
-            current.Post.Unresolve();
+            post.Unresolve();
 
         await db.SaveChangesAsync(ct);
-        return (current.Post, false);
+        return post;
     }
 
     public async Task<Optional<(ulong ForumId, ulong ThreadId)>> TicketPostAsync(Ticket ticket, CancellationToken ct)
@@ -147,32 +126,31 @@ public sealed class MailCases(IDbContextFactory<BotDbContext> contexts)
         return default;
     }
 
-    public async Task<Guid[]> CandidatesAsync(MailMaintenance work, CancellationToken ct)
+    public async Task<Guid[]> CandidatesAsync(CancellationToken ct)
     {
         await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
 
-        return await Candidates(db, work, DateTimeOffset.UtcNow)
+        return await Candidates(db, DateTimeOffset.UtcNow)
             .Select(post => post.Id)
             .ToArrayAsync(ct);
     }
 
-    public async Task<Optional<SylvanMailConversation>> EligibleAsync(MailMaintenance work, Guid id, CancellationToken ct)
+    public async Task<Optional<SylvanMailConversation>> EligibleAsync(Guid id, CancellationToken ct)
     {
         await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
 
-        return await Candidates(db, work, DateTimeOffset.UtcNow)
+        return await Candidates(db, DateTimeOffset.UtcNow)
             .AsNoTracking()
             .SingleOrDefaultAsync(item => item.Id == id, ct);
     }
 
-    public async Task RecordSyncAsync(SylvanMailConversation post, bool closed, bool pending, DateTimeOffset? next, CancellationToken ct)
+    public async Task RecordSyncAsync(SylvanMailConversation post, bool pending, DateTimeOffset? next, CancellationToken ct)
     {
-        if (post.Closed == closed && post.StatusPending == pending && post.NextRefreshAt == next)
+        if (post.StatusPending == pending && post.NextRefreshAt == next)
             return;
 
         await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
         db.Attach(post);
-        post.Closed = closed;
         post.StatusPending = pending;
         post.NextRefreshAt = next;
         await db.SaveChangesAsync(ct);
@@ -207,18 +185,9 @@ public sealed class MailCases(IDbContextFactory<BotDbContext> contexts)
             .Where(post => !post.Retired && post.ThreadId != null)
             .Where(post => db.SylvanMailSettings.Any(settings => settings.GuildId == post.GuildId && settings.ForumId == post.ForumId));
 
-    private static IQueryable<SylvanMailConversation> Candidates(BotDbContext db, MailMaintenance work, DateTimeOffset now)
-    {
-        IQueryable<SylvanMailConversation> managed = CurrentPosts(db)
-            .Where(post => post.Status != null && post.Status != SylvanMailStatus.LegacyUnresolved);
-
-        if (work == MailMaintenance.Close)
-            return managed
-                .Where(post => !post.Closed && post.ClosesAt <= now)
-                .OrderBy(post => post.ClosesAt);
-
-        return managed
-            .Where(post => post.Closed || post.ClosesAt == null || post.ClosesAt > now)
-            .Where(post => post.StatusPending || (!post.Closed && (post.NextRefreshAt == null || post.NextRefreshAt <= now)));
-    }
+    private static IQueryable<SylvanMailConversation> Candidates(BotDbContext db, DateTimeOffset now) =>
+        CurrentPosts(db)
+            .Where(post => post.Status == SylvanMailStatus.Unresolved || post.Status == SylvanMailStatus.Resolved)
+            .Where(post => post.StatusPending
+                || (post.Status == SylvanMailStatus.Unresolved && (post.NextRefreshAt == null || post.NextRefreshAt <= now)));
 }

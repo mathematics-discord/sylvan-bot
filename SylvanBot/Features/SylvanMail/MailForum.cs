@@ -17,7 +17,7 @@ public sealed class MailForum(
     ILogger logger)
 {
     private static readonly string[] StatusTags =
-        [nameof(SylvanMailStatus.Unread), nameof(SylvanMailStatus.Unresolved), nameof(SylvanMailStatus.Resolved)];
+        [nameof(SylvanMailStatus.Unresolved), nameof(SylvanMailStatus.Resolved)];
 
     private readonly HashSet<SylvanMailStatus> _missingTags = [];
 
@@ -165,7 +165,7 @@ public sealed class MailForum(
         AttemptAsync(
             logger,
             lifetime,
-            "unread ping",
+            "reopen ping",
             thread.Id,
             ct =>
             {
@@ -199,9 +199,9 @@ public sealed class MailForum(
         return true;
     }
 
-    internal async Task MaintainAsync(MailMaintenance work, Guid id, CancellationToken ct)
+    internal async Task MaintainAsync(Guid id, CancellationToken ct)
     {
-        if ((await cases.EligibleAsync(work, id, ct)).TryGet(out SylvanMailConversation? post)
+        if ((await cases.EligibleAsync(id, ct)).TryGet(out SylvanMailConversation? post)
             && await SyncAsync(post, ct) == PostUpdate.Missing)
             await cases.RetireAsync(id, ct);
     }
@@ -261,7 +261,7 @@ public sealed class MailForum(
     private async Task<PostUpdate> UpdateAsync(SylvanMailConversation post, RestForumChannel forum, RestThreadChannel thread, CancellationToken ct)
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
-        bool close = post.ClosesAt <= now;
+        bool close = post.Status == SylvanMailStatus.Resolved;
         bool refresh = !close && (post.NextRefreshAt is null || post.NextRefreshAt <= now);
 
         if (!close && (refresh || thread.IsArchived))
@@ -273,7 +273,7 @@ public sealed class MailForum(
             await thread.ModifyAsync(properties => properties.Archived = true, Options(ct));
 
         DateTimeOffset? next = refresh ? now.AddDays(1) : post.NextRefreshAt;
-        await cases.RecordSyncAsync(post, close, !applied, next, ct);
+        await cases.RecordSyncAsync(post, !applied, next, ct);
         return applied ? PostUpdate.Updated : PostUpdate.TagPending;
     }
 
