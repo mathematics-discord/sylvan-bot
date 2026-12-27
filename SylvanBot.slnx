@@ -2,6 +2,7 @@
     <Folder Name="/src/">
         <Project Path="SylvanBot\SylvanBot.csproj"/>
         <Project Path="SylvanBot.Application\SylvanBot.Application.csproj"/>
+        <Project Path="Sylvan.Shared\Sylvan.Shared.csproj"/>
     </Folder>
     <Folder Name="/ops/docker/">
         <File Path="docker-compose.yml"/>

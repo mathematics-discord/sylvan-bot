@@ -1,4 +1,5 @@
 ﻿using System.Globalization;
+using Sylvan.Shared;
 using SylvanBot.Application.Features.Logging;
 using SylvanBot.Application.Features.MessageCache;
 
@@ -105,18 +106,18 @@ public sealed class ModerationLogPublisher(
         return true;
     }
 
-    public async Task<bool> PublishBulkDeletionAsync(
+    public async Task PublishBulkDeletionAsync(
         IReadOnlyCollection<CachedMessageSnapshot> messages,
         IMessageChannel sourceChannel,
         int originalMessageCount,
-        ulong? soleAuthorId,
+        Option<ulong> soleAuthorId,
         DateTimeOffset deletedAt,
         CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
 
         if (sourceChannel is not IGuildChannel guildChannel)
-            return false;
+            return;
 
         IMessageChannel? logChannel = await scope.GetLogChannelAsync(
             guildChannel.GuildId,
@@ -125,9 +126,9 @@ public sealed class ModerationLogPublisher(
             ct);
 
         if (logChannel is null)
-            return false;
+            return;
 
-        ulong? moderatorId = await audit.TryGetBulkDeleteModeratorAsync(
+        Option<ulong> moderator = await audit.TryGetBulkDeleteModeratorAsync(
             guildChannel.GuildId,
             sourceChannel.Id,
             originalMessageCount,
@@ -137,8 +138,8 @@ public sealed class ModerationLogPublisher(
 
         string timestamp = ModerationLogComponents.FormatTimestamp(deletedAt);
 
-        string text = moderatorId is { } actorId
-            ? $"Bulk delete in <#{sourceChannel.Id}> by <@{actorId}> at {timestamp}."
+        string text = moderator is Some<ulong>(var moderatorId)
+            ? $"Bulk delete in <#{sourceChannel.Id}> by <@{moderatorId}> at {timestamp}."
             : $"Bulk delete in <#{sourceChannel.Id}> at {timestamp}. Moderator could not be determined.";
 
         ImmutableArray<CachedMessageSnapshot> retained = messages
@@ -148,7 +149,7 @@ public sealed class ModerationLogPublisher(
             .ToImmutableArray();
 
         if (retained.IsEmpty)
-            return false;
+            return;
 
         Dictionary<ulong, string> usernames = new Dictionary<ulong, string>();
 
@@ -190,7 +191,7 @@ public sealed class ModerationLogPublisher(
             .ToArray();
 
         if (included.Length == 0)
-            return false;
+            return;
 
         (DateTimeOffset CreatedAtUtc, string Name, string, string Content)[] rows = included
             .Select(message => (message.CreatedAtUtc, sourceChannel.Name, usernames[message.AuthorId], message.Content))
@@ -221,8 +222,6 @@ public sealed class ModerationLogPublisher(
         }
 
         await SendLogAsync(logChannel, attachments, ct, summary);
-
-        return true;
     }
 
     private static async Task SendLogAsync(

@@ -1,4 +1,5 @@
 ﻿using System.Threading.Channels;
+using Sylvan.Shared;
 using SylvanBot.Application.Features.Logging;
 using SylvanBot.Application.Features.MessageCache;
 using SylvanBot.Features.MessageCache;
@@ -388,15 +389,13 @@ public sealed class ModerationLoggingGatewayHandler(
 
     private async Task ProcessDeletionAsync(DeletionWork work, IMessageChannel sourceChannel, CancellationToken ct)
     {
-        ImmutableArray<CachedMessageSnapshot> snapshots = await cache.BeginDeleteAsync(
+        ImmutableArray<CachedMessageSnapshot> snapshots = await cache.TakeSnapshotsAsync(
             work.GuildId,
             work.DeletedMessageIds,
             ct);
 
         if (snapshots.IsEmpty)
             return;
-
-        bool published;
 
         if (work.Bulk)
         {
@@ -409,21 +408,23 @@ public sealed class ModerationLoggingGatewayHandler(
             // Uncached IDs may belong to another author, including an excluded bot or webhook.
             bool soleAuthorKnown = authors.Length == 1 && snapshots.Length == work.DeletedMessageIds.Length;
 
-            published = await publisher.PublishBulkDeletionAsync(
+            await publisher.PublishBulkDeletionAsync(
                 snapshots,
                 sourceChannel,
                 work.DeletedMessageIds.Length,
-                soleAuthorKnown ? authors[0] : null,
+                soleAuthorKnown ? new Some<ulong>(authors[0]) : default,
                 work.DeletedAt,
                 ct);
         }
         else
-
-            published = await publisher.PublishDeletionAsync(work.GuildId, sourceChannel, snapshots[0], ct);
-
-
-        if (published)
-            await cache.CompleteDeleteAsync(snapshots, ct);
+        {
+            foreach (CachedMessageSnapshot snapshot in snapshots)
+                await publisher.PublishDeletionAsync(
+                    work.GuildId,
+                    sourceChannel,
+                    snapshot,
+                    ct);
+        }
     }
 
     private abstract record LoggingWork(ulong GuildId);

@@ -7,16 +7,8 @@ public sealed class MessageSnapshotCache(IMessageCachePersistence persistence, T
 {
     private readonly SemaphoreSlim _gate = new SemaphoreSlim(initialCount: 1, maxCount: 1);
     private readonly Dictionary<(ulong GuildId, ulong MessageId), CachedMessageSnapshot> _messages = [];
-    private readonly Dictionary<(ulong GuildId, ulong MessageId), Deletion> _deletions = [];
     private ulong _botId;
     private bool _ready;
-
-    private enum DeletionState
-    {
-        AwaitingPublication,
-        AwaitingRemoval,
-        Removed,
-    }
 
     public bool Ready => Volatile.Read(ref _ready);
 
@@ -61,7 +53,7 @@ public sealed class MessageSnapshotCache(IMessageCachePersistence persistence, T
 
             (ulong GuildId, ulong MessageId) key = (message.GuildId, message.MessageId);
             bool expired = message.CreatedAtUtc.AddHours(24) <= timeProvider.GetUtcNow();
-            bool alreadyObserved = Read(key) is { HasValue: true } || _deletions.ContainsKey(key);
+            bool alreadyObserved = Read(key) is { HasValue: true };
 
             if (!message.Eligible || expired || alreadyObserved)
                 return;
@@ -97,10 +89,9 @@ public sealed class MessageSnapshotCache(IMessageCachePersistence persistence, T
             (ulong GuildId, ulong MessageId) key = (message.GuildId, message.MessageId);
             Optional<CachedMessageSnapshot> before = Read(key);
             bool expired = message.CreatedAtUtc.AddHours(24) <= timeProvider.GetUtcNow();
-            bool deleting = _deletions.ContainsKey(key);
             bool ineligible = message.Eligible is { HasValue: true, Value: false };
 
-            if (expired || deleting || ineligible)
+            if (expired || ineligible)
                 return default;
 
             Optional<CachedMessageSnapshot> candidate = before is { HasValue: true, Value: var existing }
@@ -118,7 +109,7 @@ public sealed class MessageSnapshotCache(IMessageCachePersistence persistence, T
         }
     }
 
-    public async Task<ImmutableArray<CachedMessageSnapshot>> BeginDeleteAsync(ulong guildId, ImmutableArray<ulong> messageIds, CancellationToken ct)
+    public async Task<ImmutableArray<CachedMessageSnapshot>> TakeSnapshotsAsync(ulong guildId, ImmutableArray<ulong> messageIds, CancellationToken ct)
     {
         await _gate.WaitAsync(ct);
 
@@ -129,56 +120,19 @@ public sealed class MessageSnapshotCache(IMessageCachePersistence persistence, T
 
             foreach (ulong messageId in messageIds)
             {
+                // create snapshots of message content
                 (ulong GuildId, ulong MessageId) key = (guildId, messageId);
                 Optional<CachedMessageSnapshot> snapshot = Read(key);
 
-                if (_deletions.TryGetValue(key, out Deletion? deletion) && deletion.State != DeletionState.AwaitingPublication)
+                if (snapshot is not { HasValue: true, Value: var available })
                     continue;
 
-                // Freeze even a miss, so a delayed create cannot resurrect a deleted message.
-                DateTimeOffset expiresAt = DateTimeOffset.FromUnixTimeMilliseconds((long)(messageId >> 22) + 1420070400000).AddHours(24);
-
-                if (expiresAt > timeProvider.GetUtcNow())
-                    _deletions[key] = new Deletion { ExpiresAtUtc = expiresAt, State = DeletionState.AwaitingPublication };
-
-                if (snapshot is { HasValue: true, Value: var available })
-                    snapshots.Add(available);
+                await persistence.DeleteAsync(_botId, guildId, messageId, ct);
+                _messages.Remove(key);
+                snapshots.Add(available);
             }
 
             return snapshots.ToImmutable();
-        }
-        finally
-        {
-            _gate.Release();
-        }
-    }
-
-    public async Task CompleteDeleteAsync(ImmutableArray<CachedMessageSnapshot> snapshots, CancellationToken ct)
-    {
-        // Publication already happened. Cancellation must not prevent the in-process acknowledgement.
-        await _gate.WaitAsync(CancellationToken.None);
-
-        try
-        {
-            EnsureReady();
-
-            foreach (CachedMessageSnapshot snapshot in snapshots)
-            {
-                (ulong GuildId, ulong MessageId) key = (snapshot.GuildId, snapshot.MessageId);
-                _deletions[key] = new Deletion { ExpiresAtUtc = snapshot.ExpiresAtUtc, State = DeletionState.AwaitingRemoval };
-                _messages.Remove(key);
-            }
-
-            // Tombstones are published before deletion I/O: ambiguous DB failures cannot duplicate a log in this process.
-            foreach (CachedMessageSnapshot snapshot in snapshots)
-            {
-                await persistence.DeleteAsync(_botId, snapshot.GuildId, snapshot.MessageId, ct);
-
-                _deletions[(snapshot.GuildId, snapshot.MessageId)] = new Deletion
-                {
-                    ExpiresAtUtc = snapshot.ExpiresAtUtc, State = DeletionState.Removed,
-                };
-            }
         }
         finally
         {
@@ -226,27 +180,8 @@ public sealed class MessageSnapshotCache(IMessageCachePersistence persistence, T
             foreach ((ulong GuildId, ulong MessageId) key in expired)
                 _messages.Remove(key);
 
-            (ulong GuildId, ulong MessageId)[] expiredDeletions = _deletions
-                .Where(pair => pair.Value.ExpiresAtUtc <= now)
-                .Select(pair => pair.Key)
-                .ToArray();
-
-            foreach ((ulong GuildId, ulong MessageId) key in expiredDeletions)
-                _deletions.Remove(key);
-
             // Global expiry cleanup also removes expired rows left by retired bot identities.
             await persistence.DeleteExpiredAsync(now, ct);
-
-            ImmutableArray<(ulong GuildId, ulong MessageId)> pendingRemoval = _deletions
-                .Where(pair => pair.Value.State == DeletionState.AwaitingRemoval)
-                .Select(pair => pair.Key)
-                .ToImmutableArray();
-
-            foreach ((ulong GuildId, ulong MessageId) key in pendingRemoval)
-            {
-                await persistence.DeleteAsync(_botId, key.GuildId, key.MessageId, ct);
-                _deletions[key] = _deletions[key] with { State = DeletionState.Removed };
-            }
         }
         finally
         {
@@ -327,12 +262,5 @@ public sealed class MessageSnapshotCache(IMessageCachePersistence persistence, T
     {
         if (!_ready)
             throw new InvalidOperationException("Message snapshot cache has not hydrated.");
-    }
-
-    private sealed record Deletion
-    {
-        public required DateTimeOffset ExpiresAtUtc { get; init; }
-
-        public required DeletionState State { get; init; }
     }
 }

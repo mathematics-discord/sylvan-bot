@@ -1,4 +1,5 @@
 ﻿using Discord.Rest;
+using Sylvan.Shared;
 
 namespace SylvanBot.Features.Logging;
 
@@ -6,18 +7,18 @@ public sealed class ModerationAuditLookup(DiscordSocketClient discordClient, ILo
 {
     private readonly ILogger _logger = logger.ForContext<ModerationAuditLookup>();
 
-    public async Task<ulong?> TryGetBulkDeleteModeratorAsync(
+    public async Task<Option<ulong>> TryGetBulkDeleteModeratorAsync(
         ulong guildId,
         ulong channelId,
         int originalMessageCount,
-        ulong? soleAuthorId,
+        Option<ulong> soleAuthorId,
         DateTimeOffset deletedAt,
         CancellationToken ct)
     {
         SocketGuild? guild = discordClient.GetGuild(guildId);
 
         if (guild?.CurrentUser.GuildPermissions.ViewAuditLog != true)
-            return null;
+            return default;
 
         using CancellationTokenSource lookupTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         lookupTimeout.CancelAfter(TimeSpan.FromSeconds(5));
@@ -38,15 +39,14 @@ public sealed class ModerationAuditLookup(DiscordSocketClient discordClient, ILo
                     deletedAt,
                     request);
 
-                if (matchingEntries.Length == 1)
-                    return matchingEntries[0].User?.Id;
+                if (matchingEntries is [{ User.Id: var moderatorId }])
+                    return new Some<ulong>(moderatorId);
 
                 bool canMatchBan = attempt == 2 && matchingEntries.Length == 0;
 
-                if (!canMatchBan || soleAuthorId is not { } authorId)
+                if (!canMatchBan || soleAuthorId is not Some<ulong>(var authorId))
                     continue;
 
-                // Give the direct deletion entry time to arrive before considering a ban.
                 return await FindBanModeratorAsync(guild, authorId, deletedAt, request);
             }
 
@@ -75,7 +75,7 @@ public sealed class ModerationAuditLookup(DiscordSocketClient discordClient, ILo
                 channelId);
         }
 
-        return null;
+        return default;
     }
 
     private static async Task<RestAuditLogEntry[]> FindBulkDeleteEntriesAsync(
@@ -90,23 +90,31 @@ public sealed class ModerationAuditLookup(DiscordSocketClient discordClient, ILo
             .FlattenAsync();
 
         return bulkEntries
-            .Where(entry => Math.Abs((entry.CreatedAt - deletedAt).TotalSeconds) <= 10)
-            .Where(entry =>
-                entry.Data is MessageBulkDeleteAuditLogData data && data.ChannelId == channelId && data.MessageCount == originalMessageCount)
+            .Where(entry => Math.Abs((entry.CreatedAt - deletedAt).TotalSeconds) <= 10
+                && entry.Data is MessageBulkDeleteAuditLogData data
+                && data.ChannelId == channelId
+                && data.MessageCount == originalMessageCount)
             .ToArray();
     }
 
-    private static async Task<ulong?> FindBanModeratorAsync(SocketGuild guild, ulong authorId, DateTimeOffset deletedAt, RequestOptions request)
+    private static async Task<Option<ulong>> FindBanModeratorAsync(
+        SocketGuild guild,
+        ulong authorId,
+        DateTimeOffset deletedAt,
+        RequestOptions request)
     {
         IEnumerable<RestAuditLogEntry> entries = await guild
             .GetAuditLogsAsync(limit: 20, request, actionType: ActionType.Ban)
             .FlattenAsync();
 
         RestAuditLogEntry[] matchingEntries = entries
-            .Where(entry => Math.Abs((entry.CreatedAt - deletedAt).TotalSeconds) <= 10)
-            .Where(entry => entry.Data is BanAuditLogData data && data.Target?.Id == authorId)
+            .Where(entry => Math.Abs((entry.CreatedAt - deletedAt).TotalSeconds) <= 10
+                && entry.Data is BanAuditLogData data
+                && data.Target?.Id == authorId)
             .ToArray();
 
-        return matchingEntries.Length == 1 ? matchingEntries[0].User?.Id : null;
+        return matchingEntries is [{ User.Id: var moderatorId }]
+            ? new Some<ulong>(moderatorId)
+            : default;
     }
 }

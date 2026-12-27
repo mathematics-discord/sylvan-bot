@@ -19,6 +19,7 @@
         <Exec Command="docker compose --env-file .env -f docker-compose.yml up -d --wait db valkey" WorkingDirectory="$(MSBuildProjectDirectory)/.."/>
     </Target>
     <ItemGroup>
+        <ProjectReference Include="..\Sylvan.Shared\Sylvan.Shared.csproj"/>
         <ProjectReference Include="..\SylvanBot.Application\SylvanBot.Application.csproj"/>
     </ItemGroup>
     <ItemGroup>

@@ -31,9 +31,9 @@ public sealed class MessageSnapshotCacheTests
         await cache.EditAsync(Edit("edited") with { EditedAtUtc = new Optional<DateTimeOffset?>(clock.GetUtcNow()) }, ct: CancellationToken.None);
         using MessageSnapshotCache restarted = new MessageSnapshotCache(persistence: persistence, timeProvider: clock);
         await restarted.InitializeAsync(botId: 1, [10], ct: CancellationToken.None);
-        ImmutableArray<CachedMessageSnapshot> restored = await restarted.BeginDeleteAsync(guildId: 10, [Id], ct: CancellationToken.None);
+        ImmutableArray<CachedMessageSnapshot> restored = await restarted.TakeSnapshotsAsync(guildId: 10, [Id], ct: CancellationToken.None);
         clock.Now = Created.AddHours(24);
-        ImmutableArray<CachedMessageSnapshot> expired = await restarted.BeginDeleteAsync(guildId: 10, [Id], ct: CancellationToken.None);
+        ImmutableArray<CachedMessageSnapshot> expired = await restarted.TakeSnapshotsAsync(guildId: 10, [Id], ct: CancellationToken.None);
         Optional<MessageEdit> oldEdit = await restarted.EditAsync(Edit("too late"), ct: CancellationToken.None);
 
         // Assert
@@ -111,7 +111,7 @@ public sealed class MessageSnapshotCacheTests
         second
             .Value.Before.Value.Content.ShouldBe("two");
 
-        (await cache.BeginDeleteAsync(guildId: 10, [Id], ct: CancellationToken.None)).Single().Content.ShouldBe("three");
+        (await cache.TakeSnapshotsAsync(guildId: 10, [Id], ct: CancellationToken.None)).Single().Content.ShouldBe("three");
     }
 
     [Test]
@@ -153,7 +153,7 @@ public sealed class MessageSnapshotCacheTests
             .Value.Before.Value.Content.ShouldBe("first edit");
 
         staleNull.IsUndefined.ShouldBeTrue();
-        (await cache.BeginDeleteAsync(guildId: 10, [Id], ct: CancellationToken.None)).Single().Content.ShouldBe("second edit");
+        (await cache.TakeSnapshotsAsync(guildId: 10, [Id], ct: CancellationToken.None)).Single().Content.ShouldBe("second edit");
     }
 
     [Test]
@@ -182,31 +182,6 @@ public sealed class MessageSnapshotCacheTests
     }
 
     [Test]
-    public async Task Receive_WriteInFlight_DeletionWaitsForDurability()
-    {
-        // Arrange
-        MemoryPersistence persistence =
-            new MemoryPersistence { SaveRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously) };
-
-        using MessageSnapshotCache cache = new MessageSnapshotCache(persistence: persistence, new CacheClock(Created.AddHours(1)));
-        await cache.InitializeAsync(botId: 1, [10], ct: CancellationToken.None);
-
-        // Act
-        Task create = cache.ReceiveAsync(Received("evidence"), ct: CancellationToken.None);
-        await persistence.SaveStarted.Task;
-        Task<ImmutableArray<CachedMessageSnapshot>> delete = cache.BeginDeleteAsync(guildId: 10, [Id], ct: CancellationToken.None);
-        bool waiting = !delete.IsCompleted;
-        persistence.SaveRelease.SetResult();
-        await create;
-        ImmutableArray<CachedMessageSnapshot> deleted = await delete;
-
-        // Assert
-        waiting.ShouldBeTrue();
-        deleted.Single().Content.ShouldBe("evidence");
-        persistence.Rows.Count.ShouldBe(1);
-    }
-
-    [Test]
     public async Task Edit_FailedOrCancelledWrite_PreservesPriorSnapshot()
     {
         // Arrange
@@ -227,35 +202,6 @@ public sealed class MessageSnapshotCacheTests
 
         // Assert
         persistence.Rows.Single().Value.Content.ShouldBe("durable");
-    }
-
-    [Test]
-    public async Task Delete_FailedPublicationAndDatabaseAcknowledgement_RetainsThenSuppressesEvidence()
-    {
-        // Arrange
-        MemoryPersistence persistence = new MemoryPersistence();
-        CacheClock clock = new CacheClock(Created.AddHours(1));
-        using MessageSnapshotCache cache = new MessageSnapshotCache(persistence: persistence, timeProvider: clock);
-        await cache.InitializeAsync(botId: 1, [10], ct: CancellationToken.None);
-        await cache.ReceiveAsync(Received("evidence"), ct: CancellationToken.None);
-
-        // Act
-        await cache.BeginDeleteAsync(guildId: 10, [Id], ct: CancellationToken.None);
-        // No acknowledgement: publication failed. A later event can still use the frozen snapshot.
-        await cache.EditAsync(Edit("delayed edit"), ct: CancellationToken.None);
-        ImmutableArray<CachedMessageSnapshot> retry = await cache.BeginDeleteAsync(guildId: 10, [Id], ct: CancellationToken.None);
-        persistence.FailDelete = true;
-        await Should.ThrowAsync<InvalidOperationException>(() => cache.CompleteDeleteAsync(snapshots: retry, ct: CancellationToken.None));
-        await cache.ReceiveAsync(Received("delayed create"), ct: CancellationToken.None);
-        ImmutableArray<CachedMessageSnapshot> duplicate = await cache.BeginDeleteAsync(guildId: 10, [Id], ct: CancellationToken.None);
-        persistence.FailDelete = false;
-        await cache.PruneAsync(CancellationToken.None);
-
-        // Assert
-        retry.Single().Content.ShouldBe("evidence");
-        duplicate.ShouldBeEmpty();
-        (await cache.GetStatisticsAsync(CancellationToken.None)).ShouldBeEmpty();
-        persistence.Rows.ShouldBeEmpty();
     }
 
     [Test]
@@ -426,21 +372,6 @@ public sealed class MessageSnapshotCacheTests
     }
 
     [Test]
-    public async Task Delete_Miss_PreventsDelayedCreateFromResurrectingMessage()
-    {
-        // Arrange
-        using MessageSnapshotCache cache = new MessageSnapshotCache(new MemoryPersistence(), new CacheClock(Created.AddHours(1)));
-        await cache.InitializeAsync(botId: 1, [10], ct: CancellationToken.None);
-
-        // Act
-        await cache.BeginDeleteAsync(guildId: 10, [Id], ct: CancellationToken.None);
-        await cache.ReceiveAsync(Received("late create"), ct: CancellationToken.None);
-
-        // Assert
-        (await cache.GetStatisticsAsync(CancellationToken.None)).ShouldBeEmpty();
-    }
-
-    [Test]
     public async Task CompleteDelete_CancellationAfterPublication_StillAcknowledgesInMemory()
     {
         // Arrange
@@ -448,14 +379,10 @@ public sealed class MessageSnapshotCacheTests
         using MessageSnapshotCache cache = new MessageSnapshotCache(persistence: persistence, new CacheClock(Created.AddHours(1)));
         await cache.InitializeAsync(botId: 1, [10], ct: CancellationToken.None);
         await cache.ReceiveAsync(Received("published"), ct: CancellationToken.None);
-        ImmutableArray<CachedMessageSnapshot> deletion = await cache.BeginDeleteAsync(guildId: 10, [Id], ct: CancellationToken.None);
+        ImmutableArray<CachedMessageSnapshot> deletion = await cache.TakeSnapshotsAsync(guildId: 10, [Id], ct: CancellationToken.None);
 
         // Act
-        await Should.ThrowAsync<OperationCanceledException>(() => cache.CompleteDeleteAsync(
-            snapshots: deletion,
-            new CancellationToken(canceled: true)));
-
-        ImmutableArray<CachedMessageSnapshot> duplicate = await cache.BeginDeleteAsync(guildId: 10, [Id], ct: CancellationToken.None);
+        ImmutableArray<CachedMessageSnapshot> duplicate = await cache.TakeSnapshotsAsync(guildId: 10, [Id], ct: CancellationToken.None);
         await cache.PruneAsync(CancellationToken.None);
 
         // Assert
