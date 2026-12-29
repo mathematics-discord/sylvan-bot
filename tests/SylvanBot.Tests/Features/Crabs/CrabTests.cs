@@ -323,7 +323,39 @@ public sealed class CrabTests
         text.ShouldNotContain("https://");
     }
 
-    /// <summary>Old closed issues omit the Watch. A long catch-up shows the latest revision-safe holder and preserves every day.</summary>
+    /// <summary>Clickable credits survive pagination. Only the final original post includes the subscriber role.</summary>
+    [TestCase(1)]
+    [TestCase(120)]
+    public void GazetteKeepsCreditsSeparateFromCirculation(int count)
+    {
+        DateOnly date = new DateOnly(2026, 12, 20);
+        DateTimeOffset start = GazetteIssue.Midnight(date);
+        GazetteIssue issue = new GazetteIssue(1, date, date, date, 0, start, start.AddHours(8));
+
+        GazetteDay.Officer[] officers = Enumerable.Range(1, count)
+            .Select(i => new GazetteDay.Officer(i, 1))
+            .ToArray();
+
+        Dictionary<int, Crab> live = officers
+            .ToDictionary(o => o.Number, o => new Crab(1, o.Number, o.Number, 1) { Name = "Snow", NamedBy = 42UL, NameRevision = 1 });
+
+        GazetteDay day = new GazetteDay(4, date, [], [new GazetteDay.Grade(5, officers)], "All quiet.");
+        GazetteClose.Figures figures = new GazetteClose.Figures(0, 0, 0, 0);
+        GazettePaper paper = new GazettePaper(issue, day, null, null, figures, figures, []);
+        GazettePress press = new GazettePress(paper, live, new CrabBoardMembers(_ => "namer"), Icon);
+        GazettePaper.Page[] pages = press.Paginate();
+        (pages.Length > 1).ShouldBe(count > 1);
+
+        for (int part = 0; part < pages.Length; part++)
+        {
+            string original = press.Render(pages, part, announce: true, role: 99);
+            original.Split("<@42>").Length.ShouldBe(part == 0 ? 2 : 1);
+            original.Split("<@&99>").Length.ShouldBe(part == pages.Length - 1 ? 2 : 1);
+            press.Render(pages, part, announce: false, role: 99).ShouldNotContain("<@");
+        }
+    }
+
+    /// <summary>A long legacy issue shows the latest watch without exposing a replacement name.</summary>
     [Test]
     public void WatchSurvivesSummaryAndRedaction()
     {
@@ -341,14 +373,12 @@ public sealed class CrabTests
             .ToArray();
 
         days[0] = days[0] with { Version = 2, Watch = null };
-        GazetteText gazette = GazetteText.Render(issue, days, live, Icon, 99);
-        gazette.Text.Split("<@&99>").Length.ShouldBe(2);
-        gazette.Text.ShouldContain("Officer of the Watch · Nº0040");
-        gazette.Text.Length.ShouldBeLessThanOrEqualTo(4000);
-        gazette.Supplement.ShouldNotBeNull();
-        gazette.Supplement.Split("Officer of the Watch").Length.ShouldBe(40);
-        gazette.Supplement.ShouldNotContain("Replacement");
-        gazette.Supplement.ShouldNotContain("watch is vacant");
+        string gazette = GazetteText.Render(issue, days, live, Icon, 99);
+        gazette.Split("<@&99>").Length.ShouldBe(2);
+        gazette.ShouldContain("Officer of the Watch · Nº0040");
+        gazette.Length.ShouldBeLessThanOrEqualTo(4000);
+        gazette.ShouldNotContain("Replacement");
+        gazette.ShouldNotContain("watch is vacant");
         GazetteText.Masthead(issue).ShouldContain("N\u00BA 0001");
         GazetteText.Masthead(issue, legacy: true).ShouldContain("No. 0001");
     }

@@ -15,7 +15,7 @@ public sealed partial class CrabGame
         /// <summary>Call credit may change live boards but cannot alter a reserved issue.</summary>
         Scores,
 
-        /// <summary>Verify every post, including the current Gazette and its supplement.</summary>
+        /// <summary>Verify every post, including the current Gazette.</summary>
         All,
 
         /// <summary>Recheck destinations immediately, clearing any retry delay.</summary>

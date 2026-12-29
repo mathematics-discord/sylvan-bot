@@ -9,24 +9,17 @@ namespace SylvanBot.Features.Crabs;
 internal sealed class CrabBoardMessage(
     string text,
     GazetteIssue? issue = null,
-    string? supplement = null,
     int part = 0,
-    bool controls = false,
-    ulong[]? users = null)
+    bool controls = false)
 {
     private const string Subscribe = "Subscribe to the Gazette";
     private const string Unsubscribe = "Unsubscribe";
-    private readonly byte[]? _file = supplement is null ? null : Encoding.UTF8.GetBytes(supplement);
 
     internal GazetteIssue? Issue => issue;
     internal int Part => part;
     internal Proof? Original { get; init; }
 
-    internal Proof Proof { get; } = new Proof(
-        Hash(text),
-        supplement is null ? 0 : Encoding.UTF8.GetByteCount(supplement),
-        supplement is null ? null : Hash(supplement),
-        controls);
+    internal Proof Proof { get; } = new Proof(Hash(text), 0, null, controls);
 
     internal static bool Owned(IMessage message, ulong guild, ulong channel, ulong bot) =>
         message is IUserMessage
@@ -102,13 +95,25 @@ internal sealed class CrabBoardMessage(
         return attachment;
     }
 
+    internal static Task<IUserMessage> SendAsync(ITextChannel channel, MessageComponent components, RequestOptions options, ulong? notifyRole)
+    {
+        AllowedMentions mentions = notifyRole is { } id ? new AllowedMentions { RoleIds = [id] } : AllowedMentions.None;
+        MessageFlags flags = MessageFlags.ComponentsV2;
+
+        if (!notifyRole.HasValue)
+            flags |= MessageFlags.SuppressNotification;
+
+        return channel.SendMessageAsync(
+            components: components,
+            flags: flags,
+            allowedMentions: mentions,
+            options: options);
+    }
+
     internal MessageComponent Components(int component)
     {
         ComponentBuilderV2 card = new ComponentBuilderV2()
             .WithTextDisplay(text, component);
-
-        if (_file is not null)
-            card.WithFile(new FileComponentBuilder(new UnfurledMediaItemProperties($"attachment://{GazetteText.FileName(issue!)}")));
 
         if (controls)
         {
@@ -122,37 +127,8 @@ internal sealed class CrabBoardMessage(
         return card.Build();
     }
 
-    internal async Task<IUserMessage> SendAsync(ITextChannel channel, MessageComponent components, RequestOptions options, ulong? notifyRole)
-    {
-        bool notify = notifyRole.HasValue || users is { Length: > 0 };
-
-        AllowedMentions mentions = notify
-            ? new AllowedMentions { UserIds = users is null ? [] : [.. users], RoleIds = notifyRole is { } id ? [id] : [] }
-            : AllowedMentions.None;
-
-        MessageFlags flags = notify ? MessageFlags.ComponentsV2 : MessageFlags.ComponentsV2 | MessageFlags.SuppressNotification;
-
-        if (_file is null)
-            return await channel.SendMessageAsync(
-                components: components,
-                flags: flags,
-                allowedMentions: mentions,
-                options: options);
-
-        await using MemoryStream stream = new MemoryStream(_file, writable: false);
-
-        return await channel.SendFileAsync(
-            new FileAttachment(stream, GazetteText.FileName(issue!)),
-            components: components,
-            flags: flags,
-            allowedMentions: mentions,
-            options: options);
-    }
-
     internal async Task EditAsync(IUserMessage message, int component, RequestOptions options)
     {
-        await using MemoryStream? stream = _file is null ? null : new MemoryStream(_file, writable: false);
-
         await message.ModifyAsync(
             properties =>
             {
@@ -160,9 +136,7 @@ internal sealed class CrabBoardMessage(
                 properties.Flags = MessageFlags.ComponentsV2;
                 properties.Components = Components(component);
 
-                if (stream is not null)
-                    properties.Attachments = new[] { new FileAttachment(stream, GazetteText.FileName(issue!)) };
-                else if (message.Attachments.Count != 0 || message.Components.Any(component => component is FileComponent))
+                if (message.Attachments.Count != 0 || message.Components.Any(component => component is FileComponent))
                     properties.Attachments = Array.Empty<FileAttachment>();
             },
             options);

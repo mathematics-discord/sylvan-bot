@@ -62,15 +62,14 @@ internal sealed partial class CrabPublicationRun
     private CrabBoardMessage Compose(GazettePaper paper, GazettePress press, int part)
     {
         bool last = part == paper.Pages.Length - 1;
-        string? supplement = last && part > 0 ? press.Supplement() : null;
         bool announce = _state.FirstPublication(paper.Issue, part);
         Post? existing = _state.Page(Slot.Gazette, paper.Issue, part);
         Proof? original = null;
 
         if (announce || existing?.Identity.Announce == true)
         {
-            CrabPresentation.Notice notice = press.Render(paper.Pages, part, announce: true, settings.GazetteRoleId);
-            CrabBoardMessage impression = new CrabBoardMessage(notice.Text, paper.Issue, supplement, part, last, notice.Users);
+            string text = press.Render(paper.Pages, part, announce: true, settings.GazetteRoleId);
+            CrabBoardMessage impression = new CrabBoardMessage(text, paper.Issue, part, last);
 
             if (announce)
                 return impression;
@@ -79,8 +78,8 @@ internal sealed partial class CrabPublicationRun
             original = impression.Proof;
         }
 
-        CrabPresentation.Notice silent = press.Render(paper.Pages, part, announce: false, role: null);
-        return new CrabBoardMessage(silent.Text, paper.Issue, supplement, part, last) { Original = original };
+        string silent = press.Render(paper.Pages, part, announce: false, role: null);
+        return new CrabBoardMessage(silent, paper.Issue, part, last) { Original = original };
     }
 
     private async Task<Blocked> DailyConflictAsync(Attempt attempt)
@@ -159,7 +158,7 @@ internal sealed partial class CrabPublicationRun
 
         IReadOnlyDictionary<int, Crab> live = await records.OfficersAsync(Guild, numbers, ct);
         CrabBoardMembers members = CrabBoardMembers.FromSocket(client, Guild);
-        GazetteText paper = GazetteText.Render(issue, days, live, _icon, settings.GazetteRoleId, members);
-        return new CrabBoardMessage(paper.Text, issue, paper.Supplement, controls: true);
+        string text = GazetteText.Render(issue, days, live, _icon, settings.GazetteRoleId, members);
+        return new CrabBoardMessage(text, issue, controls: true);
     }
 }

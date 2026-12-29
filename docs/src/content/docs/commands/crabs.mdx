@@ -110,11 +110,11 @@ printing begins. The next edition starts at that instant. After an
 interruption, one issue covers all outstanding proceedings through the
 latest deadline. The masthead gives the exact period, even on quiet days.
 
-Each issue records every change of supreme command, the highest ordinary
-promotion earned by each named officer, and the Officer of the Watch at
-the close. Promotions are grouped by the rank earned. A busy issue runs
-to several posts, with a text copy attached to the last one. The previous
-issue stays available until its successor is complete.
+Each issue records every change of supreme command and the Officer of
+the Watch at the close. Only promotions to **Captain (OF-5)** or above
+appear in the Gazette. Each named officer appears under the highest rank
+they earned during the period. A busy issue runs to several posts. The
+previous issue stays available until its successor is complete.
 
 Select **Subscribe to the Gazette** on the last post of any issue
 to receive the 🦀 role. One subscription covers both editions. Select
@@ -122,11 +122,11 @@ to receive the 🦀 role. One subscription covers both editions. Select
 You can subscribe before playing. Subscriptions survive channel moves
 and replacement of the role.
 
-Each new issue mentions the role once. If an officer you named is in the
-promotion list, takes supreme command, or holds the closing watch, the
-issue also mentions you directly once, even if you don’t subscribe.
-Corrections to a posted copy and replacements are silent. Discord’s
-notification settings still apply.
+Each new issue pings only the 🦀 role, once on the last post. If an
+officer you named appears in the promotion list, takes supreme command,
+or holds the closing watch, your mention is clickable and won’t ping you
+directly. Corrections to a posted copy and replacements are silent.
+Discord’s notification settings still apply.
 
 ## Private records
 
@@ -143,21 +143,19 @@ notification settings still apply.
 `/mod crab2 service_number:32`. This clears the name and attribution, frees
 the member’s slot, and invalidates earlier offers. A future inspection can
 offer the officer a new name. The watch continues by service number.
-Sylvan confirms removal privately, then updates the boards, the current
-Gazette, and any supplement. If Sylvan loses **Attach Files**, a
-supplement can still show the old name until Sylvan can replace it. A
-later name cannot replace the old one in a Gazette entry. Earlier gameplay
-messages stay as posted. `/crab2 history` shows each holder’s current name.
+Sylvan confirms removal privately, then updates the boards and the
+current Gazette. A later name cannot replace the old one in a Gazette
+entry. Earlier gameplay messages stay as posted. `/crab2 history` shows
+each holder’s current name.
 
 ## Choose the channels
 
 <RoleMention id="administrators" /> can run
 `/config crabs2 channel:#crabs leaderboard:#crab-board`. Choose two
 different text channels in this server. Sylvan needs **View Channel**,
-**Send Messages**, and **Read Message History** in both channels, plus
-**Attach Files** in the leaderboard channel. Sylvan also needs to be able
-to manage the 🦀 role. Leave it below Sylvan’s highest role with no
-permissions or channel overrides.
+**Send Messages**, and **Read Message History** in both channels. Sylvan
+also needs to be able to manage the 🦀 role. Leave it below Sylvan’s
+highest role with no permissions or channel overrides.
 
 Allow the `/crab2` command group in Discord where members should have
 access. This setting covers calling and private lookups together. Only
@@ -174,16 +172,12 @@ old leaderboard.
 
 ## If publication stops
 
-Restore any missing permissions. Sylvan can still edit text without
-**Attach Files**. If a supplement is waiting, check that the updated file
-has appeared before treating a name removal as complete.
-
-If a send was interrupted, check the publication warning for the original
-channel, board slot, and attempt number. Keep the original post in place.
-Restore access to that channel and its message history, even if you have
-moved the boards. Check the bot author, heading, issue dates, and any
-supplement. The attempt number identifies the text component in the
-message data.
+Restore any missing permissions. If a send was interrupted, check the
+publication warning for the original channel, board slot, and attempt
+number. Keep the original post in place. Restore access to that channel
+and its message history, even if you have moved the boards. Check the
+bot author, heading, and issue dates. The attempt number identifies the
+text component in the message data.
 
 Sylvan checks older messages in batches and resumes automatically when
 it can verify a unique receipt. If Discord definitively rejected the send,

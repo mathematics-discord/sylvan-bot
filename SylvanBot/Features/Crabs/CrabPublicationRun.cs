@@ -69,8 +69,7 @@ internal sealed partial class CrabPublicationRun(
     private static bool StillOriginal(IUserMessage message, Post post, CrabBoardMessage desired) =>
         desired.Original is { } original
         && post.Identity.Proof == original
-        && Matches(message, original, desired.Issue)
-        && post.VerifiesFile(original, SupplementId(message));
+        && Matches(message, original, desired.Issue);
 
     private static bool Rejected(HttpStatusCode code) =>
         code is HttpStatusCode.BadRequest
@@ -179,31 +178,24 @@ internal sealed partial class CrabPublicationRun(
 
         Proof proof = desired.Proof;
 
-        if (!Matches(message, proof, desired.Issue) || !post.VerifiesFile(proof, SupplementId(message)))
+        if (!Matches(message, proof, desired.Issue))
             await EditAsync(message, post, desired, proof);
         else if (post.Identity.Proof != proof)
-            await SaveAsync(_state.Updated(post, proof, attachment: null));
+            await SaveAsync(_state.Updated(post, proof));
 
         return true;
     }
 
     private async Task EditAsync(IUserMessage message, Post post, CrabBoardMessage desired, Proof proof)
     {
-        CheckUpload(proof, "edit");
         using ActivityLog log = BeginLog("edit", post.Identity);
-        ulong? priorAttachment = SupplementId(message);
         await desired.EditAsync(message, post.Identity.Component, _request);
         IUserMessage? edited = await ReadAsync((ITextChannel)message.Channel, post.Id, post.Identity);
 
         if (edited is null || !Matches(edited, proof, desired.Issue))
             throw new InvalidDataException("Could not verify edited board.");
 
-        ulong? attachment = SupplementId(edited);
-
-        if (attachment.HasValue && (attachment == priorAttachment || attachment == post.Attachment))
-            throw new InvalidDataException("The supplement was not replaced.");
-
-        await SaveAsync(_state.Updated(post, proof, attachment));
+        await SaveAsync(_state.Updated(post, proof));
         log.Outcome = "verified";
     }
 
@@ -211,7 +203,6 @@ internal sealed partial class CrabPublicationRun(
     {
         string operation = _state.Page(slot, desired.Issue, desired.Part) is null ? "create" : "repair";
         Proof proof = desired.Proof;
-        CheckUpload(proof, operation);
 
         // Bound a future receipt search by the actual channel history before we reserve the send.
         IEnumerable<IMessage> latest = await channel.GetMessagesAsync(limit: 1, options: _request)
@@ -229,7 +220,7 @@ internal sealed partial class CrabPublicationRun(
 
         try
         {
-            sent = await desired.SendAsync(channel, components, _request, attempt.NotifyRole);
+            sent = await SendAsync(channel, components, _request, attempt.NotifyRole);
         }
         catch (HttpException error) when (Rejected(error.HttpCode))
         {
@@ -266,12 +257,6 @@ internal sealed partial class CrabPublicationRun(
         IRole role = guild.GetRole(id) ?? throw new Blocked(_destination, "Gazette role deleted during restoration.");
         CrabPublisher.CheckRole(client.GetGuild(Guild), role);
         return role.Id;
-    }
-
-    private void CheckUpload(Proof proof, string operation)
-    {
-        if (proof.HasFile && (ulong)proof.Bytes > client.GetGuild(Guild).MaxUploadLimit)
-            throw new Blocked(_destination, $"Gazette {operation} exceeds the guild upload limit.");
     }
 
     private async Task RecoverAsync(Attempt attempt)

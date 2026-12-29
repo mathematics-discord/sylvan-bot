@@ -10,7 +10,6 @@ internal sealed class GazettePress
 {
     // Longest configured lace including a trailing space.
     private const int InsigniaWidth = 46;
-    private const int UserLimit = 100;
 
     private readonly GazetteIssue _issue;
     private readonly Func<string, string> _icon;
@@ -49,9 +48,8 @@ internal sealed class GazettePress
         for (int i = 0; i < _entries.Length; i++)
         {
             Entry entry = _entries[i];
-            bool notifying = assignments.TryGetValue(i, out ulong user);
 
-            if (entry.Width(heading) > space || (notifying && credits.Count == UserLimit))
+            if (entry.Width(heading) > space)
             {
                 pages.Add(new GazettePaper.Page(i, [.. credits]));
                 credits.Clear();
@@ -66,7 +64,7 @@ internal sealed class GazettePress
 
             heading = entry.Heading;
 
-            if (notifying)
+            if (assignments.TryGetValue(i, out ulong user))
                 credits.Add(new GazettePaper.Credit(i, user));
         }
 
@@ -74,69 +72,33 @@ internal sealed class GazettePress
         return [.. pages];
     }
 
-    internal Notice Render(GazettePaper.Page[] pages, int part, bool announce, ulong? role)
+    internal string Render(GazettePaper.Page[] pages, int part, bool announce, ulong? role)
     {
         GazettePaper.Page page = pages[part];
         int start = part == 0 ? 0 : pages[part - 1].End;
         bool last = part == pages.Length - 1;
         StringBuilder text = new StringBuilder(Masthead(part + 1, pages.Length, announce && last ? role : null));
-        List<ulong> users = [];
         string heading = "";
 
         for (int i = start; i < page.End; i++)
         {
             Entry entry = _entries[i];
-            AppendHeading(text, entry, heading, _icon);
+            AppendHeading(text, entry, heading);
             heading = entry.Heading;
 
-            bool notify = entry.CanNotify(page, i, announce);
-
-            if (notify)
-                users.Add(entry.User!.Value);
+            bool mention = announce && entry.HasCredit(page, i);
 
             text.Append('\n')
-                .Append(notify ? entry.Announcement : entry.Text);
+                .Append(mention ? entry.Announcement : entry.Text);
         }
 
         if (last)
             text.Append($"\n\n{GazetteText.Printer}");
 
-        if (text.Length > CrabBoardText.Limit || users.Count > UserLimit)
+        if (text.Length > CrabBoardText.Limit)
             throw new InvalidDataException("The reserved Gazette page no longer fits.");
 
-        return new Notice(text.ToString(), [.. users]);
-    }
-
-    internal string Supplement()
-    {
-        StringBuilder text = new StringBuilder($"{GazetteText.Title}\n{GazetteText.Masthead(_issue)}");
-        string heading = "";
-
-        foreach (Entry entry in _entries)
-        {
-            AppendHeading(text, entry, heading, _ => "");
-
-            text.Append('\n')
-                .Append(entry.Text);
-
-            heading = entry.Heading;
-        }
-
-        return $"{text}\n\n{GazetteText.Printer}";
-    }
-
-    private static void AppendHeading(StringBuilder text, Entry entry, string previous, Func<string, string> icon)
-    {
-        if (entry.Heading.Length == 0 || string.Equals(entry.Heading, previous, StringComparison.Ordinal))
-            return;
-
-        string lace = entry.Insignia is null ? "" : icon(entry.Insignia);
-        text.Append("\n\n### ");
-
-        if (lace.Length > 0)
-            text.Append(lace).Append(' ');
-
-        text.Append(entry.Heading);
+        return text.ToString();
     }
 
     private static IEnumerable<Entry> Proceedings(GazettePaper paper, IReadOnlyDictionary<int, Crab> live, CrabBoardMembers members)
@@ -250,6 +212,20 @@ internal sealed class GazettePress
             ? CrabBoardMembers.MaxLabelWidth - members.Profile(id).Length
             : 0;
 
+    private void AppendHeading(StringBuilder text, Entry entry, string previous)
+    {
+        if (entry.Heading.Length == 0 || string.Equals(entry.Heading, previous, StringComparison.Ordinal))
+            return;
+
+        string lace = entry.Insignia is null ? "" : _icon(entry.Insignia);
+        text.Append("\n\n### ");
+
+        if (lace.Length > 0)
+            text.Append(lace).Append(' ');
+
+        text.Append(entry.Heading);
+    }
+
     private string Masthead(int part, int count, ulong? role)
     {
         string seal = _icon("crab_seal");
@@ -273,8 +249,8 @@ internal sealed class GazettePress
         Priority Priority = Priority.Promotion,
         int Extra = 0)
     {
-        internal bool CanNotify(GazettePaper.Page page, int index, bool announce) =>
-            announce && User.HasValue && Array.Exists(page.Credits, credit => credit.Entry == index && credit.User == User);
+        internal bool HasCredit(GazettePaper.Page page, int index) =>
+            User.HasValue && Array.Exists(page.Credits, credit => credit.Entry == index && credit.User == User);
 
         internal int Width(string previous)
         {

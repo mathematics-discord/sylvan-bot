@@ -255,14 +255,10 @@ public sealed partial record CrabPublication(
     /// <summary>Records a verified in-place edit without changing coverage.</summary>
     /// <param name="existing">Active post whose edit was checked.</param>
     /// <param name="proof">Expected content now present on Discord.</param>
-    /// <param name="attachment">Verified replacement attachment ID, absent if the post is now plain.</param>
     /// <returns>Checkpoint with the edited post’s new evidence.</returns>
-    public CrabPublication Updated(Post existing, Proof proof, ulong? attachment)
+    public CrabPublication Updated(Post existing, Proof proof)
     {
-        Post updated = existing with
-        {
-            Identity = existing.Identity with { Proof = proof, Announce = false, NotifyRole = null }, Attachment = attachment
-        };
+        Post updated = existing with { Identity = existing.Identity with { Proof = proof, Announce = false, NotifyRole = null }, Attachment = null, };
 
         if (Array.Exists(InPrint, post => post == existing))
             return this with { InPrint = Array.ConvertAll(InPrint, post => post == existing ? updated : post) };
@@ -358,13 +354,6 @@ public sealed partial record CrabPublication(
     /// <param name="Attachment">Last observed attachment ID, absent when no file was present.</param>
     public sealed record Post(Attempt Identity, ulong Id, ulong? Attachment)
     {
-        /// <summary>Checks the saved evidence for a supplement whose attachment ID alone cannot establish its contents.</summary>
-        /// <param name="desired">Content intended for this edit.</param>
-        /// <param name="observedAttachment">ID returned by the latest Discord read.</param>
-        /// <returns>True for text-only output or an unchanged, previously confirmed file. The message shape is checked separately.</returns>
-        public bool VerifiesFile(Proof desired, ulong? observedAttachment) =>
-            !desired.HasFile || (Identity.Proof == desired && Attachment.HasValue && Attachment == observedAttachment);
-
         /// <summary>Checks relative order without requiring contiguous messages.</summary>
         /// <param name="channel">Expected leaderboard channel.</param>
         /// <param name="previous">ID of the preceding confirmed post, or zero for the Register.</param>

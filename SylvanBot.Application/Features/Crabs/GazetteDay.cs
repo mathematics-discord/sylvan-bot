@@ -7,7 +7,7 @@ namespace SylvanBot.Application.Features.Crabs;
 /// <param name="Version">Format version. Version one retains legacy copy until first reservation.</param>
 /// <param name="Date">UTC date of the reported events.</param>
 /// <param name="Changes">Handovers in order, excluding inauguration.</param>
-/// <param name="Grades">Highest ordinary promotion per officer, grouped by descending grade.</param>
+/// <param name="Grades">Highest qualifying ordinary promotion per officer, grouped by descending grade.</param>
 /// <param name="Editorial">Chosen command remark, absent for legacy proceedings.</param>
 /// <param name="Watch">Closing appointment, absent for vacancies and editions predating the Watch.</param>
 public sealed record GazetteDay(
@@ -65,7 +65,7 @@ public sealed record GazetteDay(
             .ToArray();
 
         IEnumerable<(DateOnly Day, int Grade, Officer Officer)> earned = promotions
-            .Where(row => row.ToGrade is >= 1 and < 10 && row.OccurredAtUtc >= start && row.OccurredAtUtc < end)
+            .Where(row => row.OccurredAtUtc >= start && row.OccurredAtUtc < end)
             .OrderBy(row => row.OccurredAtUtc)
             .ThenBy(row => row.InteractionId)
             .Select(row => (Day: GazetteIssue.Day(row.OccurredAtUtc), Grade: row.ToGrade, Officer: new Officer(row.ServiceNumber, row.NameRevision)));
@@ -78,6 +78,7 @@ public sealed record GazetteDay(
 
         Grade[] grades = retained
             .Concat(earned)
+            .Where(row => row.Grade is >= 5 and < 10)
             .OrderBy(row => row.Day)
             .GroupBy(row => row.Officer.Number)
             .Select(group => group.MaxBy(row => row.Grade))

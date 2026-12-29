@@ -5,18 +5,17 @@ using SylvanBot.Application.Features.Crabs;
 namespace SylvanBot.Features.Crabs;
 
 // The daily renderer remains available for redacting confirmed legacy copies during cutover.
-internal sealed record GazetteText(string Text, string? Supplement)
+internal static class GazetteText
 {
     internal const string Title = "THE ADMIRALTY GAZETTE";
     internal const string Printer = "Printed by order of the Admiralty. Errors and omissions are the responsibility of the previous administration.";
-    private const string Notice = "The complete register of proceedings is attached as a supplement.";
     private const string Quiet = "All appointments remain in force. The Admiralty is investigating.";
 
     internal static string FileName(GazetteIssue issue) => string.Create(
         CultureInfo.InvariantCulture,
         $"Supplement-to-the-Admiralty-Gazette-{issue.Published:yyyy-MM-dd}.txt");
 
-    internal static GazetteText Render(
+    internal static string Render(
         GazetteIssue issue,
         GazetteDay[] days,
         IReadOnlyDictionary<int, Crab> live,
@@ -43,22 +42,19 @@ internal sealed record GazetteText(string Text, string? Supplement)
             sections.AddRange(Proceedings(issue, day, live, members));
         }
 
-        string masthead = Masthead(issue);
-        string header = $"## {Badge(icon("crab_seal"))}{Title}\n{masthead}";
+        string header = $"## {Badge(icon("crab_seal"))}{Title}\n{Masthead(issue)}";
 
         if (roleId is { } role)
             header += $"\nCirculation · <@&{role}>";
 
-        string full = Print(header, sections, icon, plain: false);
+        string full = Print(header, sections, icon);
 
         if (full.Length <= CrabBoardText.Limit)
-            return new GazetteText(full, Supplement: null);
+            return full;
 
-        string supplement = Print($"{Title}\n{masthead}", sections, _ => "", plain: true);
         GazetteDay[] unchangedDays = Array.FindAll(days, day => string.Equals(day.Editorial, GazetteDay.NoNetChange, StringComparison.Ordinal));
         string latest = Watch(days[^1], live, members);
-        string summary = Summary(header, sections, icon, unchangedDays, latest);
-        return new GazetteText(summary, supplement);
+        return Summary(header, sections, icon, unchangedDays, latest);
     }
 
     internal static string Masthead(GazetteIssue issue, bool legacy = false)
@@ -154,7 +150,7 @@ internal sealed record GazetteText(string Text, string? Supplement)
         return $"{count} {noun}{(count == 1 ? "" : "s")}.";
     }
 
-    private static string Print(string header, IEnumerable<Section> sections, Func<string, string> icon, bool plain)
+    private static string Print(string header, IEnumerable<Section> sections, Func<string, string> icon)
     {
         StringBuilder text = new StringBuilder(header);
 
@@ -166,10 +162,8 @@ internal sealed record GazetteText(string Text, string? Supplement)
             {
                 string lace = section.Rank == 0 ? "" : Badge(icon(CrabRank.ForGrade(section.Rank).SleeveKey));
 
-                if (!plain)
-                    text.Append("### ");
-
-                text.Append(lace)
+                text.Append("### ")
+                    .Append(lace)
                     .Append(section.Heading);
 
                 if (section.Body.Length > 0)
@@ -183,7 +177,7 @@ internal sealed record GazetteText(string Text, string? Supplement)
     }
 
     private static string Summary(
-        string header,
+        string masthead,
         List<Section> sections,
         Func<string, string> icon,
         GazetteDay[] unchangedDays,
@@ -193,8 +187,7 @@ internal sealed record GazetteText(string Text, string? Supplement)
             .Select(section => section with { Body = section.Summary })
             .ToArray();
 
-        string masthead = $"{header}\n{Notice}";
-        int space = CrabBoardText.Limit - Print(masthead, compact, icon, plain: false).Length;
+        int space = CrabBoardText.Limit - Print(masthead, compact, icon).Length;
 
         if (space < 0 || unchangedDays.Length > 1)
         {
@@ -218,7 +211,7 @@ internal sealed record GazetteText(string Text, string? Supplement)
             space -= cost;
         }
 
-        return Print(masthead, compact, icon, plain: false);
+        return Print(masthead, compact, icon);
     }
 
     private static string Totals(string masthead, List<Section> sections, Func<string, string> icon, GazetteDay[] unchangedDays)
@@ -234,7 +227,7 @@ internal sealed record GazetteText(string Text, string? Supplement)
             return $"{masthead}\n\n{sections.First(section => section.Body.Length > 0).Body}\n\n{Printer}";
 
         if (unchangedDays.Length == 0)
-            return Print(masthead, totals, icon, plain: false);
+            return Print(masthead, totals, icon);
 
         // Supreme command is the first section. Keep one verdict visible even in a very long catch-up.
         string changes = totals[0].Body;
@@ -243,14 +236,14 @@ internal sealed record GazetteText(string Text, string? Supplement)
             .Select(day => Date(day.Date));
 
         totals[0] = totals[0] with { Body = $"{changes}\n{string.Join(", ", dates)} UTC\n{GazetteDay.NoNetChange}" };
-        string dated = Print(masthead, totals, icon, plain: false);
+        string dated = Print(masthead, totals, icon);
 
         if (dated.Length <= CrabBoardText.Limit)
             return dated;
 
         string count = $"Days with the same opening and closing holder · {unchangedDays.Length}";
         totals[0] = totals[0] with { Body = $"{changes}\n{count}\n{GazetteDay.NoNetChange}" };
-        return Print(masthead, totals, icon, plain: false);
+        return Print(masthead, totals, icon);
     }
 
     private sealed record Section(int Rank, string Heading, string Body, string Summary, int Number);
