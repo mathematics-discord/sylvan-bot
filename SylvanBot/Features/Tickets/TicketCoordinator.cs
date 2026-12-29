@@ -301,11 +301,12 @@ public sealed partial class TicketCoordinator(
     }
 
     internal static IQueryable<Ticket> AwaitingApproval(IQueryable<Ticket> tickets, ulong guildId) =>
-        tickets.Where(ticket => ticket.GuildId == guildId
-            && !ticket.Hidden
-            && ticket.ApprovedAtUtc == null
-            && ticket.Status != TicketStatus.Reverted
-            && ticket.Action != TicketAction.Note);
+        AutomatedAppRemoval.ExcludeRemovals(tickets)
+            .Where(ticket => ticket.GuildId == guildId
+                && !ticket.Hidden
+                && ticket.ApprovedAtUtc == null
+                && ticket.Status != TicketStatus.Reverted
+                && ticket.Action != TicketAction.Note);
 
     internal static async Task<TicketConfiguration> EnabledAsync(BotDbContext db, ulong guildId, CancellationToken token)
     {

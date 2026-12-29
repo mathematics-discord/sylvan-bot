@@ -37,6 +37,23 @@ public sealed class TicketAuditReaderTests
         observation.RequiresApproval.ShouldBe(expected);
     }
 
+    [TestCase(268882317391429632UL, 20, 1537914523141406832UL, 1587025441649336381UL, 0)]
+    [TestCase(268882317391429632UL, 20, 1537914523141406832UL, 123UL, 1)]
+    [TestCase(268882317391429632UL, 20, 456UL, 1587025441649336381UL, 1)]
+    [TestCase(268882317391429632UL, 22, 1537914523141406832UL, 1587025441649336381UL, 1)]
+    [TestCase(1UL, 20, 1537914523141406832UL, 1587025441649336381UL, 1)]
+    public void Read_OnlyIgnoresTheConfiguredAppRemoval(ulong guildId, int action, ulong actor, ulong subject, int expected)
+    {
+        using JsonDocument document = JsonDocument.Parse(
+            $$"""
+            {"id":"1430000000000000000","action_type":{{action}},"target_id":"{{subject}}","user_id":"{{actor}}"}
+            """);
+
+        ImmutableArray<ModerationAuditChange> changes = TicketAuditReader.Read(guildId, document.RootElement, new HashSet<ulong>(), ownBotId: 999);
+
+        changes.Length.ShouldBe(expected);
+    }
+
     [Test]
     public void Read_UncachedUsers_PreservesRawIdentities()
     {

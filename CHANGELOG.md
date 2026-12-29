@@ -2,6 +2,16 @@
 
 Release notes are curated by hand with [Changie](https://changie.dev/).
 
+# v1.8.7 - 2026-12-29
+
+## Moderation
+
+### Fixed
+
+- Sylvan no longer creates moderation tickets for an automated app removal. <@&1328097118644338779> and above can still find earlier
+  records in ticket history. They no longer appear in the review queue.
+
+
 # v1.8.6 - 2026-12-26
 
 ## Moderation

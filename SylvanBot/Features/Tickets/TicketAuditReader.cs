@@ -45,6 +45,8 @@ public static class TicketAuditReader
 
         switch (action)
         {
+            case ActionType.Kick when AutomatedAppRemoval.Matches(guildId, moderatorId, subjectId):
+                return [];
             case ActionType.Kick:
                 return [CreateChange(TicketAction.Kick)];
             case ActionType.Ban:

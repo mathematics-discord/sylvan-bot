@@ -282,6 +282,35 @@ public sealed class TicketApprovalTests
     }
 
     [Test]
+    public void AwaitingApproval_ExcludesExistingAppRemovalsWithoutApprovingThem()
+    {
+        const ulong guild = 268882317391429632;
+        const ulong serviceAccount = 1537914523141406832;
+        const ulong appAccount = 1587025441649336381;
+
+        static Ticket Record(TicketAction action, ulong actor, ulong subject) => new Ticket
+        {
+            GuildId = guild,
+            Action = action,
+            ModeratorUserId = actor,
+            SubjectUserId = subject,
+            SourceAuditId = 42,
+        };
+
+        Ticket removal = Record(TicketAction.Kick, serviceAccount, appAccount);
+        Ticket otherActor = Record(TicketAction.Kick, 456, appAccount);
+        Ticket otherSubject = Record(TicketAction.Kick, serviceAccount, 123);
+        Ticket timeout = Record(TicketAction.Timeout, serviceAccount, appAccount);
+        IQueryable<Ticket> pending = new[] { removal, otherActor, otherSubject, timeout }.AsQueryable();
+
+        TicketCoordinator.AwaitingApproval(pending, guild)
+            .ToArray()
+            .ShouldBe(new[] { otherActor, otherSubject, timeout });
+
+        removal.IsApproved.ShouldBeFalse();
+    }
+
+    [Test]
     public void AwaitingApproval_InSameGuild_OmitsAcceptedTicketsAndNotes()
     {
         Ticket live = new Ticket { GuildId = 1, Action = TicketAction.Timeout };
