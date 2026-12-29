@@ -2,6 +2,12 @@
 
 Release notes are curated by hand with [Changie](https://changie.dev/).
 
+# v1.8.8 - 2026-12-29
+## General
+### Changed
+- The Admiralty Gazette now lists promotions to Captain (OF-5) and above only. Longer issues continue across multiple posts without an attached supplement.
+### Fixed
+- The Admiralty Gazette now only pings the subscriber role, <@&1584250203668615328>. Members mentioned in an issue no longer receive individual pings.
 # v1.8.7 - 2026-12-29
 
 ## Moderation
@@ -10,7 +16,6 @@ Release notes are curated by hand with [Changie](https://changie.dev/).
 
 - Sylvan no longer creates moderation tickets for an automated app removal. <@&1328097118644338779> and above can still find earlier
   records in ticket history. They no longer appear in the review queue.
-
 
 # v1.8.6 - 2026-12-26
 
