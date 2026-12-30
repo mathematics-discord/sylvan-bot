@@ -1,0 +1,4 @@
+component: General
+kind: Changed
+body: Poll results now reply to the original poll and include the full question and vote totals. If more than 100 people vote in a public poll, Sylvan mentions voters across several replies, each with the complete result.
+time: 2026-12-29T23:58:35.1476282Z

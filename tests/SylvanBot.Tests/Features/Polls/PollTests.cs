@@ -43,9 +43,33 @@ public sealed class PollTests
         StaffPoll poll = new StaffPoll { Id = 42, Question = "Tea?", Type = PollType.Anonymous, EndsAt = Deadline };
         poll.CastVote(123456789, PollChoice.Yea, default, Deadline.AddMinutes(-1));
 
-        string result = PollPresentation.ClosingAnnouncement(poll);
+        (string result, ulong[] voterIds) = PollPresentation.ClosingAnnouncements(poll)
+            .Single();
 
+        voterIds.ShouldBeEmpty();
         result.ShouldNotContain("123456789");
         result.ShouldContain("✅: 1");
+    }
+
+    [Test]
+    public void ClosingAnnouncements_With101PublicVoters_RepeatTheResultAndMentionEachVoterOnce()
+    {
+        StaffPoll poll = new StaffPoll { Question = "Tea?", Type = PollType.Public, EndsAt = Deadline };
+        ulong[] voters = Enumerable.Range(1, 101)
+            .Select(id => (ulong)id)
+            .ToArray();
+
+        foreach (ulong id in voters)
+            poll.CastVote(id, PollChoice.Yea, default, Deadline.AddMinutes(-1));
+
+        (string Text, ulong[] VoterIds)[] replies = PollPresentation.ClosingAnnouncements(poll)
+            .ToArray();
+
+        replies.Length.ShouldBe(2);
+        replies.ShouldAllBe(reply => reply.Text.Contains("Tea?") && reply.Text.Contains("✅: 101"));
+        replies[0].VoterIds.Length.ShouldBe(100);
+        replies
+            .SelectMany(reply => reply.VoterIds)
+            .ShouldBe(voters, ignoreOrder: true);
     }
 }

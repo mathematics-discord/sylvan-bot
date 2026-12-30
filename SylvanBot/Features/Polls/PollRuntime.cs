@@ -73,16 +73,23 @@ public sealed class PollRuntime(DiscordSocketClient client, PollService polls, T
 
     private static async Task AnnounceAsync(IMessageChannel channel, StaffPoll poll, CancellationToken ct)
     {
-        AllowedMentions mentions = poll.Type == PollType.Anonymous
-            ? AllowedMentions.None
-            : new AllowedMentions { UserIds = [.. poll.Votes.Select(vote => vote.UserId)] };
+        MessageReference originalPoll = new MessageReference(poll.MessageId);
 
         try
         {
-            await channel.SendMessageAsync(
-                PollPresentation.ClosingAnnouncement(poll),
-                allowedMentions: mentions,
-                options: new RequestOptions { CancelToken = ct, RetryMode = RetryMode.RetryRatelimit });
+            foreach ((string text, ulong[] voterIds) in PollPresentation.ClosingAnnouncements(poll))
+            {
+                MessageComponent components = new ComponentBuilderV2()
+                    .WithTextDisplay(text)
+                    .Build();
+
+                await channel.SendMessageAsync(
+                    components: components,
+                    flags: MessageFlags.ComponentsV2,
+                    messageReference: originalPoll,
+                    allowedMentions: new AllowedMentions { UserIds = [.. voterIds], MentionRepliedUser = false },
+                    options: new RequestOptions { CancelToken = ct, RetryMode = RetryMode.RetryRatelimit });
+            }
         }
         catch (Exception) when (!ct.IsCancellationRequested)
         {

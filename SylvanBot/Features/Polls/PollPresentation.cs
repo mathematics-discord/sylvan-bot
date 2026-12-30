@@ -39,14 +39,28 @@ internal static class PollPresentation
         return card.WithActionRow(buttons).Build();
     }
 
-    internal static string ClosingAnnouncement(StaffPoll poll)
+    internal static IEnumerable<(string Text, ulong[] VoterIds)> ClosingAnnouncements(StaffPoll poll)
     {
-        string result = $"Poll #{poll.Id:D3} ended. {Counts(poll)}";
+        string result = $"### Poll #{poll.Id:D3} ended\n{poll.Question}\n\n{Counts(poll)}";
 
         if (poll.Type == PollType.Anonymous || poll.Votes.Count == 0)
-            return result;
+        {
+            yield return (result, []);
+            yield break;
+        }
 
-        return result + "\nVoters: " + string.Join(", ", poll.Votes.Select(vote => $"<@{vote.UserId}>"));
+        // Discord allows up to 100 explicit user mentions per message.
+        IEnumerable<ulong[]> batches = poll.Votes
+            .Select(vote => vote.UserId)
+            .Chunk(100);
+
+        foreach (ulong[] voterIds in batches)
+        {
+            IEnumerable<string> mentions = voterIds
+                .Select(id => $"<@{id}>");
+
+            yield return (result + "\nVoters: " + string.Join(", ", mentions), voterIds);
+        }
     }
 
     // Ten full comments plus the longest question fit without splitting a voter across pages.
