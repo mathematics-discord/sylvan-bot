@@ -2,6 +2,11 @@
 
 Release notes are curated by hand with [Changie](https://changie.dev/).
 
+# v1.8.9 - 2026-12-30
+## General
+### Changed
+- [Issue #81](<https://github.com/mathematics-discord/sylvan-bot/issues/81>) (/poll result clarity improvements) closed
+- Poll results now reply to the original poll and include the full question and vote totals. If more than 100 people vote in a public poll, Sylvan mentions voters across several replies, each with the complete result.
 # v1.8.8 - 2026-12-29
 ## General
 ### Changed
