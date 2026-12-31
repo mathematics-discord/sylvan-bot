@@ -4,6 +4,7 @@ WORKDIR /src
 COPY Directory.Build.props ./
 COPY Directory.Packages.props ./
 COPY global.json ./
+COPY Sylvan.Shared/Sylvan.Shared.csproj Sylvan.Shared/
 COPY SylvanBot/SylvanBot.csproj SylvanBot/
 COPY SylvanBot.Application/SylvanBot.Application.csproj SylvanBot.Application/
 

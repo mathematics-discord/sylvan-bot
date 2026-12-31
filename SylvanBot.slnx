@@ -1,6 +1,7 @@
 <Solution>
     <Folder Name="/src/">
         <Project Path="Sentry\Sentry.csproj"/>
+        <Project Path="Sylvan.Shared\Sylvan.Shared.csproj"/>
         <Project Path="SylvanBot\SylvanBot.csproj"/>
         <Project Path="SylvanBot.Application\SylvanBot.Application.csproj"/>
     </Folder>
