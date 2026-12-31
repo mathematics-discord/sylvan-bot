@@ -1,0 +1,64 @@
+name: sentry
+services:
+  db:
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: sentry
+      POSTGRES_USER: sentry
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets:
+      - postgres_password
+    volumes:
+      - data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "sentry", "-d", "sentry"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  sentry:
+    image: local/sentry:v1
+    build:
+      context: ..
+      dockerfile: Sentry/Dockerfile
+    container_name: sentry-bot
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DOTNET_ENVIRONMENT: Production
+    ports:
+      - "127.0.0.1:7824:8080"
+    secrets:
+      - postgres_password
+      - bot_token
+      - client_secret
+      - source: settings
+        target: /run/secrets/settings.json
+      - source: mappings
+        target: /run/secrets/mappings.json
+
+volumes:
+  data:
+    name: sentry_data
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.29.141.0/24
+          gateway: 172.29.141.1
+
+secrets:
+  postgres_password:
+    file: /etc/sentry/postgres_password
+  bot_token:
+    file: /etc/sentry/bot_token
+  client_secret:
+    file: /etc/sentry/client_secret
+  settings:
+    file: /etc/sentry/settings.json
+  mappings:
+    file: /etc/sentry/mappings.json

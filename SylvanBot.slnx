@@ -1,5 +1,6 @@
 <Solution>
     <Folder Name="/src/">
+        <Project Path="Sentry\Sentry.csproj"/>
         <Project Path="SylvanBot\SylvanBot.csproj"/>
         <Project Path="SylvanBot.Application\SylvanBot.Application.csproj"/>
     </Folder>
@@ -19,6 +20,7 @@
         <File Path="Directory.Packages.props"/>
     </Folder>
     <Folder Name="/tests/">
+        <Project Path="tests/Sentry.Tests/Sentry.Tests.csproj"/>
         <Project Path="tests/SylvanBot.Tests/SylvanBot.Tests.csproj"/>
     </Folder>
 </Solution>

@@ -1,0 +1,63 @@
+name: sentry-staging
+services:
+  db:
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: sentry
+      POSTGRES_USER: sentry
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets:
+      - postgres_password
+    volumes:
+      - data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "sentry", "-d", "sentry"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  sentry:
+    image: local/sentry-staging:v1
+    build:
+      context: ..
+      dockerfile: Sentry/Dockerfile
+    container_name: sentry-staging-bot
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DOTNET_ENVIRONMENT: Staging
+    ports:
+      - "127.0.0.1:7824:8080"
+    secrets:
+      - postgres_password
+      - bot_token
+      - client_secret
+      - source: settings
+        target: /run/secrets/settings.json
+      - source: mappings
+        target: /run/secrets/mappings.json
+
+volumes:
+  data:
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.29.141.0/24
+          gateway: 172.29.141.1
+
+secrets:
+  postgres_password:
+    file: ${SENTRY_SECRETS_DIR:?Set the absolute external secrets directory}/postgres_password
+  bot_token:
+    file: ${SENTRY_SECRETS_DIR:?Set the absolute external secrets directory}/bot_token
+  client_secret:
+    file: ${SENTRY_SECRETS_DIR:?Set the absolute external secrets directory}/client_secret
+  settings:
+    file: ${SENTRY_SECRETS_DIR:?Set the absolute external secrets directory}/settings.json
+  mappings:
+    file: ${SENTRY_SECRETS_DIR:?Set the absolute external secrets directory}/mappings.json

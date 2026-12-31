@@ -1,0 +1,14 @@
+**
+!global.json
+!Directory.Build.props
+!Directory.Packages.props
+!CodeMetricsConfig.txt
+!Sentry/Sentry.csproj
+!Sentry/*.cs
+!Sentry/Discord/*.cs
+!Sentry/Persistence/*.cs
+!Sentry/Persistence/Migrations/*.cs
+!Sentry/Web/sentry.css
+!Sentry/Web/equations.webp
+!Sentry/Web/mathcord.webp
+!Sentry/Web/torus.webp
