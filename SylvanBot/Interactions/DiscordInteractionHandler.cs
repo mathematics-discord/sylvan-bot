@@ -43,7 +43,7 @@ public sealed class DiscordInteractionHandler(
             IResult autocompleteResult = await interactionService.ExecuteCommandAsync(autocompleteContext, services);
 
             if (!autocompleteResult.IsSuccess)
-                _logger.Warning("Autocomplete failed: {Reason}", autocompleteResult.ErrorReason);
+                _logger.Warning("Autocomplete failed ({Error})", autocompleteResult.Error);
 
             return;
         }

@@ -125,30 +125,13 @@ public sealed class DiscordBotHostedService : IHostedService
             _ => LogEventLevel.Debug,
         };
 
-        string source = string.IsNullOrWhiteSpace(message.Source) ? "Unknown" : message.Source;
-
-        if (message.Exception is not null)
-        {
-            _logger.Write(
-                level,
-                message.Exception,
-                "[{Category}] {Source}: {Message}",
-                category,
-                source,
-                message.Message
-            );
-
-            return;
-        }
-
-        _logger.Write(
-            level,
-            "[{Category}] {Source}: {Message}",
-            category,
-            source,
-            message.Message
-        );
+        // Discord.Net includes complete webhook routes and interaction tokens in rate-limit diagnostics.
+        _logger.Write(level, "{Category} Discord diagnostic {Kind} ({ErrorType})", category,
+            DiagnosticKind(message.Message), message.Exception?.GetType().Name);
     }
+
+    internal static string DiagnosticKind(string? message) =>
+        message?.Contains("rate limit", StringComparison.OrdinalIgnoreCase) == true ? "rate limit" : "client event";
 
     private Task OnConnectedAsync()
     {
@@ -165,7 +148,7 @@ public sealed class DiscordBotHostedService : IHostedService
 
         else
 
-            _logger.Warning(exception, "Gateway disconnected with error");
+            _logger.Warning("Gateway disconnected with {ErrorType}", exception.GetType().Name);
 
 
         return Task.CompletedTask;
