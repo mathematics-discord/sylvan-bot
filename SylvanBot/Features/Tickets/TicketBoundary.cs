@@ -24,7 +24,7 @@ public sealed class TicketBoundary(
         while (true)
         {
             using JsonDocument page = await ReadAuditPageAsync(guildId, cursor, cancellationToken);
-            HashSet<ulong> botIds = ReadBotIds(page.RootElement);
+            TicketAuditReader reader = new TicketAuditReader(page.RootElement, discordOptions.Value.ExcludedBotUsernames);
 
             JsonElement entries = page.RootElement.GetProperty("audit_log_entries");
 
@@ -48,7 +48,7 @@ public sealed class TicketBoundary(
                         continue;
                     }
 
-                    observations.AddRange(TicketAuditReader.Read(guildId, entry, botIds, socketClient.CurrentUser.Id));
+                    observations.AddRange(reader.Read(guildId, entry, socketClient.CurrentUser.Id));
                 }
                 catch (Exception exception) when (exception is InvalidDataException or FormatException or JsonException)
                 {
@@ -63,6 +63,9 @@ public sealed class TicketBoundary(
                         action);
                 }
 
+
+            if (reader.ExcludedCount > 0)
+                logger.Debug("Skipped {ExcludedCount} excluded moderation audit entries on this page", reader.ExcludedCount);
 
             if (entries.GetArrayLength() < 100 || reachedBoundary)
                 break;
@@ -149,20 +152,6 @@ public sealed class TicketBoundary(
             throw new BotCommandException("Server data is not ready. Try again shortly.");
 
         return await ((IGuild)guild).GetUserAsync(userId, options: Options(token));
-    }
-
-    private static HashSet<ulong> ReadBotIds(JsonElement root)
-    {
-        HashSet<ulong> botIds = [];
-
-        if (!root.TryGetProperty("users", out JsonElement users))
-            return botIds;
-
-        foreach (JsonElement user in users.EnumerateArray())
-            if (user.TryGetProperty("bot", out JsonElement bot) && bot.GetBoolean())
-                botIds.Add(TicketAuditReader.RequiredId(user, "id"));
-
-        return botIds;
     }
 
     private async Task<JsonDocument> ReadAuditPageAsync(ulong guildId, string before, CancellationToken cancellationToken)

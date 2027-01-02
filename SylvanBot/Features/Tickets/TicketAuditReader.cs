@@ -5,13 +5,37 @@ using static System.StringComparison;
 
 namespace SylvanBot.Features.Tickets;
 
-public static class TicketAuditReader
+public sealed class TicketAuditReader
 {
-    public static ImmutableArray<ModerationAuditChange> Read(
-        ulong guildId,
-        JsonElement entry,
-        IReadOnlySet<ulong> botIds,
-        ulong ownBotId)
+    private readonly HashSet<ulong> _botIds = [];
+    private readonly HashSet<ulong> _excludedBotIds = [];
+
+    public TicketAuditReader(JsonElement page, IReadOnlyCollection<string> excludedBotUsernames)
+    {
+        if (!page.TryGetProperty("users", out JsonElement users))
+            return;
+
+        foreach (JsonElement user in users.EnumerateArray())
+        {
+            if (!user.TryGetProperty("bot", out JsonElement bot) || bot.ValueKind != JsonValueKind.True)
+                continue;
+
+            ulong id = RequiredId(user, "id");
+            _botIds.Add(id);
+
+            bool excluded = user.TryGetProperty("username", out JsonElement username)
+                && username.ValueKind == JsonValueKind.String
+                && username.GetString() is { Length: > 0 } name
+                && excludedBotUsernames.Contains(name, StringComparer.OrdinalIgnoreCase);
+
+            if (excluded)
+                _excludedBotIds.Add(id);
+        }
+    }
+
+    public int ExcludedCount { get; private set; }
+
+    public ImmutableArray<ModerationAuditChange> Read(ulong guildId, JsonElement entry, ulong ownBotId)
     {
         ulong auditId = RequiredId(entry, "id");
         ActionType action = (ActionType)entry.GetProperty("action_type").GetInt32();
@@ -19,11 +43,18 @@ public static class TicketAuditReader
         if (action is not (ActionType.Kick or ActionType.Ban or ActionType.Unban or ActionType.MemberUpdated or ActionType.MemberRoleUpdated))
             return [];
 
-        ulong subjectId = RequiredId(entry, "target_id");
         ulong moderatorId = RequiredId(entry, "user_id");
+
+        if (_excludedBotIds.Contains(moderatorId))
+        {
+            ExcludedCount++;
+            return [];
+        }
+
+        ulong subjectId = RequiredId(entry, "target_id");
         string reason = entry.TryGetProperty("reason", out JsonElement reasonValue) ? reasonValue.GetString() ?? string.Empty : string.Empty;
         bool ownBot = moderatorId == ownBotId;
-        bool moderatorIsBot = ownBot || botIds.Contains(moderatorId);
+        bool moderatorIsBot = ownBot || _botIds.Contains(moderatorId);
 
         ModerationAuditChange CreateChange(TicketAction ticketAction, bool removed = false)
         {
@@ -45,8 +76,6 @@ public static class TicketAuditReader
 
         switch (action)
         {
-            case ActionType.Kick when AutomatedAppRemoval.Matches(guildId, moderatorId, subjectId):
-                return [];
             case ActionType.Kick:
                 return [CreateChange(TicketAction.Kick)];
             case ActionType.Ban:

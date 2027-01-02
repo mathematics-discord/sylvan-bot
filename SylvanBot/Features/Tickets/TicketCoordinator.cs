@@ -172,7 +172,7 @@ public sealed partial class TicketCoordinator(
         await using BotDbContext db = await contexts.CreateDbContextAsync(ct);
         await EnabledAsync(db, actor.GuildId, ct);
 
-        IQueryable<Ticket> pending = AwaitingApproval(db.Tickets, actor.GuildId);
+        IQueryable<Ticket> pending = AwaitingApproval(db.Tickets, actor.GuildId, reviewSummary.ReviewExemptAuditIds);
 
         // Match Complete's Unicode whitespace semantics; the provider's
         // IsNullOrWhiteSpace translation recognises only a subset of these characters.
@@ -300,9 +300,10 @@ public sealed partial class TicketCoordinator(
         return config;
     }
 
-    internal static IQueryable<Ticket> AwaitingApproval(IQueryable<Ticket> tickets, ulong guildId) =>
-        AutomatedAppRemoval.ExcludeRemovals(tickets)
+    internal static IQueryable<Ticket> AwaitingApproval(IQueryable<Ticket> tickets, ulong guildId, ulong[] reviewExemptAuditIds) =>
+        tickets
             .Where(ticket => ticket.GuildId == guildId
+                && (!ticket.ReminderExempt || ticket.SourceAuditId == null || !reviewExemptAuditIds.Contains(ticket.SourceAuditId.Value))
                 && !ticket.Hidden
                 && ticket.ApprovedAtUtc == null
                 && ticket.Status != TicketStatus.Reverted

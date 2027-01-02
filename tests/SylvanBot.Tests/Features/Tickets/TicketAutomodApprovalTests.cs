@@ -19,7 +19,7 @@ public sealed class TicketAutomodApprovalTests
         ticket.ApprovedAtUtc.ShouldBeNull();
         ticket.ApprovedByUserId.ShouldBeNull();
 
-        TicketCoordinator.AwaitingApproval(new[] { ticket }.AsQueryable(), ticket.GuildId)
+        TicketCoordinator.AwaitingApproval(new[] { ticket }.AsQueryable(), ticket.GuildId, [])
             .ShouldHaveSingleItem()
             .ShouldBeSameAs(ticket);
     }
@@ -35,7 +35,7 @@ public sealed class TicketAutomodApprovalTests
         ticket.AcceptCreation(canReview: true, requiresApproval);
 
         // Assert
-        TicketCoordinator.AwaitingApproval(new[] { ticket }.AsQueryable(), ticket.GuildId)
+        TicketCoordinator.AwaitingApproval(new[] { ticket }.AsQueryable(), ticket.GuildId, [])
             .ShouldBeEmpty();
     }
 

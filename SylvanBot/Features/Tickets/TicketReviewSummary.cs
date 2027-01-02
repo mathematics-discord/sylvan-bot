@@ -5,12 +5,14 @@ using Discord.Net;
 using Microsoft.EntityFrameworkCore;
 using SylvanBot.Application.Features.Tickets;
 using SylvanBot.Application.Infrastructure.Data;
+using SylvanBot.Gateway;
 
 namespace SylvanBot.Features.Tickets;
 
 public sealed class TicketReviewSummary(
     DiscordSocketClient client,
     IDbContextFactory<BotDbContext> contexts,
+    IOptions<DiscordOptions> discordOptions,
     ILogger logger)
 {
     internal const string ReviewButtonId = "ticket:review-start";
@@ -18,6 +20,9 @@ public sealed class TicketReviewSummary(
 
     private readonly ConcurrentDictionary<ulong, byte> _dirty = new ConcurrentDictionary<ulong, byte>();
     private DateTimeOffset _reconcileAfter;
+
+    // Older tickets can stay in history without attributing an approval.
+    internal ulong[] ReviewExemptAuditIds => discordOptions.Value.ReviewExemptAuditIds;
 
     public void MarkDirty(ulong guildId) => _dirty[guildId] = 0;
 
@@ -90,9 +95,12 @@ public sealed class TicketReviewSummary(
         .FirstOrDefault()
         ?.Content;
 
-    private static async Task<string> DescribeAsync(BotDbContext db, TicketConfiguration config, CancellationToken token)
+    private async Task<string> DescribeAsync(BotDbContext db, TicketConfiguration config, CancellationToken token)
     {
-        IQueryable<Ticket> pending = TicketCoordinator.AwaitingApproval(db.Tickets.AsNoTracking(), config.GuildId);
+        IQueryable<Ticket> pending = TicketCoordinator.AwaitingApproval(
+            db.Tickets.AsNoTracking(),
+            config.GuildId,
+            ReviewExemptAuditIds);
         int count = await pending.CountAsync(token);
 
         StringBuilder text = new StringBuilder(Heading)

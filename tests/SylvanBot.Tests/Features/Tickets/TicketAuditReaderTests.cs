@@ -29,29 +29,76 @@ public sealed class TicketAuditReaderTests
                     changes = new[] { new { key = "communication_disabled_until", new_value = "2026-11-11T00:00:00Z" } },
                 }));
 
+        using JsonDocument page = JsonDocument.Parse("""{"users":[{"id":"456","bot":true}]}""");
+        TicketAuditReader reader = new TicketAuditReader(page.RootElement, []);
+
         // Act
-        ModerationAuditChange observation = TicketAuditReader.Read(guildId: 1, document.RootElement, new HashSet<ulong> { 456 }, ownBotId: 999)
+        ModerationAuditChange observation = reader
+            .Read(guildId: 1, document.RootElement, ownBotId: 999)
             .Single();
 
         // Assert
         observation.RequiresApproval.ShouldBe(expected);
     }
 
-    [TestCase(268882317391429632UL, 20, 1537914523141406832UL, 1587025441649336381UL, 0)]
-    [TestCase(268882317391429632UL, 20, 1537914523141406832UL, 123UL, 1)]
-    [TestCase(268882317391429632UL, 20, 456UL, 1587025441649336381UL, 1)]
-    [TestCase(268882317391429632UL, 22, 1537914523141406832UL, 1587025441649336381UL, 1)]
-    [TestCase(1UL, 20, 1537914523141406832UL, 1587025441649336381UL, 1)]
-    public void Read_OnlyIgnoresTheConfiguredAppRemoval(ulong guildId, int action, ulong actor, ulong subject, int expected)
+    [TestCase(20, 1)]
+    [TestCase(22, 1)]
+    [TestCase(23, 1)]
+    [TestCase(24, 3)]
+    [TestCase(25, 2)]
+    public void Read_ExcludedBot_SkipsEveryChangeOnTheEntry(int action, int count)
     {
-        using JsonDocument document = JsonDocument.Parse(
-            $$"""
-            {"id":"1430000000000000000","action_type":{{action}},"target_id":"{{subject}}","user_id":"{{actor}}"}
+        using JsonDocument page = JsonDocument.Parse(
+            """
+            {"users":[{"id":"456","username":"FableOwl","bot":true}]}
             """);
+        using JsonDocument entry = JsonDocument.Parse(
+            $$"""
+            {"id":"1430000000000000000","action_type":{{action}},"target_id":"123","user_id":"456",
+             "changes":[{"key":"communication_disabled_until","old_value":"2026-11-01T00:00:00Z","new_value":null},
+                        {"key":"mute","new_value":true},{"key":"deaf","old_value":true},
+                        {"key":"$add","new_value":[{"id":"10"}]},{"key":"$remove","new_value":[{"id":"20"}]}]}
+            """);
+        TicketAuditReader normal = new TicketAuditReader(page.RootElement, []);
+        TicketAuditReader filtered = new TicketAuditReader(page.RootElement, ["SilverBadger", "fAbLeOwL"]);
 
-        ImmutableArray<ModerationAuditChange> changes = TicketAuditReader.Read(guildId, document.RootElement, new HashSet<ulong>(), ownBotId: 999);
+        normal.Read(guildId: 1, entry.RootElement, ownBotId: 999).Length.ShouldBe(count);
+        filtered.Read(guildId: 1, entry.RootElement, ownBotId: 999).ShouldBeEmpty();
+    }
 
-        changes.Length.ShouldBe(expected);
+    [TestCase(301UL, false)]
+    [TestCase(302UL, false)]
+    [TestCase(303UL, true)]
+    [TestCase(304UL, true)]
+    [TestCase(305UL, false)]
+    public void Read_MatchesOnlyActualBotUsernamesOnTheSamePage(ulong actor, bool isBot)
+    {
+        using JsonDocument page = JsonDocument.Parse(
+            """
+            {"users":[{"id":"301","username":"FableOwl","bot":false},
+                      {"id":"302","username":"FableOwl"},
+                      {"id":"303","username":"FableOwlTwo","global_name":"FableOwl","bot":true},
+                      {"id":"304","bot":true},
+                      {"id":"123","username":"FableOwl","bot":true},
+                      {"id":"678","username":"fableowl","bot":true}]}
+            """);
+        TicketAuditReader reader = new TicketAuditReader(page.RootElement, ["FableOwl"]);
+
+        ImmutableArray<ModerationAuditChange> ReadKick(ulong executor)
+        {
+            using JsonDocument entry = JsonDocument.Parse(
+                $$"""
+                {"id":"1430000000000000000","action_type":20,"target_id":"123","user_id":"{{executor}}"}
+                """);
+
+            return reader.Read(guildId: 1, entry.RootElement, ownBotId: 999);
+        }
+
+        ReadKick(678).ShouldBeEmpty();
+        ModerationAuditChange accepted = ReadKick(actor)
+            .Single();
+        accepted.ModeratorIsBot.ShouldBe(isBot);
+        reader.ExcludedCount.ShouldBe(1);
     }
 
     [Test]
@@ -64,7 +111,7 @@ public sealed class TicketAuditReaderTests
             """);
 
         // Act
-        ImmutableArray<ModerationAuditChange> result = TicketAuditReader.Read(guildId: 1, document.RootElement, new HashSet<ulong>(), ownBotId: 999);
+        ImmutableArray<ModerationAuditChange> result = ReadEntry(document.RootElement);
 
         // Assert
         result.Length.ShouldBe(1);
@@ -89,7 +136,7 @@ public sealed class TicketAuditReaderTests
         // Act
         void Act()
         {
-            TicketAuditReader.Read(guildId: 1, document.RootElement, new HashSet<ulong>(), ownBotId: 999);
+            ReadEntry(document.RootElement);
         }
 
         // Assert
@@ -107,7 +154,7 @@ public sealed class TicketAuditReaderTests
             """);
 
         // Act
-        ImmutableArray<ModerationAuditChange> result = TicketAuditReader.Read(guildId: 1, document.RootElement, new HashSet<ulong>(), ownBotId: 999);
+        ImmutableArray<ModerationAuditChange> result = ReadEntry(document.RootElement);
 
         // Assert
         result[0].Removed.ShouldBeTrue();
@@ -128,7 +175,7 @@ public sealed class TicketAuditReaderTests
             """);
 
         // Act
-        ImmutableArray<ModerationAuditChange> result = TicketAuditReader.Read(guildId: 1, document.RootElement, new HashSet<ulong>(), ownBotId: 999);
+        ImmutableArray<ModerationAuditChange> result = ReadEntry(document.RootElement);
 
         // Assert
         result.Length.ShouldBe(2);
@@ -150,7 +197,7 @@ public sealed class TicketAuditReaderTests
             """);
 
         // Act
-        ImmutableArray<ModerationAuditChange> result = TicketAuditReader.Read(guildId: 1, document.RootElement, new HashSet<ulong>(), ownBotId: 999);
+        ImmutableArray<ModerationAuditChange> result = ReadEntry(document.RootElement);
 
         // Assert
         result.Length.ShouldBe(3);
@@ -174,7 +221,7 @@ public sealed class TicketAuditReaderTests
               """);
 
         // Act
-        ImmutableArray<ModerationAuditChange> result = TicketAuditReader.Read(guildId: 1, document.RootElement, new HashSet<ulong>(), ownBotId: 999);
+        ImmutableArray<ModerationAuditChange> result = ReadEntry(document.RootElement);
 
         // Assert
         result[0].RestoredTicketNumber.ShouldBe(expected);
@@ -191,9 +238,16 @@ public sealed class TicketAuditReaderTests
             """);
 
         // Act
-        ImmutableArray<ModerationAuditChange> result = TicketAuditReader.Read(guildId: 1, document.RootElement, new HashSet<ulong>(), ownBotId: 999);
+        ImmutableArray<ModerationAuditChange> result = ReadEntry(document.RootElement);
 
         // Assert
         result.ShouldBeEmpty();
+    }
+
+    private static ImmutableArray<ModerationAuditChange> ReadEntry(JsonElement entry)
+    {
+        using JsonDocument page = JsonDocument.Parse("{}");
+        TicketAuditReader reader = new TicketAuditReader(page.RootElement, []);
+        return reader.Read(guildId: 1, entry, ownBotId: 999);
     }
 }

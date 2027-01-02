@@ -6,6 +6,10 @@ public sealed class DiscordOptions
 {
     public const string SectionName = "Discord";
 
+    public string[] ExcludedBotUsernames { get; init; } = [];
+
+    public ulong[] ReviewExemptAuditIds { get; init; } = [];
+
     public ulong[] ImageBurstSpamAllowlistedRoleIds { get; init; } = [];
 
     public ulong[] ImageBurstSpamAllowlistedUserIds { get; init; } = [];
